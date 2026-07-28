@@ -58,11 +58,17 @@ async function ensureProductsSeeded() {
   const count = await prisma.product.count();
   if (count > 0) return;
 
-  const syncRows = await prisma.$queryRawUnsafe<{ name: string }[]>(
-    `SELECT DISTINCT "ProductName" as name FROM sync_sales_data
-     WHERE "ProductName" IS NOT NULL AND "ProductName" != ''
-     ORDER BY name`
-  );
+  let syncRows: { name: string }[] = [];
+  try {
+    syncRows = await prisma.$queryRawUnsafe<{ name: string }[]>(
+      `SELECT DISTINCT "ProductName" as name FROM sync_sales_data
+       WHERE "ProductName" IS NOT NULL AND "ProductName" != ''
+       ORDER BY name`
+    );
+  } catch {
+    // sync_sales_data table does not exist yet (FoxPro ETL not run) — skip seeding
+    return;
+  }
 
   for (const row of syncRows) {
     const code = slugify(row.name);

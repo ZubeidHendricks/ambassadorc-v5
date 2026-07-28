@@ -1,8 +1,8 @@
 import { chromium } from 'playwright';
 
-const BASE = 'http://142.93.44.48';
-const ADMIN_MOBILE = '0800000000';
-const ADMIN_PASS = 'Admin@2024';
+const BASE = process.env.SMOKE_BASE_URL || `https://${process.env.REPLIT_DEV_DOMAIN}`;
+const ADMIN_MOBILE = process.env.SMOKE_ADMIN_MOBILE || '0800000000';
+const ADMIN_PASS = process.env.SMOKE_ADMIN_PASSWORD || 'Admin@2024';
 
 interface TestResult {
   page: string;
@@ -15,7 +15,9 @@ interface TestResult {
 
 async function main() {
   const results: TestResult[] = [];
-  const browser = await chromium.launch({ headless: true });
+  const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
+    '/nix/store/qa9cnw4v5xkxyip6mb9kxqfq1z4x2dx1-chromium-138.0.7204.100/bin/chromium';
+  const browser = await chromium.launch({ headless: true, executablePath });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
 
@@ -75,8 +77,8 @@ async function main() {
   console.log('═══ Testing Login ═══');
   resetTracking();
   await page.goto(`${BASE}/login`, { waitUntil: 'networkidle' });
-  await page.fill('input[id="mobileNo"]', ADMIN_MOBILE);
-  await page.fill('input[id="password"]', ADMIN_PASS);
+  await page.fill('input[type="tel"]', ADMIN_MOBILE);
+  await page.fill('input[type="password"]', ADMIN_PASS);
   await page.click('button[type="submit"]');
   await page.waitForURL('**/admin**', { timeout: 10000 }).catch(() => {});
   const currentUrl = page.url();
