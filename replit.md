@@ -34,6 +34,31 @@ A unified insurance management platform for South African insurance operations. 
 └── replit.md          # This file
 ```
 
+## Replit Setup (initial)
+
+Run once after cloning / importing to a fresh Replit:
+
+```bash
+# Install dependencies
+cd backend && npm install
+cd ../frontend && npm install
+
+# Push schema to Replit-managed PostgreSQL (no migrations folder — use db push)
+cd ../backend && npx prisma db push
+
+# Seed workflow templates and integration configs
+npx prisma db seed
+```
+
+Environment variables are stored in `.replit [userenv]` (non-secret) and Replit Secrets:
+- `DATABASE_URL` — injected automatically by Replit (runtime-managed, do not set manually)
+- `JWT_SECRET` — set in `[userenv]` for dev; move to Replit Secret for production
+- `JWT_EXPIRES_IN`, `NODE_ENV`, `PORT` — set in `[userenv]`
+
+Admin credentials (after seeding or creating user manually):
+- Mobile: `0800000000`
+- Password: `Admin@2024`
+
 ## Development Setup
 
 Two workflows run concurrently:
