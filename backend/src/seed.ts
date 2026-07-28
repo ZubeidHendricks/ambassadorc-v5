@@ -46,6 +46,26 @@ function mapProvince(raw: string): Province {
 async function main() {
   console.log("Seeding database from CSV exports...\n");
 
+  // 0. Ensure admin user exists
+  console.log("Creating admin user (0800000000)...");
+  const adminHash = await bcrypt.hash("Admin@2024", 12);
+  await prisma.ambassador.upsert({
+    where: { mobileNo: "0800000000" },
+    update: { passwordHash: adminHash, role: "ADMIN", isActive: true },
+    create: {
+      firstName: "Admin",
+      lastName: "User",
+      mobileNo: "0800000000",
+      passwordHash: adminHash,
+      province: "GAUTENG",
+      department: "Administration",
+      acceptTerms: true,
+      isActive: true,
+      role: "ADMIN",
+    },
+  });
+  console.log("  Admin user ready\n");
+
   // 1. Seed ambassadors from am_reg
   console.log("Importing ambassadors from am_reg.csv...");
   const regRows = parseCSV("am_reg.csv");
