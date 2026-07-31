@@ -216,3 +216,9 @@ id = "lt40jbs2Ou63zg47YyOEE"
 uri = "file://diagrams/png/06-dataflow.png"
 type = "image"
 title = "Data Flow Diagram (Level 1)"
+
+[[outputs]]
+id = "6bpmwp2d4S6ua4eThsmbr"
+uri = "file://diagrams/AmbassadorC-v5-C4-Architecture.pdf"
+type = "pdf"
+title = "AmbassadorC v5 — C4 Architecture (PDF)"
