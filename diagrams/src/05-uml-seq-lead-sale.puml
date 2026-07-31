@@ -1,0 +1,43 @@
+@startuml
+title UML Sequence - Referral to Lead to Sale to Commission
+actor Ambassador as A
+actor "Agent (Dialler)" as AG
+actor "QA Officer" as QA
+participant "React SPA" as SPA
+participant "Express API" as API
+database "PostgreSQL\n(Prisma)" as DB
+
+== 1. Referral submission ==
+A -> SPA : Submit referrals (colleague names + numbers)
+SPA -> API : POST /api/referrals (batch)
+API -> DB : create ReferralBatch + Referral rows (PENDING)
+
+== 2. Lead qualification ==
+AG -> SPA : Admin: Lead Pipeline / Agent Dialler
+SPA -> API : GET /api/leads?status=NEW
+API -> DB : query Lead
+AG -> SPA : Call outcome (INTERESTED / CALLBACK / ...)
+SPA -> API : PATCH /api/leads/:id {status, callOutcome}
+API -> DB : update Lead, create CallbackRequest if needed
+
+== 3. Sale capture ==
+AG -> SPA : Capture sale (client, product, premium tier)
+SPA -> API : POST /api/sales
+API -> DB : create/upsert Client
+API -> DB : create Policy (PENDING) + Sale + Dependants
+API -> DB : create DebitOrder / QLink deduction record
+API --> SPA : Sale captured
+
+== 4. Quality assurance ==
+QA -> SPA : QA queue
+SPA -> API : POST /api/qa/:saleId {status: PASSED}
+API -> DB : update QualityCheck, Policy -> ACTIVE
+API -> DB : trigger WorkflowInstance (welcome pack, SMS)
+
+== 5. Commission & payout ==
+API -> DB : create Commission (linked to Sale + Ambassador)
+QA -> SPA : Approve commissions
+SPA -> API : POST /api/commissions/approve
+API -> DB : Commission -> APPROVED,\ncreate AmbassadorPayment
+A -> SPA : /payments - sees payout status
+@enduml

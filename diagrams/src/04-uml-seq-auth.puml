@@ -1,0 +1,42 @@
+@startuml
+title UML Sequence - Registration & Login (Auth Flow)
+actor Ambassador as A
+participant "React SPA\n(Register/Login page)" as SPA
+participant "Express API\n/api/auth" as API
+participant "Zod Validators" as V
+participant "Prisma / PostgreSQL" as DB
+
+== Registration ==
+A -> SPA : Fill form (name, mobileNo, password,\nprovince, department, acceptTerms)
+SPA -> API : POST /api/auth/register\n{province: "GAUTENG", acceptTerms: true, ...}
+API -> V : registerSchema.parse(body)
+alt validation fails
+  V --> API : ZodError
+  API --> SPA : 400 "Validation failed"
+  SPA --> A : Error toast
+else valid
+  API -> DB : findUnique(ambassador by mobileNo)
+  DB --> API : null (not taken)
+  API -> API : bcrypt.hash(password)
+  API -> DB : create Ambassador (role AMBASSADOR)
+  API -> API : sign JWT (JWT_SECRET, 7d)
+  API --> SPA : 201 {token, ambassador}
+  SPA -> SPA : store token, set AuthContext
+  SPA --> A : Redirect to /dashboard
+end
+
+== Login ==
+A -> SPA : mobileNo + password
+SPA -> API : POST /api/auth/login
+API -> DB : findUnique(ambassador by mobileNo)
+API -> API : bcrypt.compare(password, hash)
+API -> API : sign JWT
+API --> SPA : 200 {token, ambassador}
+SPA --> A : Dashboard (role-based routing:\nADMIN -> /admin, else /dashboard)
+
+== Authenticated request ==
+SPA -> API : GET /api/dashboard\nAuthorization: Bearer <JWT>
+API -> API : verify JWT middleware
+API -> DB : query stats
+API --> SPA : 200 JSON
+@enduml

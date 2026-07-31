@@ -1,0 +1,34 @@
+@startuml
+!include <C4/C4_Component>
+title C4 Level 3 - Component Diagram: REST API (Express backend)
+
+Container(spa, "Single-Page App", "React 19 / Vite")
+ContainerDb(db, "PostgreSQL", "Prisma ORM")
+
+Container_Boundary(api, "REST API (Express)") {
+  Component(mw, "Middleware Stack", "helmet, CORS, rate limiters, express.json", "Security headers, request limits, /api/auth stricter limiter")
+  Component(auth, "Auth", "/api/auth", "Register, login, JWT issue/verify, bcrypt password hashing")
+  Component(ambm, "Ambassador Portal", "/api/ambassadors, /referrals, /leads, /dashboard, /leaderboard, /ambassador-payments", "Referral batches, lead submission, stats, payouts")
+  Component(crm, "CRM & Sales", "/api/clients, /products, /policies, /sales, /commissions, /agents", "Client records, product catalogue & premium tiers, policy lifecycle, sale capture, commission calc")
+  Component(ops, "Operations", "/api/qa, /workflows, /documents, /sms, /reports", "Quality checks, workflow templates & instances, e-signatures, SMS centre, reporting")
+  Component(fin, "Payments & Integrations", "/api/payments, /integrations, /sync, /webhooks", "Debit orders, QLink batches, SagePay transactions, FoxPro sync, webhook receivers")
+  Component(validators, "Validation Layer", "Zod schemas", "Request body validation (enums: Province, LeadStatus, PolicyStatus, ...)")
+  Component(prisma, "Data Access", "Prisma Client", "Type-safe queries over 40+ models")
+}
+
+Rel(spa, mw, "HTTPS JSON, Bearer JWT")
+Rel(mw, auth, "Routes")
+Rel(mw, ambm, "Routes (JWT required)")
+Rel(mw, crm, "Routes (role-guarded: ADMIN/AGENT/QA)")
+Rel(mw, ops, "Routes")
+Rel(mw, fin, "Routes")
+Rel(auth, validators, "Validates payloads")
+Rel(ambm, validators, "Validates payloads")
+Rel(crm, validators, "Validates payloads")
+Rel(auth, prisma, "Ambassador model")
+Rel(ambm, prisma, "Referral, Lead, AmbassadorPayment")
+Rel(crm, prisma, "Client, Product, Policy, Sale, Commission")
+Rel(ops, prisma, "QualityCheck, Workflow*, SmsMessage")
+Rel(fin, prisma, "Payment, DebitOrder, QLinkBatch, SagePayTransaction")
+Rel(prisma, db, "SQL")
+@enduml

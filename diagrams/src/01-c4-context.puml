@@ -1,0 +1,23 @@
+@startuml
+!include <C4/C4_Context>
+title C4 Level 1 - System Context: AmbassadorC v5 Insurance Platform
+
+Person(ambassador, "Ambassador", "Government employee who refers colleagues and earns commissions")
+Person(admin, "Admin / Agent / QA Officer", "Back-office staff: manage leads, sales, policies, QA and payouts")
+Person(client, "Client / Referred Lead", "Government employee being sold an insurance policy")
+
+System(amb, "AmbassadorC v5", "Insurance ambassador referral, lead management, sales and commission platform for South African government employees")
+
+System_Ext(qlink, "QLink", "Government payroll deduction gateway (persal deductions)")
+System_Ext(sagepay, "SagePay / Netcash", "Debit order & payment processing")
+System_Ext(sms, "SMS Gateway", "Outbound SMS notifications & campaigns")
+System_Ext(foxpro, "Legacy FoxPro System", "Historical policy/client data (batch import & sync)")
+
+Rel(ambassador, amb, "Registers, submits referrals & leads, tracks payments", "HTTPS")
+Rel(admin, amb, "Manages pipeline, sales, QA, commissions, reports", "HTTPS")
+Rel(amb, client, "Contacts via dialler / SMS")
+Rel(amb, qlink, "Submits payroll deduction batches", "Batch files")
+Rel(amb, sagepay, "Processes debit orders / payments", "API + webhooks")
+Rel(amb, sms, "Sends SMS messages & batches", "API")
+Rel(foxpro, amb, "Legacy data import / sync", "CSV / batch")
+@enduml

@@ -1,0 +1,27 @@
+@startuml
+!include <C4/C4_Container>
+title C4 Level 2 - Container Diagram: AmbassadorC v5
+
+Person(ambassador, "Ambassador")
+Person(admin, "Admin / Agent / QA")
+
+System_Boundary(amb, "AmbassadorC v5") {
+  Container(spa, "Single-Page App", "React 19, Vite, TypeScript", "Ambassador portal (dashboard, referrals, leads, payments, leaderboard, profile) + Admin console (pipeline, sales, policies, QA, commissions, workflows, reports)")
+  Container(api, "REST API", "Node.js, Express, TypeScript", "24 route modules under /api/*; JWT auth, Zod validation, rate limiting (helmet, express-rate-limit); serves built SPA in production")
+  ContainerDb(db, "PostgreSQL", "Replit-managed Postgres, Prisma ORM", "40+ models: Ambassador, Referral, Lead, Client, Policy, Sale, Commission, Payment, Workflow, QualityCheck, AuditLog ...")
+}
+
+System_Ext(qlink, "QLink", "Payroll deductions")
+System_Ext(sagepay, "SagePay", "Payments / debit orders")
+System_Ext(sms, "SMS Gateway")
+System_Ext(foxpro, "Legacy FoxPro", "Batch data source")
+
+Rel(ambassador, spa, "Uses", "HTTPS")
+Rel(admin, spa, "Uses", "HTTPS")
+Rel(spa, api, "JSON/REST, Bearer JWT", "HTTPS /api/*")
+Rel(api, db, "Reads/writes via Prisma", "SQL")
+Rel(api, qlink, "QLinkBatch exports", "Batch")
+Rel(api, sagepay, "SagePayTransaction, webhooks", "HTTPS")
+Rel(api, sms, "SmsMessage / SmsBatch", "HTTPS")
+Rel(api, foxpro, "Sync & import jobs", "CSV/batch")
+@enduml

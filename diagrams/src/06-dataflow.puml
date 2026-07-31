@@ -1,0 +1,55 @@
+@startuml
+title Data Flow Diagram (Level 1) - AmbassadorC v5
+left to right direction
+skinparam rectangle {
+  BackgroundColor #E8F0FE
+  BorderColor #4285F4
+}
+skinparam database {
+  BackgroundColor #FFF3E0
+  BorderColor #FB8C00
+}
+
+actor Ambassador
+actor "Admin / Agent" as Admin
+actor "QA Officer" as QA
+
+rectangle "P1\nAuth & Profile" as P1
+rectangle "P2\nReferral & Lead\nCapture" as P2
+rectangle "P3\nSales & Policy\nProcessing" as P3
+rectangle "P4\nQuality Assurance\n& Workflows" as P4
+rectangle "P5\nCommissions &\nAmbassador Payouts" as P5
+rectangle "P6\nBilling & External\nIntegrations" as P6
+
+database "D1 Ambassadors" as D1
+database "D2 Referrals / Leads" as D2
+database "D3 Clients / Policies / Sales" as D3
+database "D4 Commissions / Payments" as D4
+database "D5 Workflow & Audit" as D5
+
+cloud "QLink\n(payroll deductions)" as QLINK
+cloud "SagePay\n(debit orders)" as SAGE
+cloud "SMS Gateway" as SMS
+cloud "Legacy FoxPro" as FOX
+
+Ambassador --> P1 : credentials, profile
+P1 --> D1 : ambassador record + JWT session
+Ambassador --> P2 : referral batches, leads
+P2 --> D2 : referrals, leads, call outcomes
+Admin --> P2 : dialler outcomes
+Admin --> P3 : sale capture
+P2 --> P3 : qualified lead
+P3 --> D3 : client, policy, sale, dependants
+P3 --> P6 : billing instruction
+QA --> P4 : QA verdicts
+P4 --> D5 : quality checks, workflow instances
+P4 --> P5 : approved sale
+P5 --> D4 : commissions, ambassador payments
+P5 --> Ambassador : payout status
+P6 --> QLINK : deduction batch files
+P6 --> SAGE : debit order transactions
+SAGE --> P6 : payment webhooks
+P4 --> SMS : welcome pack / notification SMS
+FOX --> P6 : legacy data import
+P6 --> D3 : synced policies/clients
+@enduml
