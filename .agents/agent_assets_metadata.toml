@@ -180,3 +180,39 @@ id = "D7QHAzzJx6O5iAWNpX-ho"
 uri = "file://user-manual/USER-MANUAL.md"
 type = "text"
 title = "AmbassadorC v5 — User Manual (How the system works)"
+
+[[outputs]]
+id = "GVfHtiu2WSZp8WBMZnUFA"
+uri = "file://diagrams/png/01-c4-context.png"
+type = "image"
+title = "C4 Level 1 — System Context"
+
+[[outputs]]
+id = "qmSmivPTEE7iE-OLP78Pm"
+uri = "file://diagrams/png/02-c4-container.png"
+type = "image"
+title = "C4 Level 2 — Container Diagram"
+
+[[outputs]]
+id = "-D7Ze9EAGThlDBUjeKAJX"
+uri = "file://diagrams/png/03-c4-component.png"
+type = "image"
+title = "C4 Level 3 — API Component Diagram"
+
+[[outputs]]
+id = "mT8gSvPtQ5YujDvmFrjlE"
+uri = "file://diagrams/png/04-uml-seq-auth.png"
+type = "image"
+title = "UML Sequence — Registration & Login"
+
+[[outputs]]
+id = "coLfaC4Ul3gCPvzlVNqyg"
+uri = "file://diagrams/png/05-uml-seq-lead-sale.png"
+type = "image"
+title = "UML Sequence — Referral → Sale → Commission"
+
+[[outputs]]
+id = "lt40jbs2Ou63zg47YyOEE"
+uri = "file://diagrams/png/06-dataflow.png"
+type = "image"
+title = "Data Flow Diagram (Level 1)"
