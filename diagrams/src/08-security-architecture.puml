@@ -1,0 +1,60 @@
+@startuml
+title Security Architecture - AmbassadorC v5
+left to right direction
+skinparam rectangle {
+  BackgroundColor #FDF2F2
+  BorderColor #C62828
+}
+
+actor "User\n(Browser)" as U
+
+rectangle "Transport Security" as T {
+  rectangle "TLS / HTTPS\n(Replit-managed certs)" as TLS
+}
+
+rectangle "Edge Protection (Express middleware)" as E {
+  rectangle "helmet\nsecurity headers (CSP, HSTS,\nX-Frame-Options...)" as HEL
+  rectangle "CORS policy" as CORS
+  rectangle "Rate limiting\ngeneral /api limiter +\nstricter /api/auth limiter" as RL
+  rectangle "Body size limits\n(10kb JSON/urlencoded)" as BS
+}
+
+rectangle "Authentication & Authorization" as A {
+  rectangle "bcrypt password hashing\n(never stored in plaintext)" as BC
+  rectangle "JWT tokens\nsigned with JWT_SECRET\n(7-day expiry)" as JWT
+  rectangle "RBAC roles\nAMBASSADOR | AGENT |\nADMIN | QA_OFFICER" as RBAC
+  rectangle "Route guards\nrole-checked middleware on\n/api/admin, /api/qa, ..." as RG
+}
+
+rectangle "Input & Data Integrity" as I {
+  rectangle "Zod schema validation\n(strict enums, required fields,\nacceptTerms literal true)" as ZOD
+  rectangle "Prisma ORM\nparameterised queries\n(SQL injection safe)" as PR
+}
+
+rectangle "Auditability" as AU {
+  rectangle "AuditLog model\n(who, what, when, metadata)" as AL
+  rectangle "QualityCheck\n4-eyes review of sales" as QC
+  rectangle "ESignature + DocumentView\nproof of client consent" as ES
+}
+
+rectangle "Secrets & Config" as S {
+  rectangle "Env-managed secrets\nJWT_SECRET, DATABASE_URL,\nSESSION_SECRET\n(never in source control)" as SEC
+}
+
+database "PostgreSQL\n(encrypted at rest,\nmanaged service)" as DB
+
+U --> TLS
+TLS --> HEL
+HEL --> CORS
+CORS --> RL
+RL --> BS
+BS --> ZOD
+ZOD --> JWT
+JWT --> RBAC
+RBAC --> RG
+RG --> PR
+PR --> DB
+BC .. JWT : login/register
+PR --> AL : writes audit events
+SEC .. JWT : signs
+@enduml

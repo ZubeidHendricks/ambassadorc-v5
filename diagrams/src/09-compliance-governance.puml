@@ -1,0 +1,41 @@
+@startuml
+title Compliance & Governance Framework - AmbassadorC v5 (South African insurance context)
+left to right direction
+skinparam rectangle {
+  BackgroundColor #F1F8E9
+  BorderColor #2E7D32
+}
+
+rectangle "Regulatory Landscape" as REG #FFF3E0 {
+  rectangle "POPIA\nProtection of Personal\nInformation Act" as POPIA
+  rectangle "FAIS Act / FSCA\nFinancial advisory &\nintermediary services" as FAIS
+  rectangle "Insurance Act 18 of 2017\n& Policyholder Protection Rules" as PPR
+  rectangle "National Credit /\nDebit Order rules (DebiCheck)" as NCR
+}
+
+rectangle "Platform Controls" as CTRL {
+  rectangle "Consent Management\nacceptTerms at registration,\nESignature on policy documents,\nDocumentView tracking" as CONSENT
+  rectangle "Data Minimisation & Access\nRBAC (4 roles), role-guarded\nadmin/QA routes, JWT sessions" as ACCESS
+  rectangle "Sales Quality Governance\nQualityCheck queue - every sale\nQA-reviewed before policy activation" as QA
+  rectangle "Auditability\nAuditLog on sensitive actions,\nimmutable timestamps,\nworkflow step history" as AUDIT
+  rectangle "Financial Controls\nCommission approval workflow,\npayment status tracking,\nQLink/SagePay reconciliation" as FIN
+  rectangle "Communications Governance\nSMS log (SmsMessage/SmsBatch),\nwelcome pack delivery tracking" as COMMS
+}
+
+rectangle "Data Governance" as DG #E3F2FD {
+  rectangle "PII Inventory\nClient: ID number, contact,\nemployer, dependants\nAmbassador: mobile, province" as PII
+  rectangle "Data Quality\nZod validation, Prisma enums,\nunique constraints (mobileNo,\npolicyNumber, idNumber)" as DQ
+  rectangle "Retention & Lineage\nonDelete: Restrict on financial\nrecords - no silent data loss;\nCascade only on owned children" as RET
+  rectangle "Legacy Data Control\nFoxPro sync isolated in\nsync_* tables + IntegrationConfig" as LEG
+}
+
+POPIA --> CONSENT
+POPIA --> ACCESS
+POPIA --> PII
+FAIS --> QA
+FAIS --> AUDIT
+PPR --> COMMS
+PPR --> CONSENT
+NCR --> FIN
+CTRL --> DG : governed data
+@enduml

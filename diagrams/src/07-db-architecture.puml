@@ -1,0 +1,123 @@
+@startuml
+title Database Architecture - Entity Relationship (core domain, PostgreSQL via Prisma)
+skinparam linetype ortho
+hide circle
+skinparam class {
+  BackgroundColor #F8FBFF
+  BorderColor #4285F4
+}
+
+package "Ambassador Domain" #E8F0FE {
+  entity Ambassador {
+    * id
+    mobileNo (unique)
+    passwordHash (bcrypt)
+    role: AMBASSADOR|AGENT|ADMIN|QA_OFFICER
+    province, department
+    acceptTerms
+  }
+  entity ReferralBatch
+  entity Referral {
+    status: ReferralStatus
+  }
+  entity Lead {
+    status: LeadStatus
+    callOutcome, leadType
+  }
+  entity AmbassadorPayment {
+    status, type, amount
+  }
+  entity NumberChangeRequest
+}
+
+package "Client & Policy Domain" #FFF8E1 {
+  entity Client {
+    * id
+    idNumber, mobileNo
+    province, employer
+  }
+  entity Product {
+    type: ProductType
+  }
+  entity PremiumTier
+  entity Policy {
+    policyNumber
+    status: PolicyStatus
+  }
+  entity Sale {
+    status: SaleStatus
+  }
+  entity Dependant
+}
+
+package "Financial Domain" #E8F5E9 {
+  entity Commission {
+    status: CommissionStatus
+  }
+  entity DebitOrder
+  entity Payment {
+    gateway: SagePay|...
+  }
+  entity PremiumChange
+}
+
+package "Compliance & Ops Domain" #FCE4EC {
+  entity QualityCheck {
+    status: QualityCheckStatus
+  }
+  entity WelcomePack
+  entity ESignature
+  entity DocumentView
+  entity AuditLog {
+    action, entity, userId
+    metadata, timestamp
+  }
+  entity SmsMessage
+}
+
+package "Workflow Engine" #F3E5F5 {
+  entity Workflow
+  entity WorkflowStep
+  entity WorkflowInstance
+  entity WorkflowStepInstance
+}
+
+package "Integration Layer" #ECEFF1 {
+  entity IntegrationConfig
+  entity QLinkBatch
+  entity SagePayTransaction
+  entity SmsBatch
+  entity FileExport
+}
+
+Ambassador ||--o{ ReferralBatch
+ReferralBatch ||--o{ Referral
+Ambassador ||--o{ Lead : "submits"
+Ambassador ||--o{ Lead : "assignedAgent"
+Ambassador ||--o{ AmbassadorPayment
+AmbassadorPayment ||--o{ Lead : "pays for"
+Ambassador ||--o{ Sale : "agent"
+Ambassador ||--o{ Commission
+Ambassador ||--o{ QualityCheck : "checker"
+
+Client ||--o{ Policy
+Client ||--o{ Sale
+Product ||--o{ PremiumTier
+Product ||--o{ Policy
+Product ||--o{ Sale
+Sale ||--o{ Dependant
+Sale ||--o{ QualityCheck
+Sale ||--o{ Commission
+
+Policy ||--o{ DebitOrder
+Policy ||--o{ Payment
+Policy ||--o{ PremiumChange
+Policy ||--o{ WelcomePack
+WelcomePack ||--o{ ESignature
+WelcomePack ||--o{ DocumentView
+
+Workflow ||--o{ WorkflowStep
+Workflow ||--o{ WorkflowInstance
+WorkflowInstance ||--o{ WorkflowStepInstance
+WorkflowStep ||--o{ WorkflowStepInstance
+@enduml
