@@ -222,3 +222,27 @@ id = "6bpmwp2d4S6ua4eThsmbr"
 uri = "file://diagrams/AmbassadorC-v5-C4-Architecture.pdf"
 type = "pdf"
 title = "AmbassadorC v5 — C4 Architecture (PDF)"
+
+[[outputs]]
+id = "AvaY_FWpuDgOKWofRHZ7w"
+uri = "file://diagrams/AmbassadorC-v5-Architecture-Security-Governance.pdf"
+type = "pdf"
+title = "AmbassadorC v5 — Architecture, Security, Compliance & Governance (PDF)"
+
+[[outputs]]
+id = "jNAemqjT-gzpSWgdYahDK"
+uri = "file://diagrams/png/07-db-architecture.png"
+type = "image"
+title = "Database Architecture — ER Diagram"
+
+[[outputs]]
+id = "8k54K-KpVyG-6hTuBXR7P"
+uri = "file://diagrams/png/08-security-architecture.png"
+type = "image"
+title = "Security Architecture"
+
+[[outputs]]
+id = "nTCTD53tcNmOngx4a0D9h"
+uri = "file://diagrams/png/09-compliance-governance.png"
+type = "image"
+title = "Compliance & Governance Framework"
