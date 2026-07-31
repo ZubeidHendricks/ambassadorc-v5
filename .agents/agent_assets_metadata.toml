@@ -246,3 +246,9 @@ id = "nTCTD53tcNmOngx4a0D9h"
 uri = "file://diagrams/png/09-compliance-governance.png"
 type = "image"
 title = "Compliance & Governance Framework"
+
+[[outputs]]
+id = "LnFbuM1mnIdPMbVqLSZc4"
+uri = "file://docs/AmbassadorC-v5-C4-Architecture.pdf"
+type = "pdf"
+title = "AmbassadorC v5 — C4 Architecture (as-built, GAX-style)"
