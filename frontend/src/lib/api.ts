@@ -59,6 +59,7 @@ export interface RegisterPayload {
   password: string
   province: string
   department: string
+  acceptTerms: boolean
 }
 
 export type UserRole = 'AMBASSADOR' | 'AGENT' | 'ADMIN' | 'QA_OFFICER'

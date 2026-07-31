@@ -24,15 +24,15 @@ import { Badge } from '@/components/ui/badge'
 import { User, Phone } from 'lucide-react'
 
 const SA_PROVINCES = [
-  'Eastern Cape',
-  'Free State',
-  'Gauteng',
-  'KwaZulu-Natal',
-  'Limpopo',
-  'Mpumalanga',
-  'North West',
-  'Northern Cape',
-  'Western Cape',
+  { value: 'EASTERN_CAPE', label: 'Eastern Cape' },
+  { value: 'FREE_STATE', label: 'Free State' },
+  { value: 'GAUTENG', label: 'Gauteng' },
+  { value: 'KWAZULU_NATAL', label: 'KwaZulu-Natal' },
+  { value: 'LIMPOPO', label: 'Limpopo' },
+  { value: 'MPUMALANGA', label: 'Mpumalanga' },
+  { value: 'NORTH_WEST', label: 'North West' },
+  { value: 'NORTHERN_CAPE', label: 'Northern Cape' },
+  { value: 'WESTERN_CAPE', label: 'Western Cape' },
 ]
 
 export default function Profile() {
@@ -177,8 +177,8 @@ export default function Profile() {
                     </SelectTrigger>
                     <SelectContent>
                       {SA_PROVINCES.map((p) => (
-                        <SelectItem key={p} value={p}>
-                          {p}
+                        <SelectItem key={p.value} value={p.value}>
+                          {p.label}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -222,7 +222,7 @@ export default function Profile() {
                   {[
                     ['Name', `${user.firstName} ${user.lastName}`],
                     ['Mobile', user.mobileNo],
-                    ['Province', user.province],
+                    ['Province', SA_PROVINCES.find((p) => p.value === user.province)?.label || user.province],
                     ['Department', user.department],
                     [
                       'Member Since',

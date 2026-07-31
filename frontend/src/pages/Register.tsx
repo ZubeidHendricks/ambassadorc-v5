@@ -6,15 +6,15 @@ import { ArrowRight, Zap } from 'lucide-react'
 import { Logo, LogoMark } from '@/components/ui/Logo'
 
 const SA_PROVINCES = [
-  'Eastern Cape',
-  'Free State',
-  'Gauteng',
-  'KwaZulu-Natal',
-  'Limpopo',
-  'Mpumalanga',
-  'North West',
-  'Northern Cape',
-  'Western Cape',
+  { value: 'EASTERN_CAPE', label: 'Eastern Cape' },
+  { value: 'FREE_STATE', label: 'Free State' },
+  { value: 'GAUTENG', label: 'Gauteng' },
+  { value: 'KWAZULU_NATAL', label: 'KwaZulu-Natal' },
+  { value: 'LIMPOPO', label: 'Limpopo' },
+  { value: 'MPUMALANGA', label: 'Mpumalanga' },
+  { value: 'NORTH_WEST', label: 'North West' },
+  { value: 'NORTHERN_CAPE', label: 'Northern Cape' },
+  { value: 'WESTERN_CAPE', label: 'Western Cape' },
 ]
 
 const inputStyle: React.CSSProperties = {
@@ -74,6 +74,7 @@ export default function Register() {
         password: form.password,
         province: form.province,
         department: form.department.trim(),
+        acceptTerms: form.acceptTerms,
       })
       toast({ title: 'Welcome!', description: 'Registration successful.', variant: 'success' })
       navigate('/dashboard')
@@ -233,7 +234,7 @@ export default function Register() {
                 >
                   <option value="" style={{ background: '#0D1117' }}>Select province</option>
                   {SA_PROVINCES.map((p) => (
-                    <option key={p} value={p} style={{ background: '#0D1117' }}>{p}</option>
+                    <option key={p.value} value={p.value} style={{ background: '#0D1117' }}>{p.label}</option>
                   ))}
                 </select>,
                 errors.province

@@ -56,15 +56,15 @@ const emptyForm: CreateClientPayload = {
 }
 
 const provinces = [
-  'Eastern Cape',
-  'Free State',
-  'Gauteng',
-  'KwaZulu-Natal',
-  'Limpopo',
-  'Mpumalanga',
-  'North West',
-  'Northern Cape',
-  'Western Cape',
+  { value: 'EASTERN_CAPE', label: 'Eastern Cape' },
+  { value: 'FREE_STATE', label: 'Free State' },
+  { value: 'GAUTENG', label: 'Gauteng' },
+  { value: 'KWAZULU_NATAL', label: 'KwaZulu-Natal' },
+  { value: 'LIMPOPO', label: 'Limpopo' },
+  { value: 'MPUMALANGA', label: 'Mpumalanga' },
+  { value: 'NORTH_WEST', label: 'North West' },
+  { value: 'NORTHERN_CAPE', label: 'Northern Cape' },
+  { value: 'WESTERN_CAPE', label: 'Western Cape' },
 ]
 
 export default function Clients() {
@@ -220,8 +220,8 @@ export default function Clients() {
             >
               <option value="">Select province...</option>
               {provinces.map((p) => (
-                <option key={p} value={p}>
-                  {p}
+                <option key={p.value} value={p.value}>
+                  {p.label}
                 </option>
               ))}
             </select>
