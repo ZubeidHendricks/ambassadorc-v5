@@ -43,8 +43,16 @@ function mapProvince(raw: string): Province {
   return map[raw.toLowerCase().trim()] || Province.GAUTENG;
 }
 
+import { seedDefaultProducts } from "./lib/productSeed";
+
 async function main() {
   console.log("Seeding database from CSV exports...\n");
+
+  // Seed the product catalogue explicitly (from FoxPro sync data when present,
+  // otherwise built-in defaults) so /api/products never depends on sync tables.
+  console.log("Seeding default products...");
+  const { seeded, source } = await seedDefaultProducts();
+  console.log(`  ${seeded} products ensured (source: ${source})\n`);
 
   // 0. Ensure admin user exists
   console.log("Creating admin user (0800000000)...");

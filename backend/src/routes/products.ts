@@ -7,6 +7,7 @@ import {
   updatePremiumTierSchema,
 } from "../lib/validators";
 import { authenticate, AuthRequest } from "../middleware/auth";
+import { seedDefaultProducts } from "../lib/productSeed";
 
 const router = Router();
 
@@ -27,20 +28,6 @@ const TYPE_MAP: Record<string, string> = {
   Health: "CONSULT",
 };
 
-const SYNC_TYPE_MAP: Record<string, string> = {
-  "Life Saver Legal": "LEGAL",
-  LegalNet: "LEGAL",
-  "Life Saver 24": "LIFE_COVER",
-  "Five-In-One": "FIVE_IN_ONE",
-};
-
-const SYNC_PREMIUM_MAP: Record<string, number> = {
-  "Life Saver Legal": 129,
-  LegalNet: 129,
-  "Life Saver 24": 199,
-  "Five-In-One": 199,
-};
-
 function toProductType(raw: string): any {
   const mapped = TYPE_MAP[raw] ?? raw;
   const valid = ["LIFE_COVER", "LEGAL", "SOS", "FIVE_IN_ONE", "SHORT_TERM", "CONSULT"];
@@ -52,38 +39,6 @@ function slugify(str: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
-}
-
-async function ensureProductsSeeded() {
-  const count = await prisma.product.count();
-  if (count > 0) return;
-
-  let syncRows: { name: string }[] = [];
-  try {
-    syncRows = await prisma.$queryRawUnsafe<{ name: string }[]>(
-      `SELECT DISTINCT "ProductName" as name FROM sync_sales_data
-       WHERE "ProductName" IS NOT NULL AND "ProductName" != ''
-       ORDER BY name`
-    );
-  } catch {
-    // sync_sales_data table does not exist yet (FoxPro ETL not run) — skip seeding
-    return;
-  }
-
-  for (const row of syncRows) {
-    const code = slugify(row.name);
-    await prisma.product.upsert({
-      where: { code },
-      create: {
-        name: row.name,
-        code,
-        type: (SYNC_TYPE_MAP[row.name] ?? "LEGAL") as any,
-        premiumAmount: SYNC_PREMIUM_MAP[row.name] ?? 129,
-        description: null,
-      },
-      update: {},
-    });
-  }
 }
 
 function formatProduct(p: any) {
@@ -115,8 +70,6 @@ router.get("/", async (req: AuthRequest, res: Response) => {
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 50));
     const skip = (page - 1) * limit;
 
-    await ensureProductsSeeded();
-
     const [products, total] = await Promise.all([
       prisma.product.findMany({
         skip,
@@ -141,6 +94,41 @@ router.get("/", async (req: AuthRequest, res: Response) => {
     });
   } catch (error) {
     console.error("List products error:", error);
+    res.status(500).json({ success: false, error: "An unexpected error occurred." });
+  }
+});
+
+// ─── POST /api/products/seed-defaults ───────────────────────────────────────
+// Explicit admin action to seed the product catalogue (from FoxPro sync data
+// when available, otherwise built-in defaults). Idempotent.
+
+router.post("/seed-defaults", async (req: AuthRequest, res: Response) => {
+  try {
+    const ambassador = await prisma.ambassador.findUnique({
+      where: { id: req.ambassador!.id },
+      select: { role: true },
+    });
+    if (ambassador?.role !== "ADMIN") {
+      res.status(403).json({ success: false, error: "Only administrators can seed products." });
+      return;
+    }
+
+    const { seeded, source } = await seedDefaultProducts();
+
+    await prisma.auditLog.create({
+      data: {
+        userId: String(req.ambassador!.id),
+        action: "SEED_PRODUCTS",
+        entity: "Product",
+        entityId: "bulk",
+        details: { seeded, source },
+        ipAddress: req.ip ?? null,
+      },
+    });
+
+    res.json({ success: true, data: { seeded, source } });
+  } catch (error) {
+    console.error("Seed products error:", error);
     res.status(500).json({ success: false, error: "An unexpected error occurred." });
   }
 });
