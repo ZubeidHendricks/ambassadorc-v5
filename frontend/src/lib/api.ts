@@ -356,6 +356,28 @@ export function downloadInterimCommsPdf(payload: { clientId: number; subject: st
   })
 }
 
+export async function sendWelcomePackWhatsApp(id: number) {
+  const res = await request<{ sent: boolean; phone: string }>(`/documents/welcome-pack/${id}/send-whatsapp`, {
+    method: 'POST',
+  })
+  return res.data!
+}
+
+export async function sendPremiumIncreaseWhatsApp(id: number) {
+  const res = await request<{ sent: boolean; phone: string }>(`/documents/premium-increase/${id}/send-whatsapp`, {
+    method: 'POST',
+  })
+  return res.data!
+}
+
+export async function sendInterimCommsWhatsApp(payload: { clientId: number; subject: string; body: string }) {
+  const res = await request<{ sent: boolean; phone: string }>(`/documents/interim-comms/send-whatsapp`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+  return res.data!
+}
+
 export type OperationsReportType = 'export-status' | 'monthly-premium' | 'global-book'
 
 export interface OperationsReportPeriod {

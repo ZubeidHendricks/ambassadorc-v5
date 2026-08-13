@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { TrendingUp, Info, Link2, CheckCircle2, FileText } from 'lucide-react'
+import { TrendingUp, Info, Link2, CheckCircle2, FileText, MessageCircle } from 'lucide-react'
 import {
   getProducts,
   updateProduct,
   getPremiumChanges,
   downloadPremiumIncreasePdf,
+  sendPremiumIncreaseWhatsApp,
   type Product,
   type PremiumChange,
 } from '@/lib/api'
@@ -75,6 +76,23 @@ export default function PremiumChanges() {
       .then(setChanges)
       .catch(() => setChanges([]))
   }, [])
+
+  const [waBusyId, setWaBusyId] = useState<number | null>(null)
+  const [waStatus, setWaStatus] = useState('')
+
+  async function handleSendLetterWhatsApp(change: PremiumChange) {
+    setLetterError('')
+    setWaStatus('')
+    setWaBusyId(change.id)
+    try {
+      const result = await sendPremiumIncreaseWhatsApp(change.id)
+      setWaStatus(`Letter for ${change.policyNumber ?? `change #${change.id}`} sent via WhatsApp (${result.phone}).`)
+    } catch (e) {
+      setLetterError(e instanceof Error ? e.message : 'Could not send the letter via WhatsApp.')
+    } finally {
+      setWaBusyId(null)
+    }
+  }
 
   async function handleDownloadLetter(change: PremiumChange) {
     setLetterError('')
@@ -356,20 +374,32 @@ export default function PremiumChanges() {
                     {c.effectiveDate ? new Date(c.effectiveDate).toLocaleDateString('en-ZA') : '—'} · {c.status}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleDownloadLetter(c)}
-                  disabled={letterBusyId === c.id}
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 px-3 text-xs font-semibold text-primary transition hover:bg-primary/5 disabled:opacity-40"
-                >
-                  <FileText className="h-3.5 w-3.5" />
-                  {letterBusyId === c.id ? 'Generating…' : 'Letter PDF'}
-                </button>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadLetter(c)}
+                    disabled={letterBusyId === c.id}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-gray-200 px-3 text-xs font-semibold text-primary transition hover:bg-primary/5 disabled:opacity-40"
+                  >
+                    <FileText className="h-3.5 w-3.5" />
+                    {letterBusyId === c.id ? 'Generating…' : 'Letter PDF'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSendLetterWhatsApp(c)}
+                    disabled={waBusyId === c.id}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-200 px-3 text-xs font-semibold text-emerald-600 transition hover:bg-emerald-50 disabled:opacity-40"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    {waBusyId === c.id ? 'Sending…' : 'WhatsApp'}
+                  </button>
+                </div>
               </div>
             ))}
           </div>
         )}
         {letterError && <p className="px-4 pb-3 text-xs text-red-600">{letterError}</p>}
+        {waStatus && <p className="px-4 pb-3 text-xs text-emerald-600">{waStatus}</p>}
       </div>
 
       {/* Help text */}

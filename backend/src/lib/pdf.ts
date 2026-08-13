@@ -54,6 +54,29 @@ export function startPdf(res: Response, meta: PdfMeta, filename: string): PDFKit
   return doc;
 }
 
+/**
+ * Creates a branded PDF that collects into a Buffer instead of streaming to a
+ * response. Returns the doc plus a promise that resolves with the full PDF
+ * bytes after finishPdf(doc) is called.
+ */
+export function startPdfBuffer(meta: PdfMeta): { doc: PDFKit.PDFDocument; done: Promise<Buffer> } {
+  const doc = new PDFDocument({
+    size: "A4",
+    margins: { top: 60, bottom: 70, left: 60, right: 60 },
+    bufferPages: true,
+  });
+
+  const chunks: Buffer[] = [];
+  const done = new Promise<Buffer>((resolve, reject) => {
+    doc.on("data", (c: Buffer) => chunks.push(c));
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.on("error", reject);
+  });
+
+  drawLetterhead(doc, meta);
+  return { doc, done };
+}
+
 function drawLetterhead(doc: PDFKit.PDFDocument, meta: PdfMeta) {
   const pageWidth = doc.page.width;
 

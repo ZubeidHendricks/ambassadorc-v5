@@ -7,7 +7,8 @@ import {
 } from "../lib/validators";
 import { authenticate, AuthRequest } from "../middleware/auth";
 import { hasSyncTables } from "../lib/syncCheck";
-import { startPdf, finishPdf, sectionHeading, keyValueTable, paragraph, formatRand, formatDate } from "../lib/pdf";
+import { startPdf, startPdfBuffer, finishPdf, sectionHeading, keyValueTable, paragraph, formatRand, formatDate } from "../lib/pdf";
+import { sendUltraMsgDocument } from "../integrations/ultramsg";
 
 // PDF routes expose client PII — restrict to back-office roles
 function requireBackOffice(req: AuthRequest, res: Response): boolean {
@@ -31,6 +32,300 @@ function parseId(value: unknown): number | null {
 function safeFilePart(value: string): string {
   const cleaned = value.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "");
   return cleaned || "document";
+}
+
+// ─── Shared PDF content renderers (used by download + WhatsApp send) ────────
+
+type WelcomePackPdfData = {
+  client: any;
+  policy: any;
+  product: any;
+  dependants: { name: string; relationship: string | null; dateOfBirth: string | null }[];
+};
+
+async function loadWelcomePackPdfData(id: number): Promise<WelcomePackPdfData | null> {
+  const pack = await prisma.welcomePack.findUnique({
+    where: { id },
+    include: { client: true, policy: { include: { product: true } } },
+  });
+  if (!pack) return null;
+  const { client, policy } = pack;
+  const product = policy.product;
+  const sale = await prisma.sale.findFirst({
+    where: { clientId: client.id, productId: product.id },
+    orderBy: { createdAt: "desc" },
+    include: { dependants: true },
+  });
+  return { client, policy, product, dependants: sale?.dependants ?? [] };
+}
+
+function renderWelcomePackPdf(doc: PDFKit.PDFDocument, data: WelcomePackPdfData) {
+  const { client, policy, product, dependants } = data;
+  paragraph(doc, `Dear ${client.title ? client.title + " " : ""}${client.firstName} ${client.lastName},`);
+  paragraph(
+    doc,
+    `Welcome to Lifesaver! Thank you for choosing ${product.name}. This welcome pack confirms the details of your new policy. Please review the information below and contact us if anything needs to be corrected.`
+  );
+
+  sectionHeading(doc, "Your Details");
+  keyValueTable(doc, [
+    ["Full name", `${client.title ?? ""} ${client.firstName} ${client.lastName}`.trim()],
+    ["ID number", client.idNumber],
+    ["Cellphone", client.cellphone],
+    ["Email", client.email ?? "—"],
+    ["Address", [client.address1, client.address2, client.address3, client.addressCode].filter(Boolean).join(", ") || "—"],
+    ["Province", client.province ? client.province.replace(/_/g, " ") : "—"],
+  ]);
+
+  sectionHeading(doc, "Your Policy");
+  keyValueTable(doc, [
+    ["Policy number", policy.policyNumber],
+    ["Product", product.name],
+    ["Status", policy.status],
+    ["Monthly premium", formatRand(policy.premiumAmount.toString())],
+    ["Start date", formatDate(policy.startDate)],
+  ]);
+
+  if (dependants.length > 0) {
+    sectionHeading(doc, "Covered Dependants");
+    keyValueTable(
+      doc,
+      dependants.map((d): [string, string] => [
+        d.name,
+        `${d.relationship ?? "Dependant"}${d.dateOfBirth ? " — born " + d.dateOfBirth : ""}`,
+      ])
+    );
+  }
+
+  sectionHeading(doc, "Important Information");
+  paragraph(
+    doc,
+    "Your premium is collected monthly by debit order or PERSAL deduction as arranged at the point of sale. Please ensure sufficient funds are available on your collection date to keep your cover active."
+  );
+  paragraph(
+    doc,
+    "If your premium is not received for two consecutive months, your policy may lapse. You may reinstate a lapsed policy by contacting our support team."
+  );
+  paragraph(
+    doc,
+    "You have a 31-day cooling-off period from the start date of your policy during which you may cancel and receive a full refund of premiums paid, provided no claim has been made."
+  );
+}
+
+function renderPremiumIncreasePdf(doc: PDFKit.PDFDocument, change: any) {
+  const { policy } = change;
+  const client = policy.client;
+  const product = policy.product;
+  const oldAmt = Number(change.oldAmount);
+  const newAmt = Number(change.newAmount);
+  const pct = oldAmt > 0 ? (((newAmt - oldAmt) / oldAmt) * 100).toFixed(1) : null;
+
+  paragraph(doc, `Dear ${client.title ? client.title + " " : ""}${client.firstName} ${client.lastName},`);
+  paragraph(
+    doc,
+    `We are writing to inform you of an adjustment to the monthly premium on your ${product.name} policy (${policy.policyNumber}), effective ${formatDate(change.effectiveDate)}.`
+  );
+
+  sectionHeading(doc, "Premium Change Details");
+  keyValueTable(doc, [
+    ["Policy number", policy.policyNumber],
+    ["Product", product.name],
+    ["Current monthly premium", formatRand(oldAmt)],
+    ["New monthly premium", formatRand(newAmt)],
+    ...(pct ? ([["Change", `${newAmt >= oldAmt ? "+" : ""}${pct}%`]] as [string, string][]) : []),
+    ["Effective date", formatDate(change.effectiveDate)],
+    ...(change.reason ? ([["Reason", change.reason]] as [string, string][]) : []),
+  ]);
+
+  sectionHeading(doc, "What This Means For You");
+  paragraph(
+    doc,
+    `From ${formatDate(change.effectiveDate)}, your monthly collection will be ${formatRand(newAmt)}. No action is required from you — your debit order or PERSAL deduction will be updated automatically.`
+  );
+  paragraph(
+    doc,
+    "This adjustment ensures your cover keeps pace with rising costs so that your benefits remain adequate for you and your family. If you have any questions or would like to review your cover options, please contact our support team."
+  );
+  paragraph(doc, "Thank you for your continued trust in Lifesaver.");
+}
+
+// ─── Sync-table (FoxPro) fallbacks — list endpoints expose sync IDs when
+// sync tables exist, so document routes must resolve the same records ───────
+
+type SyncWelcomePackData = {
+  firstName: string | null;
+  lastName: string | null;
+  phone: string | null;
+  productName: string;
+  idNumber: string | null;
+  sentDate: Date | null;
+};
+
+async function loadSyncWelcomePackData(id: number): Promise<SyncWelcomePackData | null> {
+  const rows = await prisma.$queryRawUnsafe<any[]>(
+    `SELECT p."MobileNumber" as phone, p."ProductEndPoint" as endpoint, p."Date" as sent_date,
+            sd."FirstName" as first_name, sd."LastName" as last_name,
+            sd."ProductName" as product_name, sd."IDNumber" as id_number
+     FROM sync_welcome_pack_history p
+     LEFT JOIN sync_sales_data sd ON sd."CellPhone" = '0' || SUBSTRING(p."MobileNumber", 3)
+     WHERE p._sync_id = $1
+     LIMIT 1`,
+    id
+  );
+  // Tri-state contract: null = no sync row exists (caller may fall back to a
+  // native record); a returned row may still have phone: null, which callers
+  // MUST treat as a validation failure — never as a trigger for fallback.
+  const r = rows[0];
+  if (!r) return null;
+  return {
+    firstName: r.first_name ?? null,
+    lastName: r.last_name ?? null,
+    phone: r.phone ?? null,
+    productName: r.product_name ?? r.endpoint ?? "your Lifesaver product",
+    idNumber: r.id_number ?? null,
+    sentDate: r.sent_date ? new Date(r.sent_date) : null,
+  };
+}
+
+function renderSyncWelcomePackPdf(doc: PDFKit.PDFDocument, d: SyncWelcomePackData) {
+  const name = [d.firstName, d.lastName].filter(Boolean).join(" ") || "Valued Client";
+  paragraph(doc, `Dear ${name},`);
+  paragraph(
+    doc,
+    `Welcome to Lifesaver! Thank you for choosing ${d.productName}. This welcome pack confirms that your membership has been received and processed.`
+  );
+
+  sectionHeading(doc, "Your Details");
+  keyValueTable(doc, [
+    ["Full name", name],
+    ...(d.idNumber ? ([["ID number", d.idNumber]] as [string, string][]) : []),
+    ["Cellphone", d.phone ?? "—"],
+    ["Product", d.productName],
+    ...(d.sentDate ? ([["Welcome pack sent", formatDate(d.sentDate)]] as [string, string][]) : []),
+  ]);
+
+  sectionHeading(doc, "Important Information");
+  paragraph(
+    doc,
+    "Your premium is collected monthly by debit order or PERSAL deduction as arranged at the point of sale. Please ensure sufficient funds are available on your collection date to keep your cover active."
+  );
+  paragraph(
+    doc,
+    "If your premium is not received for two consecutive months, your policy may lapse. You may reinstate a lapsed policy by contacting our support team."
+  );
+  paragraph(
+    doc,
+    "You have a 31-day cooling-off period from the start date of your policy during which you may cancel and receive a full refund of premiums paid, provided no claim has been made."
+  );
+}
+
+type SyncPremiumChangeData = {
+  firstName: string | null;
+  lastName: string | null;
+  phone: string | null;
+  productName: string;
+  memberId: string | null;
+  oldAmount: number;
+  newAmount: number;
+  effectiveDate: Date | null;
+};
+
+async function loadSyncPremiumChangeData(id: number): Promise<SyncPremiumChangeData | null> {
+  const rows = await prisma.$queryRawUnsafe<any[]>(
+    `SELECT pu."MemberId" as member_id, pu."ProductName" as product_name,
+            CASE WHEN pu."PremiumValue"::text ~ '^[0-9]+$' THEN pu."PremiumValue"::numeric / 100 ELSE 0 END as new_amount,
+            COALESCE((SELECT CASE WHEN sp."Amount" ~ '^[0-9]+(\\.[0-9]+)?$' THEN sp."Amount"::numeric ELSE NULL END
+              FROM sync_sagepay_transactions sp WHERE sp."IdNumber" = pu."MemberId" AND sp."Amount" IS NOT NULL AND sp."Amount" != '' LIMIT 1),
+              CASE WHEN pu."PremiumValue"::text ~ '^[0-9]+$' AND pu."PremiumValue"::integer > 0 THEN ROUND((pu."PremiumValue"::numeric / 100) * 0.88, 2) ELSE 0 END
+            ) as old_amount,
+            COALESCE(pu."DateInserted"::text, pu._synced_at::text) as effective_date,
+            sd."FirstName" as first_name, sd."LastName" as last_name, sd."CellPhone" as phone
+     FROM sync_premium_updates pu
+     LEFT JOIN sync_sales_data sd ON sd."IDNumber" = pu."MemberId"
+     WHERE pu._sync_id = $1
+     LIMIT 1`,
+    id
+  );
+  const r = rows[0];
+  if (!r) return null;
+  return {
+    firstName: r.first_name ?? null,
+    lastName: r.last_name ?? null,
+    phone: r.phone ?? null,
+    productName: r.product_name ?? "your Lifesaver product",
+    memberId: r.member_id ?? null,
+    oldAmount: Number(r.old_amount ?? 0),
+    newAmount: Number(r.new_amount ?? 0),
+    effectiveDate: r.effective_date ? new Date(r.effective_date) : null,
+  };
+}
+
+function renderSyncPremiumIncreasePdf(doc: PDFKit.PDFDocument, d: SyncPremiumChangeData) {
+  const name = [d.firstName, d.lastName].filter(Boolean).join(" ") || "Valued Client";
+  const pct = d.oldAmount > 0 ? (((d.newAmount - d.oldAmount) / d.oldAmount) * 100).toFixed(1) : null;
+
+  paragraph(doc, `Dear ${name},`);
+  paragraph(
+    doc,
+    `We are writing to inform you of an adjustment to the monthly premium on your ${d.productName} membership, effective ${formatDate(d.effectiveDate)}.`
+  );
+
+  sectionHeading(doc, "Premium Change Details");
+  keyValueTable(doc, [
+    ...(d.memberId ? ([["Member ID", d.memberId]] as [string, string][]) : []),
+    ["Product", d.productName],
+    ["Current monthly premium", formatRand(d.oldAmount)],
+    ["New monthly premium", formatRand(d.newAmount)],
+    ...(pct ? ([["Change", `${d.newAmount >= d.oldAmount ? "+" : ""}${pct}%`]] as [string, string][]) : []),
+    ["Effective date", formatDate(d.effectiveDate)],
+  ]);
+
+  sectionHeading(doc, "What This Means For You");
+  paragraph(
+    doc,
+    `From ${formatDate(d.effectiveDate)}, your monthly collection will be ${formatRand(d.newAmount)}. No action is required from you — your debit order or PERSAL deduction will be updated automatically.`
+  );
+  paragraph(
+    doc,
+    "This adjustment ensures your cover keeps pace with rising costs so that your benefits remain adequate for you and your family. If you have any questions or would like to review your cover options, please contact our support team."
+  );
+  paragraph(doc, "Thank you for your continued trust in Lifesaver.");
+}
+
+type SyncInterimClient = {
+  title: string | null;
+  firstName: string | null;
+  lastName: string | null;
+  cellphone: string | null;
+  idNumber: string | null;
+};
+
+async function loadSyncInterimClient(id: number): Promise<SyncInterimClient | null> {
+  const rows = await prisma.$queryRawUnsafe<any[]>(
+    `SELECT "Title" as title, "FirstName" as first_name, "LastName" as last_name,
+            "CellPhone" as cellphone, "IDNumber" as id_number
+     FROM sync_sales_data WHERE _sync_id = $1 LIMIT 1`,
+    id
+  );
+  const r = rows[0];
+  if (!r) return null;
+  return {
+    title: r.title ?? null,
+    firstName: r.first_name ?? null,
+    lastName: r.last_name ?? null,
+    cellphone: r.cellphone ?? null,
+    idNumber: r.id_number ?? null,
+  };
+}
+
+function renderInterimCommsPdf(doc: PDFKit.PDFDocument, client: any, body: string) {
+  paragraph(doc, `Dear ${client.title ? client.title + " " : ""}${client.firstName} ${client.lastName},`);
+  for (const para of body.split(/\n{2,}|\r\n{2,}/)) {
+    const text = para.trim();
+    if (text) paragraph(doc, text);
+  }
+  paragraph(doc, "If you have any questions about this communication, please contact our support team.");
+  paragraph(doc, "Kind regards,\nThe Lifesaver Team");
 }
 
 const router = Router();
@@ -240,88 +535,31 @@ router.get("/welcome-pack/:id/pdf", async (req: AuthRequest, res: Response) => {
       return;
     }
 
-    const pack = await prisma.welcomePack.findUnique({
-      where: { id },
-      include: {
-        client: true,
-        policy: { include: { product: true } },
-      },
-    });
+    // Try the sync source first (list serves sync IDs when tables exist), then native
+    const syncData = (await hasSyncTables()) ? await loadSyncWelcomePackData(id) : null;
+    if (syncData) {
+      const doc = startPdf(
+        res,
+        { title: "Welcome Pack — New Client", reference: syncData.idNumber ?? undefined },
+        `WelcomePack_${safeFilePart(syncData.lastName ?? String(id))}.pdf`
+      );
+      renderSyncWelcomePackPdf(doc, syncData);
+      finishPdf(doc);
+      return;
+    }
 
-    if (!pack) {
+    const data = await loadWelcomePackPdfData(id);
+    if (!data) {
       res.status(404).json({ success: false, error: "Welcome pack not found." });
       return;
     }
 
-    const { client, policy } = pack;
-    const product = policy.product;
-
-    // Dependants captured on the most recent sale for this client + product
-    const sale = await prisma.sale.findFirst({
-      where: { clientId: client.id, productId: product.id },
-      orderBy: { createdAt: "desc" },
-      include: { dependants: true },
-    });
-
     const doc = startPdf(
       res,
-      { title: "Welcome Pack — New Client", reference: policy.policyNumber },
-      `WelcomePack_${safeFilePart(policy.policyNumber)}.pdf`
+      { title: "Welcome Pack — New Client", reference: data.policy.policyNumber },
+      `WelcomePack_${safeFilePart(data.policy.policyNumber)}.pdf`
     );
-
-    paragraph(
-      doc,
-      `Dear ${client.title ? client.title + " " : ""}${client.firstName} ${client.lastName},`
-    );
-    paragraph(
-      doc,
-      `Welcome to Lifesaver! Thank you for choosing ${product.name}. This welcome pack confirms the details of your new policy. Please review the information below and contact us if anything needs to be corrected.`
-    );
-
-    sectionHeading(doc, "Your Details");
-    keyValueTable(doc, [
-      ["Full name", `${client.title ?? ""} ${client.firstName} ${client.lastName}`.trim()],
-      ["ID number", client.idNumber],
-      ["Cellphone", client.cellphone],
-      ["Email", client.email ?? "—"],
-      ["Address", [client.address1, client.address2, client.address3, client.addressCode].filter(Boolean).join(", ") || "—"],
-      ["Province", client.province ? client.province.replace(/_/g, " ") : "—"],
-    ]);
-
-    sectionHeading(doc, "Your Policy");
-    keyValueTable(doc, [
-      ["Policy number", policy.policyNumber],
-      ["Product", product.name],
-      ["Status", policy.status],
-      ["Monthly premium", formatRand(policy.premiumAmount.toString())],
-      ["Start date", formatDate(policy.startDate)],
-    ]);
-
-    if (sale && sale.dependants.length > 0) {
-      sectionHeading(doc, "Covered Dependants");
-      keyValueTable(
-        doc,
-        sale.dependants.map((d): [string, string] => [
-          d.name,
-          `${d.relationship ?? "Dependant"}${d.dateOfBirth ? " — born " + d.dateOfBirth : ""}`,
-        ])
-      );
-    }
-
-    sectionHeading(doc, "Important Information");
-    paragraph(
-      doc,
-      "Your premium is collected monthly by debit order or PERSAL deduction as arranged at the point of sale. Please ensure sufficient funds are available on your collection date to keep your cover active."
-    );
-    paragraph(
-      doc,
-      "If your premium is not received for two consecutive months, your policy may lapse. You may reinstate a lapsed policy by contacting our support team."
-    );
-    paragraph(
-      doc,
-      "You have a 31-day cooling-off period from the start date of your policy during which you may cancel and receive a full refund of premiums paid, provided no claim has been made."
-    );
-
+    renderWelcomePackPdf(doc, data);
     finishPdf(doc);
   } catch (error) {
     console.error("Welcome pack PDF error:", error);
@@ -344,6 +582,19 @@ router.get("/premium-increase/:id/pdf", async (req: AuthRequest, res: Response) 
       return;
     }
 
+    // Try the sync source first (list serves sync IDs when tables exist), then native
+    const syncData = (await hasSyncTables()) ? await loadSyncPremiumChangeData(id) : null;
+    if (syncData) {
+      const doc = startPdf(
+        res,
+        { title: "Premium Adjustment Notice", reference: syncData.memberId ?? undefined },
+        `PremiumIncrease_${safeFilePart(syncData.memberId ?? String(id))}.pdf`
+      );
+      renderSyncPremiumIncreasePdf(doc, syncData);
+      finishPdf(doc);
+      return;
+    }
+
     const change = await prisma.premiumChange.findUnique({
       where: { id },
       include: {
@@ -356,50 +607,12 @@ router.get("/premium-increase/:id/pdf", async (req: AuthRequest, res: Response) 
       return;
     }
 
-    const { policy } = change;
-    const client = policy.client;
-    const product = policy.product;
-    const oldAmt = Number(change.oldAmount);
-    const newAmt = Number(change.newAmount);
-    const pct = oldAmt > 0 ? (((newAmt - oldAmt) / oldAmt) * 100).toFixed(1) : null;
-
     const doc = startPdf(
       res,
-      { title: "Premium Adjustment Notice", reference: policy.policyNumber },
-      `PremiumIncrease_${safeFilePart(policy.policyNumber)}.pdf`
+      { title: "Premium Adjustment Notice", reference: change.policy.policyNumber },
+      `PremiumIncrease_${safeFilePart(change.policy.policyNumber)}.pdf`
     );
-
-    paragraph(
-      doc,
-      `Dear ${client.title ? client.title + " " : ""}${client.firstName} ${client.lastName},`
-    );
-    paragraph(
-      doc,
-      `We are writing to inform you of an adjustment to the monthly premium on your ${product.name} policy (${policy.policyNumber}), effective ${formatDate(change.effectiveDate)}.`
-    );
-
-    sectionHeading(doc, "Premium Change Details");
-    keyValueTable(doc, [
-      ["Policy number", policy.policyNumber],
-      ["Product", product.name],
-      ["Current monthly premium", formatRand(oldAmt)],
-      ["New monthly premium", formatRand(newAmt)],
-      ...(pct ? ([["Change", `${newAmt >= oldAmt ? "+" : ""}${pct}%`]] as [string, string][]) : []),
-      ["Effective date", formatDate(change.effectiveDate)],
-      ...(change.reason ? ([["Reason", change.reason]] as [string, string][]) : []),
-    ]);
-
-    sectionHeading(doc, "What This Means For You");
-    paragraph(
-      doc,
-      `From ${formatDate(change.effectiveDate)}, your monthly collection will be ${formatRand(newAmt)}. No action is required from you — your debit order or PERSAL deduction will be updated automatically.`
-    );
-    paragraph(
-      doc,
-      "This adjustment ensures your cover keeps pace with rising costs so that your benefits remain adequate for you and your family. If you have any questions or would like to review your cover options, please contact our support team."
-    );
-    paragraph(doc, "Thank you for your continued trust in Lifesaver.");
-
+    renderPremiumIncreasePdf(doc, change);
     finishPdf(doc);
   } catch (error) {
     console.error("Premium increase PDF error:", error);
@@ -431,6 +644,30 @@ router.post("/interim-comms/pdf", async (req: AuthRequest, res: Response) => {
     }
     if (subject.length > 200 || body.length > 10000) {
       res.status(400).json({ success: false, error: "Subject or body is too long." });
+      return;
+    }
+
+    // Try the sync source first (clients list serves sync IDs when tables exist), then native
+    const syncClient = (await hasSyncTables()) ? await loadSyncInterimClient(clientId) : null;
+    if (syncClient) {
+      await prisma.auditLog.create({
+        data: {
+          userId: String(req.ambassador!.id),
+          action: "GENERATE_PDF",
+          entity: "SyncInterimComms",
+          entityId: String(clientId),
+          details: { clientId, subject },
+          ipAddress: req.ip ?? null,
+        },
+      });
+
+      const doc = startPdf(
+        res,
+        { title: subject, reference: syncClient.idNumber ?? undefined },
+        `InterimComms_${safeFilePart(syncClient.lastName ?? String(clientId))}_${clientId}.pdf`
+      );
+      renderInterimCommsPdf(doc, syncClient, body);
+      finishPdf(doc);
       return;
     }
 
@@ -470,18 +707,7 @@ router.post("/interim-comms/pdf", async (req: AuthRequest, res: Response) => {
       { title: subject, reference: policy?.policyNumber },
       `InterimComms_${safeFilePart(client.lastName)}_${client.id}.pdf`
     );
-
-    paragraph(
-      doc,
-      `Dear ${client.title ? client.title + " " : ""}${client.firstName} ${client.lastName},`
-    );
-    for (const para of body.split(/\n{2,}|\r\n{2,}/)) {
-      const text = para.trim();
-      if (text) paragraph(doc, text);
-    }
-    paragraph(doc, "If you have any questions about this communication, please contact our support team.");
-    paragraph(doc, "Kind regards,\nThe Lifesaver Team");
-
+    renderInterimCommsPdf(doc, client, body);
     finishPdf(doc);
   } catch (error) {
     console.error("Interim comms PDF error:", error);
@@ -490,6 +716,309 @@ router.post("/interim-comms/pdf", async (req: AuthRequest, res: Response) => {
     } else {
       res.end();
     }
+  }
+});
+
+// ─── WhatsApp sending ───────────────────────────────────────────────────────
+
+async function recordWhatsAppSend(
+  req: AuthRequest,
+  entity: string,
+  entityId: number | string,
+  clientId: number,
+  phone: string,
+  sent: boolean,
+  error?: string
+) {
+  try {
+    await prisma.auditLog.create({
+      data: {
+        userId: String(req.ambassador!.id),
+        action: sent ? "SEND_WHATSAPP" : "SEND_WHATSAPP_FAILED",
+        entity,
+        entityId: String(entityId).slice(0, 100),
+        details: { clientId, phone, ...(error ? { error } : {}) },
+        ipAddress: req.ip ?? null,
+      },
+    });
+  } catch (auditErr) {
+    // Never let audit-log persistence mask the primary result
+    console.error("Failed to record WhatsApp send audit event:", auditErr);
+  }
+}
+
+// POST /api/documents/welcome-pack/:id/send-whatsapp
+router.post("/welcome-pack/:id/send-whatsapp", async (req: AuthRequest, res: Response) => {
+  try {
+    if (!requireBackOffice(req, res)) return;
+    const id = parseId(req.params.id);
+    if (id === null) {
+      await recordWhatsAppSend(req, "WelcomePack", String(req.params.id ?? ""), 0, "", false, "Invalid welcome pack ID.");
+      res.status(400).json({ success: false, error: "Invalid welcome pack ID." });
+      return;
+    }
+
+    // The list endpoint serves sync IDs when sync tables exist, so try the
+    // sync source first, then fall back to a native record with that ID.
+    const syncData = (await hasSyncTables()) ? await loadSyncWelcomePackData(id) : null;
+    if (syncData) {
+      if (!syncData.phone) {
+        await recordWhatsAppSend(req, "SyncWelcomePack", id, 0, "", false, "No cellphone number on record for this welcome pack.");
+        res.status(400).json({ success: false, error: "This welcome pack has no cellphone number on record." });
+        return;
+      }
+      const { doc, done } = startPdfBuffer({ title: "Welcome Pack — New Client", reference: syncData.idNumber ?? undefined });
+      renderSyncWelcomePackPdf(doc, syncData);
+      finishPdf(doc);
+      const pdf = await done;
+
+      const result = await sendUltraMsgDocument(
+        syncData.phone,
+        `WelcomePack_${safeFilePart(syncData.lastName ?? String(id))}.pdf`,
+        pdf,
+        `Hi ${syncData.firstName ?? "there"}, please find your Lifesaver welcome pack attached.`
+      );
+
+      await recordWhatsAppSend(req, "SyncWelcomePack", id, 0, syncData.phone, result.sent, result.error);
+
+      if (!result.sent) {
+        res.status(result.configured ? 502 : 503).json({ success: false, error: result.error ?? "WhatsApp send failed." });
+        return;
+      }
+      res.json({ success: true, data: { sent: true, phone: result.phone } });
+      return;
+    }
+
+    const data = await loadWelcomePackPdfData(id);
+    if (!data) {
+      await recordWhatsAppSend(req, "WelcomePack", id, 0, "", false, "Welcome pack not found.");
+      res.status(404).json({ success: false, error: "Welcome pack not found." });
+      return;
+    }
+    if (!data.client.cellphone) {
+      await recordWhatsAppSend(req, "WelcomePack", id, data.client.id, "", false, "No cellphone number on record.");
+      res.status(400).json({ success: false, error: "This client has no cellphone number on record." });
+      return;
+    }
+
+    const { doc, done } = startPdfBuffer({ title: "Welcome Pack — New Client", reference: data.policy.policyNumber });
+    renderWelcomePackPdf(doc, data);
+    finishPdf(doc);
+    const pdf = await done;
+
+    const result = await sendUltraMsgDocument(
+      data.client.cellphone,
+      `WelcomePack_${safeFilePart(data.policy.policyNumber)}.pdf`,
+      pdf,
+      `Hi ${data.client.firstName}, please find your Lifesaver welcome pack for policy ${data.policy.policyNumber} attached.`
+    );
+
+    await recordWhatsAppSend(req, "WelcomePack", id, data.client.id, data.client.cellphone, result.sent, result.error);
+
+    if (!result.sent) {
+      res.status(result.configured ? 502 : 503).json({ success: false, error: result.error ?? "WhatsApp send failed." });
+      return;
+    }
+
+    // Mark the pack as sent now
+    await prisma.welcomePack.update({ where: { id }, data: { status: "SENT", sentAt: new Date() } });
+
+    res.json({ success: true, data: { sent: true, phone: result.phone } });
+  } catch (error) {
+    console.error("Welcome pack WhatsApp send error:", error);
+    await recordWhatsAppSend(req, "WelcomePack", String(req.params.id ?? ""), 0, "", false, "Unexpected server error.");
+    if (!res.headersSent) res.status(500).json({ success: false, error: "An unexpected error occurred." });
+  }
+});
+
+// POST /api/documents/premium-increase/:id/send-whatsapp
+router.post("/premium-increase/:id/send-whatsapp", async (req: AuthRequest, res: Response) => {
+  try {
+    if (!requireBackOffice(req, res)) return;
+    const id = parseId(req.params.id);
+    if (id === null) {
+      await recordWhatsAppSend(req, "PremiumChange", String(req.params.id ?? ""), 0, "", false, "Invalid premium change ID.");
+      res.status(400).json({ success: false, error: "Invalid premium change ID." });
+      return;
+    }
+
+    // The list endpoint serves sync IDs when sync tables exist, so try the
+    // sync source first, then fall back to a native record with that ID.
+    const syncData = (await hasSyncTables()) ? await loadSyncPremiumChangeData(id) : null;
+    if (syncData) {
+      if (!syncData.phone) {
+        await recordWhatsAppSend(req, "SyncPremiumChange", id, 0, "", false, "No cellphone number found for this member in the synced data.");
+        res.status(400).json({ success: false, error: "No cellphone number found for this member in the synced data." });
+        return;
+      }
+
+      const { doc, done } = startPdfBuffer({ title: "Premium Adjustment Notice", reference: syncData.memberId ?? undefined });
+      renderSyncPremiumIncreasePdf(doc, syncData);
+      finishPdf(doc);
+      const pdf = await done;
+
+      const result = await sendUltraMsgDocument(
+        syncData.phone,
+        `PremiumIncrease_${safeFilePart(syncData.memberId ?? String(id))}.pdf`,
+        pdf,
+        `Hi ${syncData.firstName ?? "there"}, please find an important notice about your premium attached.`
+      );
+
+      await recordWhatsAppSend(req, "SyncPremiumChange", id, 0, syncData.phone, result.sent, result.error);
+
+      if (!result.sent) {
+        res.status(result.configured ? 502 : 503).json({ success: false, error: result.error ?? "WhatsApp send failed." });
+        return;
+      }
+      res.json({ success: true, data: { sent: true, phone: result.phone } });
+      return;
+    }
+
+    const change = await prisma.premiumChange.findUnique({
+      where: { id },
+      include: { policy: { include: { client: true, product: true } } },
+    });
+    if (!change) {
+      await recordWhatsAppSend(req, "PremiumChange", id, 0, "", false, "Premium change not found.");
+      res.status(404).json({ success: false, error: "Premium change not found." });
+      return;
+    }
+    const client = change.policy.client;
+    if (!client.cellphone) {
+      await recordWhatsAppSend(req, "PremiumChange", id, client.id, "", false, "No cellphone number on record.");
+      res.status(400).json({ success: false, error: "This client has no cellphone number on record." });
+      return;
+    }
+
+    const { doc, done } = startPdfBuffer({ title: "Premium Adjustment Notice", reference: change.policy.policyNumber });
+    renderPremiumIncreasePdf(doc, change);
+    finishPdf(doc);
+    const pdf = await done;
+
+    const result = await sendUltraMsgDocument(
+      client.cellphone,
+      `PremiumIncrease_${safeFilePart(change.policy.policyNumber)}.pdf`,
+      pdf,
+      `Hi ${client.firstName}, please find an important notice about the premium on your policy ${change.policy.policyNumber} attached.`
+    );
+
+    await recordWhatsAppSend(req, "PremiumChange", id, client.id, client.cellphone, result.sent, result.error);
+
+    if (!result.sent) {
+      res.status(result.configured ? 502 : 503).json({ success: false, error: result.error ?? "WhatsApp send failed." });
+      return;
+    }
+
+    res.json({ success: true, data: { sent: true, phone: result.phone } });
+  } catch (error) {
+    console.error("Premium increase WhatsApp send error:", error);
+    await recordWhatsAppSend(req, "PremiumChange", String(req.params.id ?? ""), 0, "", false, "Unexpected server error.");
+    if (!res.headersSent) res.status(500).json({ success: false, error: "An unexpected error occurred." });
+  }
+});
+
+// POST /api/documents/interim-comms/send-whatsapp
+router.post("/interim-comms/send-whatsapp", async (req: AuthRequest, res: Response) => {
+  try {
+    if (!requireBackOffice(req, res)) return;
+    const { clientId: rawClientId, subject: rawSubject, body: rawBody } = req.body ?? {};
+
+    const clientId = parseId(rawClientId);
+    const subject = typeof rawSubject === "string" ? rawSubject.trim() : "";
+    const body = typeof rawBody === "string" ? rawBody.trim() : "";
+
+    if (clientId === null || !subject || !body) {
+      await recordWhatsAppSend(req, "InterimComms", String(rawClientId ?? ""), 0, "", false, "Invalid payload: clientId, subject and body are required.");
+      res.status(400).json({
+        success: false,
+        error: "clientId (positive integer), subject (string) and body (string) are required.",
+      });
+      return;
+    }
+    if (subject.length > 200 || body.length > 10000) {
+      await recordWhatsAppSend(req, "InterimComms", clientId, clientId, "", false, "Invalid payload: subject or body too long.");
+      res.status(400).json({ success: false, error: "Subject or body is too long." });
+      return;
+    }
+
+    // The clients list serves sync IDs when sync tables exist, so try the
+    // sync source first, then fall back to a native client with that ID.
+    const syncClient = (await hasSyncTables()) ? await loadSyncInterimClient(clientId) : null;
+    if (syncClient) {
+      if (!syncClient.cellphone) {
+        await recordWhatsAppSend(req, "SyncInterimComms", clientId, clientId, "", false, "No cellphone number on record.");
+        res.status(400).json({ success: false, error: "This client has no cellphone number on record." });
+        return;
+      }
+
+      const { doc, done } = startPdfBuffer({ title: subject, reference: syncClient.idNumber ?? undefined });
+      renderInterimCommsPdf(doc, syncClient, body);
+      finishPdf(doc);
+      const pdf = await done;
+
+      const result = await sendUltraMsgDocument(
+        syncClient.cellphone,
+        `InterimComms_${safeFilePart(syncClient.lastName ?? String(clientId))}_${clientId}.pdf`,
+        pdf,
+        `Hi ${syncClient.firstName ?? "there"}, please find a letter from Lifesaver attached: ${subject}`
+      );
+
+      await recordWhatsAppSend(req, "SyncInterimComms", clientId, clientId, syncClient.cellphone, result.sent, result.error);
+
+      if (!result.sent) {
+        res.status(result.configured ? 502 : 503).json({ success: false, error: result.error ?? "WhatsApp send failed." });
+        return;
+      }
+      res.json({ success: true, data: { sent: true, phone: result.phone } });
+      return;
+    }
+
+    const client = await prisma.client.findUnique({
+      where: { id: clientId },
+      include: {
+        policies: {
+          where: { status: "ACTIVE" },
+          include: { product: true },
+          orderBy: { startDate: "desc" },
+          take: 1,
+        },
+      },
+    });
+    if (!client) {
+      await recordWhatsAppSend(req, "InterimComms", clientId, clientId, "", false, "Client not found.");
+      res.status(404).json({ success: false, error: "Client not found." });
+      return;
+    }
+    if (!client.cellphone) {
+      await recordWhatsAppSend(req, "InterimComms", clientId, client.id, "", false, "No cellphone number on record.");
+      res.status(400).json({ success: false, error: "This client has no cellphone number on record." });
+      return;
+    }
+
+    const { doc, done } = startPdfBuffer({ title: subject, reference: client.policies[0]?.policyNumber });
+    renderInterimCommsPdf(doc, client, body);
+    finishPdf(doc);
+    const pdf = await done;
+
+    const result = await sendUltraMsgDocument(
+      client.cellphone,
+      `InterimComms_${safeFilePart(client.lastName)}_${client.id}.pdf`,
+      pdf,
+      `Hi ${client.firstName}, please find a letter from Lifesaver attached: ${subject}`
+    );
+
+    await recordWhatsAppSend(req, "InterimComms", client.id, client.id, client.cellphone, result.sent, result.error);
+
+    if (!result.sent) {
+      res.status(result.configured ? 502 : 503).json({ success: false, error: result.error ?? "WhatsApp send failed." });
+      return;
+    }
+
+    res.json({ success: true, data: { sent: true, phone: result.phone } });
+  } catch (error) {
+    console.error("Interim comms WhatsApp send error:", error);
+    await recordWhatsAppSend(req, "InterimComms", String((req.body ?? {}).clientId ?? ""), 0, "", false, "Unexpected server error.");
+    if (!res.headersSent) res.status(500).json({ success: false, error: "An unexpected error occurred." });
   }
 });
 

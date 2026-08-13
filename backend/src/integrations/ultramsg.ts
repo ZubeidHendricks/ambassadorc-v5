@@ -179,6 +179,69 @@ export async function sendUltraMsgWhatsApp(
   return { sent: true, phone: to, template, configured: true }
 }
 
+// ── Document send ────────────────────────────────────────────────────────────
+
+export interface UltraMsgDocumentResult {
+  sent: boolean
+  phone: string
+  configured: boolean
+  error?: string
+}
+
+/**
+ * Sends a PDF (or other document) as a WhatsApp attachment via UltraMsg's
+ * /messages/document endpoint. The file is passed as base64.
+ */
+export async function sendUltraMsgDocument(
+  phone: string,
+  filename: string,
+  fileBuffer: Buffer,
+  caption?: string
+): Promise<UltraMsgDocumentResult> {
+  const instanceId = process.env.ULTRAMSG_INSTANCE_ID
+  const token = process.env.ULTRAMSG_TOKEN
+
+  if (!instanceId || !token) {
+    return {
+      sent: false,
+      phone,
+      configured: false,
+      error: 'WhatsApp is not configured (ULTRAMSG_INSTANCE_ID and ULTRAMSG_TOKEN are not set).',
+    }
+  }
+
+  const to = normalizePhone(phone)
+  const url = `https://api.ultramsg.com/${instanceId}/messages/document`
+
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        token,
+        to,
+        filename,
+        document: fileBuffer.toString('base64'),
+        ...(caption ? { caption } : {}),
+      }).toString(),
+    })
+
+    const data: any = await res.json().catch(() => ({}))
+
+    if (!res.ok || data?.sent === 'false' || data?.error) {
+      const detail =
+        typeof data?.error === 'string' ? data.error : JSON.stringify(data?.error ?? `HTTP ${res.status}`)
+      return { sent: false, phone: to, configured: true, error: `UltraMsg send failed: ${detail}` }
+    }
+
+    return { sent: true, phone: to, configured: true }
+  } catch (err) {
+    // Network/transport failure — never throw, so callers can audit the attempt
+    const detail = err instanceof Error ? err.message : String(err)
+    return { sent: false, phone: to, configured: true, error: `UltraMsg transport error: ${detail}` }
+  }
+}
+
 // ── Status ───────────────────────────────────────────────────────────────────
 
 export function getUltraMsgStatus(): {

@@ -11,7 +11,8 @@
     "smoke:foxpro-operations": "node scripts/foxpro-operations-smoke.mjs",
     "db:migrate": "prisma migrate dev",
     "db:seed": "prisma db seed",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "test:whatsapp": "node scripts/test-whatsapp-sends.js"
   },
   "prisma": {
     "seed": "tsx src/seed.ts"

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { FileText, Download, Eye, Send, Mail } from 'lucide-react'
+import { FileText, Download, Eye, Send, Mail, MessageCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { DataTable, type Column } from '@/components/ui/data-table'
@@ -10,6 +10,8 @@ import {
   getProducts,
   downloadWelcomePackPdf,
   downloadInterimCommsPdf,
+  sendWelcomePackWhatsApp,
+  sendInterimCommsWhatsApp,
   type WelcomePack,
   type Client,
   type Product,
@@ -24,6 +26,8 @@ export default function Documents() {
   const [generating, setGenerating] = useState(false)
   const [downloadingId, setDownloadingId] = useState<number | null>(null)
   const [downloadError, setDownloadError] = useState('')
+  const [sendingId, setSendingId] = useState<number | null>(null)
+  const [sendStatus, setSendStatus] = useState('')
   // Interim comms form state
   const [commsClient, setCommsClient] = useState('')
   const [commsSubject, setCommsSubject] = useState('')
@@ -41,6 +45,41 @@ export default function Documents() {
       setDownloadError(e instanceof Error ? e.message : 'Failed to download PDF.')
     } finally {
       setDownloadingId(null)
+    }
+  }
+
+  const handleSendWhatsApp = async (r: WelcomePack) => {
+    setDownloadError('')
+    setSendStatus('')
+    setSendingId(r.id)
+    try {
+      const result = await sendWelcomePackWhatsApp(r.id)
+      setSendStatus(`Welcome pack sent to ${r.clientName} on WhatsApp (${result.phone}).`)
+    } catch (e) {
+      setDownloadError(e instanceof Error ? e.message : 'Failed to send via WhatsApp.')
+    } finally {
+      setSendingId(null)
+    }
+  }
+
+  const handleInterimCommsWhatsApp = async () => {
+    if (!commsClient || !commsSubject.trim() || !commsBody.trim()) return
+    setCommsBusy(true)
+    setCommsError('')
+    setCommsDone('')
+    try {
+      const result = await sendInterimCommsWhatsApp({
+        clientId: Number(commsClient),
+        subject: commsSubject.trim(),
+        body: commsBody.trim(),
+      })
+      setCommsDone(`Letter sent via WhatsApp to ${result.phone}.`)
+      setCommsSubject('')
+      setCommsBody('')
+    } catch (e) {
+      setCommsError(e instanceof Error ? e.message : 'Failed to send via WhatsApp.')
+    } finally {
+      setCommsBusy(false)
     }
   }
 
@@ -144,6 +183,17 @@ export default function Documents() {
             <FileText className="h-4 w-4" />
           </button>
           <button
+            onClick={(e) => {
+              e.stopPropagation()
+              handleSendWhatsApp(r)
+            }}
+            disabled={sendingId === r.id}
+            className="rounded-lg p-1.5 text-emerald-600 hover:bg-emerald-50 disabled:opacity-40"
+            title="Send via WhatsApp"
+          >
+            <MessageCircle className="h-4 w-4" />
+          </button>
+          <button
             onClick={(e) => e.stopPropagation()}
             className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
             title="View"
@@ -216,6 +266,9 @@ export default function Documents() {
       {downloadError && (
         <p className="text-sm text-red-600">{downloadError}</p>
       )}
+      {sendStatus && (
+        <p className="text-sm text-emerald-600">{sendStatus}</p>
+      )}
 
       {/* Interim Communication */}
       <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
@@ -270,7 +323,15 @@ export default function Documents() {
             disabled={!commsClient || !commsSubject.trim() || !commsBody.trim() || commsBusy}
           >
             <FileText className="h-4 w-4" />
-            {commsBusy ? 'Generating...' : 'Generate PDF Letter'}
+            {commsBusy ? 'Working...' : 'Generate PDF Letter'}
+          </Button>
+          <Button
+            variant="outline"
+            onClick={handleInterimCommsWhatsApp}
+            disabled={!commsClient || !commsSubject.trim() || !commsBody.trim() || commsBusy}
+          >
+            <MessageCircle className="h-4 w-4" />
+            {commsBusy ? 'Working...' : 'Send via WhatsApp'}
           </Button>
           {commsError && <span className="text-sm text-red-600">{commsError}</span>}
           {commsDone && <span className="text-sm text-emerald-600">{commsDone}</span>}
