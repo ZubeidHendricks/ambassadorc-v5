@@ -252,3 +252,24 @@ id = "LnFbuM1mnIdPMbVqLSZc4"
 uri = "file://docs/AmbassadorC-v5-C4-Architecture.pdf"
 type = "pdf"
 title = "AmbassadorC v5 — C4 Architecture (as-built, GAX-style)"
+
+[[outputs]]
+id = "pscC-DwA8GVhuNPZjMBpz"
+uri = "file://docs/smartbill-samples/WelcomePack_Sample.pdf"
+type = "pdf"
+title = "Welcome Pack — New Client (sample)"
+description = "Branded Lifesaver welcome pack PDF for a new client, with client details, policy info and key terms."
+
+[[outputs]]
+id = "BFZ8K6IqqAR-PIx_kCd5Z"
+uri = "file://docs/smartbill-samples/PremiumIncrease_Sample.pdf"
+type = "pdf"
+title = "Premium Increase Letter (sample)"
+description = "Branded premium adjustment notice showing old vs new premium, % change and effective date."
+
+[[outputs]]
+id = "lclWno4a92SPdOAwS9oA2"
+uri = "file://docs/smartbill-samples/InterimComms_Sample.pdf"
+type = "pdf"
+title = "Interim Communication Letter (sample)"
+description = "Branded ad-hoc client communication letter generated from the Documents page."
