@@ -307,6 +307,55 @@ export function downloadEarningsReport() {
     })
 }
 
+async function downloadAuthedPdf(url: string, filename: string, init?: RequestInit) {
+  const token = getToken()
+  const r = await fetch(url, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(init?.headers ?? {}),
+    },
+  })
+  if (!r.ok) {
+    let message = 'Failed to generate the PDF.'
+    try {
+      const j = await r.json()
+      if (j?.error) message = j.error
+    } catch {
+      // non-JSON error body
+    }
+    throw new Error(message)
+  }
+  const blob = await r.blob()
+  const blobUrl = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = blobUrl
+  a.download = filename
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(blobUrl)
+}
+
+export function downloadWelcomePackPdf(id: number, clientName?: string) {
+  const safe = (clientName ?? `pack_${id}`).replace(/[^\w-]+/g, '_')
+  return downloadAuthedPdf(`/api/documents/welcome-pack/${id}/pdf`, `WelcomePack_${safe}.pdf`)
+}
+
+export function downloadPremiumIncreasePdf(id: number, policyNumber?: string) {
+  const safe = (policyNumber ?? String(id)).replace(/[^\w-]+/g, '_')
+  return downloadAuthedPdf(`/api/documents/premium-increase/${id}/pdf`, `PremiumIncrease_${safe}.pdf`)
+}
+
+export function downloadInterimCommsPdf(payload: { clientId: number; subject: string; body: string }, clientName?: string) {
+  const safe = (clientName ?? `client_${payload.clientId}`).replace(/[^\w-]+/g, '_')
+  return downloadAuthedPdf(`/api/documents/interim-comms/pdf`, `InterimComms_${safe}.pdf`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
 export type OperationsReportType = 'export-status' | 'monthly-premium' | 'global-book'
 
 export interface OperationsReportPeriod {

@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { TrendingUp, Info, Link2, CheckCircle2 } from 'lucide-react'
+import { TrendingUp, Info, Link2, CheckCircle2, FileText } from 'lucide-react'
 import {
   getProducts,
   updateProduct,
+  getPremiumChanges,
+  downloadPremiumIncreasePdf,
   type Product,
+  type PremiumChange,
 } from '@/lib/api'
 
 const STORAGE_KEY = 'foxbill_product_links'
@@ -59,13 +62,31 @@ export default function PremiumChanges() {
   const [savingProduct, setSavingProduct] = useState('')
   // Manual product links: worksheetProductName → DB product id
   const [manualLinks, setManualLinks] = useState<Record<string, number>>(loadSavedLinks)
+  const [changes, setChanges] = useState<PremiumChange[]>([])
+  const [letterBusyId, setLetterBusyId] = useState<number | null>(null)
+  const [letterError, setLetterError] = useState('')
 
   useEffect(() => {
     getProducts(1, 100)
       .then((result) => setProducts(result.data))
       .catch(() => setProducts([]))
       .finally(() => setLoading(false))
+    getPremiumChanges()
+      .then(setChanges)
+      .catch(() => setChanges([]))
   }, [])
+
+  async function handleDownloadLetter(change: PremiumChange) {
+    setLetterError('')
+    setLetterBusyId(change.id)
+    try {
+      await downloadPremiumIncreasePdf(change.id, change.policyNumber)
+    } catch (e) {
+      setLetterError(e instanceof Error ? e.message : 'Could not generate the letter.')
+    } finally {
+      setLetterBusyId(null)
+    }
+  }
 
   const rows = useMemo(() => {
     return worksheetProducts.map((wp) => {
@@ -309,6 +330,46 @@ export default function PremiumChanges() {
             })
           )}
         </div>
+      </div>
+
+      {/* Premium increase letters */}
+      <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+        <div className="flex items-center gap-2 border-b border-gray-200 bg-gray-50 px-4 py-3">
+          <FileText className="h-4 w-4 text-primary" />
+          <h2 className="text-sm font-semibold text-gray-900">Premium Increase Letters</h2>
+        </div>
+        {changes.length === 0 ? (
+          <p className="px-4 py-6 text-center text-sm text-gray-400">
+            No premium change records yet. Letters can be generated once a policy premium change is captured.
+          </p>
+        ) : (
+          <div className="divide-y divide-gray-100">
+            {changes.map((c) => (
+              <div key={c.id} className="flex items-center justify-between gap-4 px-4 py-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium text-gray-800">
+                    {c.policyNumber ?? `Policy #${c.policyId ?? '—'}`}
+                    {c.productName ? ` — ${c.productName}` : ''}
+                  </p>
+                  <p className="text-xs text-gray-500">
+                    R {Number(c.currentAmount).toFixed(2)} → R {Number(c.newAmount).toFixed(2)} · effective{' '}
+                    {c.effectiveDate ? new Date(c.effectiveDate).toLocaleDateString('en-ZA') : '—'} · {c.status}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleDownloadLetter(c)}
+                  disabled={letterBusyId === c.id}
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-gray-200 px-3 text-xs font-semibold text-primary transition hover:bg-primary/5 disabled:opacity-40"
+                >
+                  <FileText className="h-3.5 w-3.5" />
+                  {letterBusyId === c.id ? 'Generating…' : 'Letter PDF'}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {letterError && <p className="px-4 pb-3 text-xs text-red-600">{letterError}</p>}
       </div>
 
       {/* Help text */}
