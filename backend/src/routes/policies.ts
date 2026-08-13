@@ -184,14 +184,54 @@ router.get("/premium-changes", async (req: AuthRequest, res: Response) => {
     // Build status condition from sync_premium_updates QLinkResult / ErrorCode
     const syncAvailPC = await hasSyncTables();
 
+    // Native rows (e.g. created by the batch letters endpoint) must remain
+    // visible and retrievable even when sync tables exist, so the sync branch
+    // merges both sources. Each row carries a `source` marker because IDs can
+    // collide across sources — per-row document actions pass it back.
+    const nativeWhere: any = statusFilter ? { status: statusFilter.toUpperCase() } : {};
+    const mapNative = (c: any) => ({
+      id: c.id,
+      policyId: c.policyId,
+      policyNumber: c.policy?.policyNumber ?? `PC-${c.id}`,
+      productName: c.policy?.product?.name ?? "Unknown",
+      tierName: "",
+      currentAmount: Number(c.oldAmount ?? 0),
+      newAmount: Number(c.newAmount ?? 0),
+      changeType: "UPDATE",
+      effectiveDate: c.effectiveDate,
+      reason: c.reason,
+      status: c.status?.toLowerCase() ?? "pending",
+      affectedPolicies: 0,
+      requestedBy: "",
+      approvedBy: c.approvedBy ?? null,
+      createdAt: c.createdAt,
+      source: "native" as const,
+    });
+
     if (syncAvailPC) {
       let statusSQL = "";
       if (statusFilter === "approved") statusSQL = `AND ("QLinkResult" IS NOT NULL AND "QLinkResult" != '' AND ("ErrorCode" IS NULL OR "ErrorCode" = ''))`;
       else if (statusFilter === "rejected") statusSQL = `AND ("ErrorCode" IS NOT NULL AND "ErrorCode" != '')`;
       else if (statusFilter === "pending") statusSQL = `AND ("QLinkResult" IS NULL OR "QLinkResult" = '') AND ("ErrorCode" IS NULL OR "ErrorCode" = '')`;
 
-      const [rows, countRow] = await Promise.all([
-        prisma.$queryRawUnsafe<any[]>(
+      // Merged pagination: native records come first, then sync rows.
+      const nativeTotal = await prisma.premiumChange.count({ where: nativeWhere });
+      const nativeSlice =
+        skip < nativeTotal
+          ? await prisma.premiumChange.findMany({
+              where: nativeWhere,
+              skip,
+              take: limit,
+              orderBy: { createdAt: "desc" },
+              include: { policy: { include: { product: { select: { name: true } } } } },
+            })
+          : [];
+      const remaining = limit - nativeSlice.length;
+      const syncSkip = Math.max(0, skip - nativeTotal);
+
+      const [syncRows, countRow] = await Promise.all([
+        remaining > 0
+          ? prisma.$queryRawUnsafe<any[]>(
           `SELECT _sync_id::integer as id, NULL::integer as "policyId",
             CONCAT('UPD-', _sync_id::integer) as "policyNumber",
             COALESCE("ProductName", 'Unknown') as "productName",
@@ -213,28 +253,33 @@ router.get("/premium-changes", async (req: AuthRequest, res: Response) => {
            FROM sync_premium_updates
            WHERE ("PremiumValue"::text ~ '^[0-9]+$' AND "PremiumValue"::integer > 0) ${statusSQL}
            ORDER BY _synced_at DESC LIMIT $1 OFFSET $2`,
-          limit, skip
-        ),
+          remaining, syncSkip
+        )
+          : Promise.resolve([] as any[]),
         prisma.$queryRawUnsafe<[{ n: bigint }]>(
           `SELECT COUNT(*) as n FROM sync_premium_updates WHERE ("PremiumValue"::text ~ '^[0-9]+$' AND "PremiumValue"::integer > 0) ${statusSQL}`
         ),
       ]);
-      const total = Number(countRow[0].n);
+      const total = nativeTotal + Number(countRow[0].n);
+      const rows = [
+        ...nativeSlice.map(mapNative),
+        ...syncRows.map((r: any) => ({ ...r, source: "sync" as const })),
+      ];
       return res.json({ success: true, data: { premiumChanges: rows, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } } });
     }
 
-    // Native Prisma path — return empty for now (premiumChange table rarely used in prod)
-    const where: any = statusFilter ? { status: statusFilter.toUpperCase() } : {};
+    // Native Prisma path
     const [changes, total] = await Promise.all([
-      prisma.premiumChange.findMany({ where, skip, take: limit, orderBy: { createdAt: "desc" } }),
-      prisma.premiumChange.count({ where }),
+      prisma.premiumChange.findMany({
+        where: nativeWhere,
+        skip,
+        take: limit,
+        orderBy: { createdAt: "desc" },
+        include: { policy: { include: { product: { select: { name: true } } } } },
+      }),
+      prisma.premiumChange.count({ where: nativeWhere }),
     ]);
-    const rows = changes.map((c: any) => ({
-      id: c.id, policyId: c.policyId, policyNumber: `PC-${c.id}`,
-      productName: "Unknown", tierName: "", currentAmount: Number(c.currentAmount ?? 0), newAmount: Number(c.newAmount ?? 0),
-      changeType: c.changeType ?? "UPDATE", effectiveDate: c.effectiveDate, reason: c.reason,
-      status: c.status?.toLowerCase() ?? "pending", affectedPolicies: 0, requestedBy: String(c.requestedById ?? ""), approvedBy: null, createdAt: c.createdAt,
-    }));
+    const rows = changes.map(mapNative);
     res.json({ success: true, data: { premiumChanges: rows, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } } });
   } catch (error) {
     console.error("List premium changes error:", error);

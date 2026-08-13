@@ -12,7 +12,8 @@
     "db:migrate": "prisma migrate dev",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
-    "test:whatsapp": "node scripts/test-whatsapp-sends.js"
+    "test:whatsapp": "node scripts/test-whatsapp-sends.js",
+    "test:premium-letters": "node scripts/test-premium-letters.js"
   },
   "prisma": {
     "seed": "tsx src/seed.ts"

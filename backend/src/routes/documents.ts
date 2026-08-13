@@ -7,7 +7,7 @@ import {
 } from "../lib/validators";
 import { authenticate, AuthRequest } from "../middleware/auth";
 import { hasSyncTables } from "../lib/syncCheck";
-import { startPdf, startPdfBuffer, finishPdf, sectionHeading, keyValueTable, paragraph, formatRand, formatDate } from "../lib/pdf";
+import { startPdf, startPdfBuffer, finishPdf, addLetterPage, sectionHeading, keyValueTable, paragraph, formatRand, formatDate } from "../lib/pdf";
 import { sendUltraMsgDocument } from "../integrations/ultramsg";
 
 // PDF routes expose client PII — restrict to back-office roles
@@ -582,8 +582,12 @@ router.get("/premium-increase/:id/pdf", async (req: AuthRequest, res: Response) 
       return;
     }
 
-    // Try the sync source first (list serves sync IDs when tables exist), then native
-    const syncData = (await hasSyncTables()) ? await loadSyncPremiumChangeData(id) : null;
+    // Source resolution: an explicit ?source=native|sync (set by the merged
+    // list, whose IDs can collide across sources) pins the lookup; otherwise
+    // keep the legacy sync-first behavior, then native fallback.
+    const source = req.query.source === "native" ? "native" : req.query.source === "sync" ? "sync" : "auto";
+    const syncData =
+      source !== "native" && (await hasSyncTables()) ? await loadSyncPremiumChangeData(id) : null;
     if (syncData) {
       const doc = startPdf(
         res,
@@ -592,6 +596,10 @@ router.get("/premium-increase/:id/pdf", async (req: AuthRequest, res: Response) 
       );
       renderSyncPremiumIncreasePdf(doc, syncData);
       finishPdf(doc);
+      return;
+    }
+    if (source === "sync") {
+      res.status(404).json({ success: false, error: "Premium change not found." });
       return;
     }
 
@@ -620,6 +628,197 @@ router.get("/premium-increase/:id/pdf", async (req: AuthRequest, res: Response) 
       res.status(500).json({ success: false, error: "An unexpected error occurred." });
     } else {
       res.end();
+    }
+  }
+});
+
+// ─── POST /api/documents/premium-increase/batch ─────────────────────────────
+// Product-wide premium update: creates a PremiumChange per affected (active)
+// policy and streams one combined PDF with a letter per policy. Policies are
+// loaded in chunks and the PDF is streamed, so large counts do not time out.
+
+const BATCH_CHUNK = 200;
+
+router.post("/premium-increase/batch", async (req: AuthRequest, res: Response) => {
+  try {
+    if (!requireBackOffice(req, res)) return;
+
+    const { productId: rawProductId, newAmount: rawNewAmount, effectiveDate: rawDate, reason: rawReason } = req.body ?? {};
+    const productId = parseId(rawProductId);
+    const newAmount = Number(rawNewAmount);
+    const effectiveDate = typeof rawDate === "string" ? new Date(rawDate) : null;
+    const reason = typeof rawReason === "string" && rawReason.trim() ? rawReason.trim().slice(0, 500) : null;
+
+    if (productId === null || !Number.isFinite(newAmount) || newAmount <= 0 || !effectiveDate || isNaN(effectiveDate.getTime())) {
+      res.status(400).json({
+        success: false,
+        error: "productId (positive integer), newAmount (positive number) and effectiveDate (date) are required.",
+      });
+      return;
+    }
+
+    const product = await prisma.product.findUnique({ where: { id: productId } });
+    if (!product) {
+      res.status(404).json({ success: false, error: "Product not found." });
+      return;
+    }
+
+    const affected = await prisma.policy.count({ where: { productId, status: "ACTIVE" } });
+    if (affected === 0) {
+      res.status(400).json({ success: false, error: "This product has no active policies to generate letters for." });
+      return;
+    }
+
+    // Audit before streaming (we cannot send JSON after headers are out)
+    await prisma.auditLog.create({
+      data: {
+        userId: String(req.ambassador!.id),
+        action: "GENERATE_BATCH_LETTERS",
+        entity: "PremiumChange",
+        entityId: `product-${productId}`,
+        details: { productId, productName: product.name, newAmount, effectiveDate: effectiveDate.toISOString(), affected },
+        ipAddress: req.ip ?? null,
+      },
+    });
+
+    const meta = { title: "Premium Adjustment Notice", reference: product.name };
+    const doc = startPdf(res, meta, `PremiumIncrease_${safeFilePart(product.code)}_all.pdf`);
+
+    let cursor: number | undefined;
+    let first = true;
+    let created = 0;
+    let reused = 0;
+
+    // Chunked cursor pagination keeps memory flat for large policy counts
+    for (;;) {
+      const policies = await prisma.policy.findMany({
+        where: { productId, status: "ACTIVE" },
+        include: { client: true, product: true },
+        orderBy: { id: "asc" },
+        take: BATCH_CHUNK,
+        ...(cursor !== undefined ? { cursor: { id: cursor }, skip: 1 } : {}),
+      });
+      if (policies.length === 0) break;
+      cursor = policies[policies.length - 1].id;
+
+      for (const policy of policies) {
+        // Reuse an existing pending change rather than stacking duplicates
+        let change = await prisma.premiumChange.findFirst({
+          where: { policyId: policy.id, status: "PENDING" },
+        });
+        if (change) {
+          reused++;
+        } else {
+          change = await prisma.premiumChange.create({
+            data: {
+              policyId: policy.id,
+              oldAmount: policy.premiumAmount,
+              newAmount,
+              reason,
+              effectiveDate,
+            },
+          });
+          created++;
+        }
+
+        if (!first) addLetterPage(doc, { ...meta, reference: policy.policyNumber });
+        first = false;
+        renderPremiumIncreasePdf(doc, { ...change, policy });
+      }
+    }
+
+    finishPdf(doc);
+    console.log(`Batch premium letters: product=${productId} affected=${affected} created=${created} reused=${reused}`);
+  } catch (error) {
+    console.error("Batch premium letters error:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, error: "An unexpected error occurred." });
+    } else {
+      res.destroy();
+    }
+  }
+});
+
+// ─── GET /api/documents/premium-increase/letters.pdf ────────────────────────
+// Combined PDF of every premium change letter currently listed — uses the
+// FoxPro sync source when sync tables exist, otherwise native records.
+
+router.get("/premium-increase/letters.pdf", async (req: AuthRequest, res: Response) => {
+  try {
+    if (!requireBackOffice(req, res)) return;
+
+    const meta = { title: "Premium Adjustment Notice" };
+    const syncAvailable = await hasSyncTables();
+
+    // Aggregate BOTH sources: sync (FoxPro) rows when the tables exist, plus
+    // native PremiumChange records (e.g. created by the batch endpoint) — so
+    // batch-created letters remain retrievable in sync-enabled environments.
+    const syncCount = syncAvailable
+      ? Number(
+          (
+            await prisma.$queryRawUnsafe<[{ n: bigint }]>(
+              `SELECT COUNT(*) as n FROM sync_premium_updates WHERE "PremiumValue"::text ~ '^[0-9]+$' AND "PremiumValue"::integer > 0`
+            )
+          )[0].n
+        )
+      : 0;
+    const nativeCount = await prisma.premiumChange.count();
+
+    if (syncCount + nativeCount === 0) {
+      res.status(400).json({ success: false, error: "There are no premium change records to generate letters for." });
+      return;
+    }
+
+    const doc = startPdf(res, meta, "PremiumIncrease_all.pdf");
+    let first = true;
+
+    if (syncCount > 0) {
+      let cursor = 0;
+      for (;;) {
+        const ids = await prisma.$queryRawUnsafe<{ id: number }[]>(
+          `SELECT _sync_id::integer as id FROM sync_premium_updates
+           WHERE _sync_id > $1 AND "PremiumValue"::text ~ '^[0-9]+$' AND "PremiumValue"::integer > 0
+           ORDER BY _sync_id ASC LIMIT $2`,
+          cursor, BATCH_CHUNK
+        );
+        if (ids.length === 0) break;
+        cursor = ids[ids.length - 1].id;
+        for (const { id } of ids) {
+          const d = await loadSyncPremiumChangeData(id);
+          if (!d) continue;
+          if (!first) addLetterPage(doc, { ...meta, reference: d.memberId ?? undefined });
+          first = false;
+          renderSyncPremiumIncreasePdf(doc, d);
+        }
+      }
+    }
+
+    if (nativeCount > 0) {
+      let cursor: number | undefined;
+      for (;;) {
+        const changes = await prisma.premiumChange.findMany({
+          include: { policy: { include: { client: true, product: true } } },
+          orderBy: { id: "asc" },
+          take: BATCH_CHUNK,
+          ...(cursor !== undefined ? { cursor: { id: cursor }, skip: 1 } : {}),
+        });
+        if (changes.length === 0) break;
+        cursor = changes[changes.length - 1].id;
+        for (const change of changes) {
+          if (!first) addLetterPage(doc, { ...meta, reference: change.policy.policyNumber });
+          first = false;
+          renderPremiumIncreasePdf(doc, change);
+        }
+      }
+    }
+
+    finishPdf(doc);
+  } catch (error) {
+    console.error("Combined premium letters error:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ success: false, error: "An unexpected error occurred." });
+    } else {
+      res.destroy();
     }
   }
 });
@@ -842,9 +1041,12 @@ router.post("/premium-increase/:id/send-whatsapp", async (req: AuthRequest, res:
       return;
     }
 
-    // The list endpoint serves sync IDs when sync tables exist, so try the
-    // sync source first, then fall back to a native record with that ID.
-    const syncData = (await hasSyncTables()) ? await loadSyncPremiumChangeData(id) : null;
+    // Source resolution: an explicit ?source=native|sync (set by the merged
+    // list, whose IDs can collide across sources) pins the lookup; otherwise
+    // keep the legacy sync-first behavior, then native fallback.
+    const source = req.query.source === "native" ? "native" : req.query.source === "sync" ? "sync" : "auto";
+    const syncData =
+      source !== "native" && (await hasSyncTables()) ? await loadSyncPremiumChangeData(id) : null;
     if (syncData) {
       if (!syncData.phone) {
         await recordWhatsAppSend(req, "SyncPremiumChange", id, 0, "", false, "No cellphone number found for this member in the synced data.");
@@ -871,6 +1073,11 @@ router.post("/premium-increase/:id/send-whatsapp", async (req: AuthRequest, res:
         return;
       }
       res.json({ success: true, data: { sent: true, phone: result.phone } });
+      return;
+    }
+    if (source === "sync") {
+      await recordWhatsAppSend(req, "SyncPremiumChange", id, 0, "", false, "Premium change not found.");
+      res.status(404).json({ success: false, error: "Premium change not found." });
       return;
     }
 

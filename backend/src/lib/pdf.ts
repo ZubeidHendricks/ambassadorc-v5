@@ -163,6 +163,15 @@ export function paragraph(doc: PDFKit.PDFDocument, text: string) {
   doc.moveDown(0.6);
 }
 
+/**
+ * Starts a fresh page with the branded letterhead — used when combining many
+ * letters into a single PDF, so each letter begins on its own page.
+ */
+export function addLetterPage(doc: PDFKit.PDFDocument, meta: PdfMeta) {
+  doc.addPage();
+  drawLetterhead(doc, meta);
+}
+
 export function finishPdf(doc: PDFKit.PDFDocument) {
   // Footer on every page
   const range = doc.bufferedPageRange();

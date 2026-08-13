@@ -5,6 +5,8 @@ import {
   updateProduct,
   getPremiumChanges,
   downloadPremiumIncreasePdf,
+  downloadBatchPremiumLetters,
+  downloadAllPremiumLetters,
   sendPremiumIncreaseWhatsApp,
   type Product,
   type PremiumChange,
@@ -79,13 +81,67 @@ export default function PremiumChanges() {
 
   const [waBusyId, setWaBusyId] = useState<number | null>(null)
   const [waStatus, setWaStatus] = useState('')
+  const [batchBusyProduct, setBatchBusyProduct] = useState('')
+  const [allLettersBusy, setAllLettersBusy] = useState(false)
+
+  async function handleGenerateAllLetters(row: WorksheetProduct & { product?: Product }) {
+    const draft = drafts[row.productName]
+    const nextPremium = Number(draft.premium)
+    if (!row.product) {
+      updateDraft(row.productName, { error: 'Link this product to a database product first.', status: '' })
+      return
+    }
+    if (!draft.premium || !Number.isFinite(nextPremium) || nextPremium <= 0) {
+      updateDraft(row.productName, { error: 'Enter a valid new premium amount.', status: '' })
+      return
+    }
+    if (!draft.effectiveDate) {
+      updateDraft(row.productName, { error: 'Select an effective date.', status: '' })
+      return
+    }
+
+    setBatchBusyProduct(row.productName)
+    updateDraft(row.productName, { error: '', status: '' })
+    try {
+      await downloadBatchPremiumLetters(
+        {
+          productId: row.product.id,
+          newAmount: nextPremium,
+          effectiveDate: draft.effectiveDate,
+          reason: 'Product-wide premium update',
+        },
+        row.product.name
+      )
+      updateDraft(row.productName, { status: 'Letters generated for all affected policies.' })
+      getPremiumChanges().then(setChanges).catch(() => {})
+    } catch (e) {
+      updateDraft(row.productName, {
+        error: e instanceof Error ? e.message : 'Could not generate the letters.',
+        status: '',
+      })
+    } finally {
+      setBatchBusyProduct('')
+    }
+  }
+
+  async function handleDownloadAllLetters() {
+    setLetterError('')
+    setAllLettersBusy(true)
+    try {
+      await downloadAllPremiumLetters()
+    } catch (e) {
+      setLetterError(e instanceof Error ? e.message : 'Could not generate the combined letters PDF.')
+    } finally {
+      setAllLettersBusy(false)
+    }
+  }
 
   async function handleSendLetterWhatsApp(change: PremiumChange) {
     setLetterError('')
     setWaStatus('')
     setWaBusyId(change.id)
     try {
-      const result = await sendPremiumIncreaseWhatsApp(change.id)
+      const result = await sendPremiumIncreaseWhatsApp(change.id, change.source)
       setWaStatus(`Letter for ${change.policyNumber ?? `change #${change.id}`} sent via WhatsApp (${result.phone}).`)
     } catch (e) {
       setLetterError(e instanceof Error ? e.message : 'Could not send the letter via WhatsApp.')
@@ -98,7 +154,7 @@ export default function PremiumChanges() {
     setLetterError('')
     setLetterBusyId(change.id)
     try {
-      await downloadPremiumIncreasePdf(change.id, change.policyNumber)
+      await downloadPremiumIncreasePdf(change.id, change.policyNumber, change.source)
     } catch (e) {
       setLetterError(e instanceof Error ? e.message : 'Could not generate the letter.')
     } finally {
@@ -311,6 +367,15 @@ export default function PremiumChanges() {
                           </span>
                         ) : 'Update'}
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => handleGenerateAllLetters(row)}
+                        disabled={loading || batchBusyProduct === row.productName || !isLinked}
+                        className="inline-flex h-7 items-center gap-1 rounded-lg border border-gray-200 px-2.5 text-[10px] font-semibold text-primary transition hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <FileText className="h-3 w-3" />
+                        {batchBusyProduct === row.productName ? 'Generating…' : 'All letters'}
+                      </button>
                       {draft.error && (
                         <p className="max-w-[110px] text-center text-[10px] leading-tight text-red-600">{draft.error}</p>
                       )}
@@ -352,9 +417,22 @@ export default function PremiumChanges() {
 
       {/* Premium increase letters */}
       <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-        <div className="flex items-center gap-2 border-b border-gray-200 bg-gray-50 px-4 py-3">
-          <FileText className="h-4 w-4 text-primary" />
-          <h2 className="text-sm font-semibold text-gray-900">Premium Increase Letters</h2>
+        <div className="flex items-center justify-between gap-2 border-b border-gray-200 bg-gray-50 px-4 py-3">
+          <div className="flex items-center gap-2">
+            <FileText className="h-4 w-4 text-primary" />
+            <h2 className="text-sm font-semibold text-gray-900">Premium Increase Letters</h2>
+          </div>
+          {changes.length > 0 && (
+            <button
+              type="button"
+              onClick={handleDownloadAllLetters}
+              disabled={allLettersBusy}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-semibold text-primary transition hover:bg-primary/5 disabled:opacity-40"
+            >
+              <FileText className="h-3.5 w-3.5" />
+              {allLettersBusy ? 'Generating…' : 'Download all letters'}
+            </button>
+          )}
         </div>
         {changes.length === 0 ? (
           <p className="px-4 py-6 text-center text-sm text-gray-400">

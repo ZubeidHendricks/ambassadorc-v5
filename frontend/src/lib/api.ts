@@ -343,9 +343,27 @@ export function downloadWelcomePackPdf(id: number, clientName?: string) {
   return downloadAuthedPdf(`/api/documents/welcome-pack/${id}/pdf`, `WelcomePack_${safe}.pdf`)
 }
 
-export function downloadPremiumIncreasePdf(id: number, policyNumber?: string) {
+export function downloadPremiumIncreasePdf(id: number, policyNumber?: string, source?: 'sync' | 'native') {
   const safe = (policyNumber ?? String(id)).replace(/[^\w-]+/g, '_')
-  return downloadAuthedPdf(`/api/documents/premium-increase/${id}/pdf`, `PremiumIncrease_${safe}.pdf`)
+  const q = source ? `?source=${source}` : ''
+  return downloadAuthedPdf(`/api/documents/premium-increase/${id}/pdf${q}`, `PremiumIncrease_${safe}.pdf`)
+}
+
+export function downloadBatchPremiumLetters(payload: {
+  productId: number
+  newAmount: number
+  effectiveDate: string
+  reason?: string
+}, productName?: string) {
+  const safe = (productName ?? `product_${payload.productId}`).replace(/[^\w-]+/g, '_')
+  return downloadAuthedPdf(`/api/documents/premium-increase/batch`, `PremiumIncrease_${safe}_all.pdf`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function downloadAllPremiumLetters() {
+  return downloadAuthedPdf(`/api/documents/premium-increase/letters.pdf`, `PremiumIncrease_all.pdf`)
 }
 
 export function downloadInterimCommsPdf(payload: { clientId: number; subject: string; body: string }, clientName?: string) {
@@ -363,8 +381,9 @@ export async function sendWelcomePackWhatsApp(id: number) {
   return res.data!
 }
 
-export async function sendPremiumIncreaseWhatsApp(id: number) {
-  const res = await request<{ sent: boolean; phone: string }>(`/documents/premium-increase/${id}/send-whatsapp`, {
+export async function sendPremiumIncreaseWhatsApp(id: number, source?: 'sync' | 'native') {
+  const q = source ? `?source=${source}` : ''
+  const res = await request<{ sent: boolean; phone: string }>(`/documents/premium-increase/${id}/send-whatsapp${q}`, {
     method: 'POST',
   })
   return res.data!
@@ -737,6 +756,7 @@ export interface PremiumChange {
   requestedBy?: string
   approvedBy?: string
   createdAt: string
+  source?: 'sync' | 'native'
 }
 
 export interface AdminDashboardStats {
