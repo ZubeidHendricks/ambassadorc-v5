@@ -172,14 +172,23 @@ D8tavision brand applied:
 
 ## E2E Testing
 
+### Running smoke tests
+
 ```bash
-cd frontend
-npx tsx e2e-test.ts
+npm run test:e2e            # from the repo root
+# or: cd frontend && npm run test:e2e
 ```
 
-Tests all 23 pages via Playwright - login, navigation, API connectivity, error boundaries, and blank page detection.
+Tests all 23 pages via Playwright - login, navigation, API connectivity, error boundaries, and blank page detection. Both the frontend (port 5000) and backend (port 3001) must be running.
 
-**Latest results: 20 PASS, 3 WARN, 0 FAIL**
+Environment variables (all optional, with sensible defaults):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `SMOKE_BASE_URL` | `https://$REPLIT_DEV_DOMAIN`, else `http://localhost:5000` | Base URL of the running app |
+| `SMOKE_ADMIN_MOBILE` | `0800000000` | Admin login mobile number |
+| `SMOKE_ADMIN_PASSWORD` | `Admin@2024` | Admin login password |
+| `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` | system `chromium` on PATH, else Playwright's bundled browser | Chromium binary override |
 
 ## Legacy Systems Replaced
 

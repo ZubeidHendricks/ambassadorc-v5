@@ -1,6 +1,29 @@
 import { chromium } from 'playwright';
+import { execSync } from 'node:child_process';
 
-const BASE = process.env.SMOKE_BASE_URL || `https://${process.env.REPLIT_DEV_DOMAIN}`;
+/**
+ * Resolve the chromium binary: explicit env override first, then the system
+ * chromium on PATH (Nix store paths change between environment rebuilds, so
+ * never hardcode them), otherwise let Playwright use its own bundled browser.
+ */
+function resolveChromiumPath(): string | undefined {
+  if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) {
+    return process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+  }
+  try {
+    const found = execSync('which chromium', { encoding: 'utf8' }).trim();
+    if (found) return found;
+  } catch {
+    // chromium not on PATH — fall through to Playwright's default browser
+  }
+  return undefined;
+}
+
+// Sensible defaults: explicit SMOKE_BASE_URL wins, then the Replit dev domain,
+// then the local Vite dev server.
+const BASE =
+  process.env.SMOKE_BASE_URL ||
+  (process.env.REPLIT_DEV_DOMAIN ? `https://${process.env.REPLIT_DEV_DOMAIN}` : 'http://localhost:5000');
 const ADMIN_MOBILE = process.env.SMOKE_ADMIN_MOBILE || '0800000000';
 const ADMIN_PASS = process.env.SMOKE_ADMIN_PASSWORD || 'Admin@2024';
 
@@ -15,8 +38,7 @@ interface TestResult {
 
 async function main() {
   const results: TestResult[] = [];
-  const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
-    '/nix/store/qa9cnw4v5xkxyip6mb9kxqfq1z4x2dx1-chromium-138.0.7204.100/bin/chromium';
+  const executablePath = resolveChromiumPath();
   const browser = await chromium.launch({ headless: true, executablePath });
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
@@ -96,6 +118,7 @@ async function main() {
     console.log('LOGIN FAILED - cannot continue testing protected pages');
     printResults(results);
     await browser.close();
+    process.exitCode = 1;
     return;
   }
 
@@ -196,10 +219,11 @@ async function main() {
   }
 
   await browser.close();
-  printResults(results);
+  const failed = printResults(results);
+  if (failed > 0) process.exitCode = 1;
 }
 
-function printResults(results: TestResult[]) {
+function printResults(results: TestResult[]): number {
   console.log('\n\n');
   console.log('╔══════════════════════════════════════════════════════════════════════════════╗');
   console.log('║                        E2E TEST RESULTS SUMMARY                             ║');
@@ -241,6 +265,8 @@ function printResults(results: TestResult[]) {
       }
     }
   }
+
+  return failed;
 }
 
 main().catch((err) => {

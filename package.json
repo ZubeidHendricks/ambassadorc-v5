@@ -14,7 +14,7 @@
     "build:backend": "cd backend && npm run build",
     "build:frontend": "cd frontend && npm run build",
     "smoke:foxpro-operations": "cd backend && npm run smoke:foxpro-operations && cd ../frontend && npm run smoke:admin-pages",
-    "test:e2e": "playwright test",
+    "test:e2e": "cd frontend && npm run test:e2e",
     "ci:seed": "cd backend && tsx scripts/ci-seed.ts",
     "db:migrate": "cd backend && npx prisma migrate dev",
     "db:seed": "cd backend && npx prisma db seed",
