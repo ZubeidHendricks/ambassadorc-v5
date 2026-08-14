@@ -7,7 +7,7 @@ import {
 } from "../lib/validators";
 import { authenticate, AuthRequest } from "../middleware/auth";
 import { hasSyncTables } from "../lib/syncCheck";
-import { startPdf, startPdfBuffer, finishPdf, addLetterPage, sectionHeading, keyValueTable, paragraph, formatRand, formatDate } from "../lib/pdf";
+import { startPdf, startPdfBuffer, finishPdf, addLetterPage, sectionHeading, keyValueTable, paragraph, formatRand, formatDate, COMPANY } from "../lib/pdf";
 import { sendUltraMsgDocument } from "../integrations/ultramsg";
 
 // PDF routes expose client PII — restrict to back-office roles
@@ -61,10 +61,14 @@ async function loadWelcomePackPdfData(id: number): Promise<WelcomePackPdfData | 
 
 function renderWelcomePackPdf(doc: PDFKit.PDFDocument, data: WelcomePackPdfData) {
   const { client, policy, product, dependants } = data;
-  paragraph(doc, `Dear ${client.title ? client.title + " " : ""}${client.firstName} ${client.lastName},`);
+  paragraph(doc, `Dear ${client.title ? client.title + " " : ""}${client.firstName} ${client.lastName}`);
   paragraph(
     doc,
-    `Welcome to Lifesaver! Thank you for choosing ${product.name}. This welcome pack confirms the details of your new policy. Please review the information below and contact us if anything needs to be corrected.`
+    `Congratulations on joining ${product.name}, offered to you by Vital Legal Services. LifeSaver was created by a team of passionate legal professionals, to protect and enforce the legal and human rights of the average South African. This unique family legal and labour advice and assistance programme offers authentic, valuable, everyday needed, inexpensive legal protection, via membership benefits and preferred legal services.`
+  );
+  paragraph(
+    doc,
+    "Herewith, please find your welcome package from Vital Legal Services, an Authorised Financial Services Provider FSP40817. Vital Legal Services is an independent Group Lifestyle Benefit Consultancy and Administrator, and will administer your LifeSaver membership."
   );
 
   sectionHeading(doc, "Your Details");
@@ -97,19 +101,27 @@ function renderWelcomePackPdf(doc: PDFKit.PDFDocument, data: WelcomePackPdfData)
     );
   }
 
+  sectionHeading(doc, "Enclosed You Will Find");
+  paragraph(doc, "•  LifeSaver Information Brochure\n•  Record of Advice and Disclosure\n•  Statutory Notice\n•  This Welcome Letter");
+
   sectionHeading(doc, "Important Information");
+  paragraph(
+    doc,
+    `NB! Please take note that all members are unique and valued at LifeSaver. Please make sure you have your ID number (${client.idNumber}) at hand when making use of any of the benefits under your membership — your ID number is your membership number.`
+  );
   paragraph(
     doc,
     "Your premium is collected monthly by debit order or PERSAL deduction as arranged at the point of sale. Please ensure sufficient funds are available on your collection date to keep your cover active."
   );
   paragraph(
     doc,
-    "If your premium is not received for two consecutive months, your policy may lapse. You may reinstate a lapsed policy by contacting our support team."
+    "You have a 31-day cooling-off period from the start date of your policy during which you may cancel and receive a full refund of premiums paid, provided no claim has been made."
   );
   paragraph(
     doc,
-    "You have a 31-day cooling-off period from the start date of your policy during which you may cancel and receive a full refund of premiums paid, provided no claim has been made."
+    `For further enquiries or more information, please do not hesitate to contact our Client Services Department on Tel No: ${COMPANY.phone} or email us at ${COMPANY.email}.`
   );
+  paragraph(doc, `Kind regards,\n\n${COMPANY.signatory}\nAdministration Manager`);
 }
 
 function renderPremiumIncreasePdf(doc: PDFKit.PDFDocument, change: any) {
@@ -140,13 +152,13 @@ function renderPremiumIncreasePdf(doc: PDFKit.PDFDocument, change: any) {
   sectionHeading(doc, "What This Means For You");
   paragraph(
     doc,
-    `From ${formatDate(change.effectiveDate)}, your monthly collection will be ${formatRand(newAmt)}. No action is required from you — your debit order or PERSAL deduction will be updated automatically.`
+    `THEREFORE, your ${product.name} premium will increase from ${formatRand(oldAmt)} per month to ${formatRand(newAmt)} per month as from ${formatDate(change.effectiveDate)}. No action is required from you — your debit order or PERSAL deduction will be updated automatically.`
   );
   paragraph(
     doc,
-    "This adjustment ensures your cover keeps pace with rising costs so that your benefits remain adequate for you and your family. If you have any questions or would like to review your cover options, please contact our support team."
+    `It has become necessary to apply this premium adjustment in order to successfully continue to provide our services and the benefits under your policy, as underwritten by ${COMPANY.underwriter}. Should you wish to make enquiries, or have questions regarding this premium increase, please do not hesitate to contact our offices on ${COMPANY.phone} or ${COMPANY.email}.`
   );
-  paragraph(doc, "Thank you for your continued trust in Lifesaver.");
+  paragraph(doc, `Kind Regards,\n\n${COMPANY.signatory}\n${COMPANY.signatoryRole}`);
 }
 
 // ─── Sync-table (FoxPro) fallbacks — list endpoints expose sync IDs when
@@ -189,10 +201,14 @@ async function loadSyncWelcomePackData(id: number): Promise<SyncWelcomePackData 
 
 function renderSyncWelcomePackPdf(doc: PDFKit.PDFDocument, d: SyncWelcomePackData) {
   const name = [d.firstName, d.lastName].filter(Boolean).join(" ") || "Valued Client";
-  paragraph(doc, `Dear ${name},`);
+  paragraph(doc, `Dear ${name}`);
   paragraph(
     doc,
-    `Welcome to Lifesaver! Thank you for choosing ${d.productName}. This welcome pack confirms that your membership has been received and processed.`
+    `Congratulations on joining ${d.productName}, offered to you by Vital Legal Services. LifeSaver was created by a team of passionate legal professionals, to protect and enforce the legal and human rights of the average South African. This unique family legal and labour advice and assistance programme offers authentic, valuable, everyday needed, inexpensive legal protection, via membership benefits and preferred legal services.`
+  );
+  paragraph(
+    doc,
+    "Herewith, please find your welcome package from Vital Legal Services, an Authorised Financial Services Provider FSP40817. Vital Legal Services is an independent Group Lifestyle Benefit Consultancy and Administrator, and will administer your LifeSaver membership."
   );
 
   sectionHeading(doc, "Your Details");
@@ -204,19 +220,23 @@ function renderSyncWelcomePackPdf(doc: PDFKit.PDFDocument, d: SyncWelcomePackDat
     ...(d.sentDate ? ([["Welcome pack sent", formatDate(d.sentDate)]] as [string, string][]) : []),
   ]);
 
+  sectionHeading(doc, "Enclosed You Will Find");
+  paragraph(doc, "•  LifeSaver Information Brochure\n•  Record of Advice and Disclosure\n•  Statutory Notice\n•  This Welcome Letter");
+
   sectionHeading(doc, "Important Information");
+  paragraph(
+    doc,
+    `NB! Please take note that all members are unique and valued at LifeSaver. Please make sure you have your ID number${d.idNumber ? ` (${d.idNumber})` : ""} at hand when making use of any of the benefits under your membership — your ID number is your membership number.`
+  );
   paragraph(
     doc,
     "Your premium is collected monthly by debit order or PERSAL deduction as arranged at the point of sale. Please ensure sufficient funds are available on your collection date to keep your cover active."
   );
   paragraph(
     doc,
-    "If your premium is not received for two consecutive months, your policy may lapse. You may reinstate a lapsed policy by contacting our support team."
+    `For further enquiries or more information, please do not hesitate to contact our Client Services Department on Tel No: ${COMPANY.phone} or email us at ${COMPANY.email}.`
   );
-  paragraph(
-    doc,
-    "You have a 31-day cooling-off period from the start date of your policy during which you may cancel and receive a full refund of premiums paid, provided no claim has been made."
-  );
+  paragraph(doc, `Kind regards,\n\n${COMPANY.signatory}\nAdministration Manager`);
 }
 
 type SyncPremiumChangeData = {
@@ -283,13 +303,13 @@ function renderSyncPremiumIncreasePdf(doc: PDFKit.PDFDocument, d: SyncPremiumCha
   sectionHeading(doc, "What This Means For You");
   paragraph(
     doc,
-    `From ${formatDate(d.effectiveDate)}, your monthly collection will be ${formatRand(d.newAmount)}. No action is required from you — your debit order or PERSAL deduction will be updated automatically.`
+    `THEREFORE, your ${d.productName} premium will increase from ${formatRand(d.oldAmount)} per month to ${formatRand(d.newAmount)} per month as from ${formatDate(d.effectiveDate)}. No action is required from you — your debit order or PERSAL deduction will be updated automatically.`
   );
   paragraph(
     doc,
-    "This adjustment ensures your cover keeps pace with rising costs so that your benefits remain adequate for you and your family. If you have any questions or would like to review your cover options, please contact our support team."
+    `It has become necessary to apply this premium adjustment in order to successfully continue to provide our services and the benefits under your policy, as underwritten by ${COMPANY.underwriter}. Should you wish to make enquiries, or have questions regarding this premium increase, please do not hesitate to contact our offices on ${COMPANY.phone} or ${COMPANY.email}.`
   );
-  paragraph(doc, "Thank you for your continued trust in Lifesaver.");
+  paragraph(doc, `Kind Regards,\n\n${COMPANY.signatory}\n${COMPANY.signatoryRole}`);
 }
 
 type SyncInterimClient = {
@@ -324,8 +344,11 @@ function renderInterimCommsPdf(doc: PDFKit.PDFDocument, client: any, body: strin
     const text = para.trim();
     if (text) paragraph(doc, text);
   }
-  paragraph(doc, "If you have any questions about this communication, please contact our support team.");
-  paragraph(doc, "Kind regards,\nThe Lifesaver Team");
+  paragraph(
+    doc,
+    `If you have any questions about this communication, please contact our Client Services Department on Tel No: ${COMPANY.phone} or email us at ${COMPANY.email}.`
+  );
+  paragraph(doc, `Kind regards,\n\n${COMPANY.signatory}\n${COMPANY.signatoryRole}`);
 }
 
 const router = Router();

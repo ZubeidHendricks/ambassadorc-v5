@@ -11,10 +11,13 @@ const BRAND = {
 };
 
 const COMPANY = {
-  name: "Lifesaver",
-  tagline: "Protecting South African families",
-  phone: "0800 000 000",
-  email: "support@lifesaver.co.za",
+  name: "LifeSaver",
+  tagline: "Vital Legal Services — an Authorised Financial Services Provider, FSP40817",
+  phone: "0861 55 22 11",
+  email: "info@lifesaver.co.za",
+  signatory: "Nicole Viljoen",
+  signatoryRole: "Head of Administration",
+  underwriter: "Guardrisk Insurance Company",
 };
 
 export function formatRand(amount: number | string | null | undefined): string {
@@ -40,11 +43,7 @@ export interface PdfMeta {
  * Caller must call finishPdf(doc) when done.
  */
 export function startPdf(res: Response, meta: PdfMeta, filename: string): PDFKit.PDFDocument {
-  const doc = new PDFDocument({
-    size: "A4",
-    margins: { top: 60, bottom: 70, left: 60, right: 60 },
-    bufferPages: true,
-  });
+  const doc = createBrandedDoc(meta);
 
   res.setHeader("Content-Type", "application/pdf");
   res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
@@ -55,16 +54,31 @@ export function startPdf(res: Response, meta: PdfMeta, filename: string): PDFKit
 }
 
 /**
+ * Creates the base document with a top margin that reserves the letterhead
+ * zone on EVERY page, and a pageAdded hook so pages created by automatic
+ * text overflow are branded exactly like the first page.
+ */
+function createBrandedDoc(meta: PdfMeta): PDFKit.PDFDocument {
+  const doc = new PDFDocument({
+    size: "A4",
+    // top margin reserves space for the letterhead on every page (incl. overflow pages)
+    margins: { top: 140, bottom: 70, left: 60, right: 60 },
+    bufferPages: true,
+  });
+  (doc as any).__letterMeta = meta;
+  doc.on("pageAdded", () => {
+    drawLetterhead(doc, (doc as any).__letterMeta);
+  });
+  return doc;
+}
+
+/**
  * Creates a branded PDF that collects into a Buffer instead of streaming to a
  * response. Returns the doc plus a promise that resolves with the full PDF
  * bytes after finishPdf(doc) is called.
  */
 export function startPdfBuffer(meta: PdfMeta): { doc: PDFKit.PDFDocument; done: Promise<Buffer> } {
-  const doc = new PDFDocument({
-    size: "A4",
-    margins: { top: 60, bottom: 70, left: 60, right: 60 },
-    bufferPages: true,
-  });
+  const doc = createBrandedDoc(meta);
 
   const chunks: Buffer[] = [];
   const done = new Promise<Buffer>((resolve, reject) => {
@@ -96,7 +110,7 @@ function drawLetterhead(doc: PDFKit.PDFDocument, meta: PdfMeta) {
     .fillColor(BRAND.muted)
     .font("Helvetica")
     .fontSize(9)
-    .text(COMPANY.tagline, 60, 56);
+    .text(COMPANY.tagline, 60, 56, { width: 250 });
 
   // Contact block (right aligned)
   doc
@@ -123,7 +137,7 @@ function drawLetterhead(doc: PDFKit.PDFDocument, meta: PdfMeta) {
       .text(`Ref: ${meta.reference}`, 72, 95, { width: pageWidth - 156, align: "right" });
   }
 
-  doc.y = 135;
+  doc.y = 140;
   doc.x = 60;
   doc.fillColor(BRAND.text).font("Helvetica").fontSize(10);
 }
@@ -168,8 +182,10 @@ export function paragraph(doc: PDFKit.PDFDocument, text: string) {
  * letters into a single PDF, so each letter begins on its own page.
  */
 export function addLetterPage(doc: PDFKit.PDFDocument, meta: PdfMeta) {
+  // The pageAdded hook draws the letterhead using __letterMeta — update it
+  // first so the new letter's reference appears on this and any overflow pages.
+  (doc as any).__letterMeta = meta;
   doc.addPage();
-  drawLetterhead(doc, meta);
 }
 
 export function finishPdf(doc: PDFKit.PDFDocument) {

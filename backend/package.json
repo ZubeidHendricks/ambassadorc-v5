@@ -13,7 +13,8 @@
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
     "test:whatsapp": "node scripts/test-whatsapp-sends.js",
-    "test:premium-letters": "node scripts/test-premium-letters.js"
+    "test:premium-letters": "node scripts/test-premium-letters.js",
+    "test:letter-branding": "node scripts/test-letter-branding.js"
   },
   "prisma": {
     "seed": "tsx src/seed.ts"
