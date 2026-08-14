@@ -7,7 +7,7 @@
     "schema": "backend/prisma/schema.prisma"
   },
   "scripts": {
-    "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "dev": "echo \"Use the Backend and Start application workflows (or run npm run dev:backend and npm run dev:frontend in separate shells)\" && exit 1",
     "dev:backend": "cd backend && npm run dev",
     "dev:frontend": "cd frontend && npm run dev",
     "build": "npm run build:backend && npm run build:frontend",
@@ -21,8 +21,7 @@
     "db:studio": "cd backend && npx prisma studio"
   },
   "devDependencies": {
-    "@playwright/test": "^1.59.1",
-    "concurrently": "^9.1.0"
+    "@playwright/test": "^1.59.1"
   },
   "dependencies": {
     "docx": "^9.6.1"

@@ -1,3 +1,4 @@
 - [Database wiring, schema drift & publish flow](db-schema-and-publish.md) — app uses Replit-managed helium(dev)/neon(prod) not DigitalOcean; never `prisma db push` (drops sync_* tables); prod schema via Publish.
 - [Playwright smoke tests vs live DB](e2e-test-data-coupling.md) — anchor smoke assertions on stable structure/fixtures, not volatile prod data or old UI.
 - [Stale static bundle on default domain](stale-static-bundle.md) — port 80 serves backend's committed build, not Vite dev; rebuild+sync backend/public or test on port 5000.
+- [Package firewall blocks](package-firewall-blocks.md) — shell-quote is blocked (all versions); deps pulling it (e.g. concurrently) break publish installs with 403; remove, don't repin.
