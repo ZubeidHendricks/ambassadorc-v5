@@ -32,12 +32,12 @@ function Badge({ className, variant, ...props }: BadgeProps) {
 }
 
 export function statusToBadgeVariant(
-  status: string
+  status?: string
 ): 'success' | 'warning' | 'destructive' | 'info' | 'secondary' {
-  const s = status.toLowerCase()
+  const s = (status ?? '').toLowerCase()
   if (s === 'approved' || s === 'completed' || s === 'active') return 'success'
   if (s === 'pending' || s === 'processing') return 'warning'
-  if (s === 'rejected' || s === 'failed' || s === 'duplicate') return 'destructive'
+  if (s === 'rejected' || s === 'failed' || s === 'duplicate' || s === 'invalid') return 'destructive'
   if (s === 'contacted' || s === 'in_progress') return 'info'
   return 'secondary'
 }

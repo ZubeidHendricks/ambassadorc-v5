@@ -31,11 +31,11 @@ async function loadDashboardLedger(ambassadorId: number) {
       select: { createdAt: true, status: true },
     }),
     prisma.activationEarning.findMany({
-      where: { ambassadorId },
+      where: { ambassadorId, status: "EARNED" },
       select: { amount: true, dataFee: true, periodMonth: true },
     }),
     prisma.activationMonthlyBonus.findMany({
-      where: { ambassadorId },
+      where: { ambassadorId, status: "EARNED" },
       select: { amount: true, periodMonth: true },
     }),
     prisma.lead.count({ where: { ambassadorId, referralId: { not: null } } }),

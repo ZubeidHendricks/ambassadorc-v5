@@ -223,8 +223,8 @@ router.get("/agents", async (req: AuthRequest, res: Response) => {
           include: {
             _count: { select: { sales: true, leads: true, referralBatches: true } },
             assignedCampaign: { select: { id: true, name: true } },
-            activationEarnings: { select: { amount: true } },
-            activationBonuses: { select: { amount: true } },
+            activationEarnings: { where: { status: "EARNED" }, select: { amount: true } },
+            activationBonuses: { where: { status: "EARNED" }, select: { amount: true } },
           },
         }),
         prisma.ambassador.count(),
@@ -312,8 +312,8 @@ router.get("/agents", async (req: AuthRequest, res: Response) => {
           include: {
             _count: { select: { sales: true, leads: true, referralBatches: true } },
             assignedCampaign: { select: { id: true, name: true } },
-            activationEarnings: { select: { amount: true } },
-            activationBonuses: { select: { amount: true } },
+            activationEarnings: { where: { status: "EARNED" }, select: { amount: true } },
+            activationBonuses: { where: { status: "EARNED" }, select: { amount: true } },
           },
         }),
         prisma.ambassador.count(),

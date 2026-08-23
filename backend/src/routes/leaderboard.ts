@@ -32,15 +32,21 @@ router.get("/", async (req: AuthRequest, res: Response) => {
           select: { id: true },
         },
         activationEarnings: {
-          where: activityStart ? { activatedAt: { gte: activityStart } } : undefined,
+          where: {
+            status: "EARNED",
+            ...(activityStart ? { activatedAt: { gte: activityStart } } : {}),
+          },
           select: { amount: true },
         },
         activationBonuses: {
-          where: activityStart
-            ? period === "this_week"
-              ? { createdAt: { gte: activityStart } }
-              : { periodMonth: { gte: activityStart } }
-            : undefined,
+          where: {
+            status: "EARNED",
+            ...(activityStart
+              ? period === "this_week"
+                ? { createdAt: { gte: activityStart } }
+                : { periodMonth: { gte: activityStart } }
+              : {}),
+          },
           select: { amount: true },
         },
       },

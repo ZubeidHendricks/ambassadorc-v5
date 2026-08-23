@@ -516,6 +516,9 @@ router.get("/ambassador-earnings", async (req: AuthRequest, res: Response) => {
             amount: true,
             dataFee: true,
             activatedAt: true,
+            status: true,
+            reversedAt: true,
+            reversalReason: true,
             payment: { select: { status: true, reference: true } },
           },
         },
@@ -525,6 +528,9 @@ router.get("/ambassador-earnings", async (req: AuthRequest, res: Response) => {
             id: true,
             amount: true,
             periodMonth: true,
+            status: true,
+            reversedAt: true,
+            reversalReason: true,
             payment: { select: { status: true, reference: true } },
           },
         },
@@ -553,6 +559,7 @@ router.get("/ambassador-earnings", async (req: AuthRequest, res: Response) => {
       { header: "Current Role",           key: "currentRole",        width: 18 },
       { header: "Referrals Submitted",    key: "referrals",          width: 20 },
       { header: "Successful Activations", key: "activations",        width: 22 },
+      { header: "Reversed Activations",   key: "reversedActivations",width: 20 },
       { header: "Activation Earnings (R)",key: "activationEarnings", width: 22 },
       { header: "Monthly Bonus (R)",      key: "monthlyBonus",       width: 18 },
       { header: "Total Earned (R)",       key: "totalEarned",        width: 18 },
@@ -577,9 +584,12 @@ router.get("/ambassador-earnings", async (req: AuthRequest, res: Response) => {
 
     for (const amb of ambassadors) {
       const totalReferrals = amb.referrals.length;
-      const activationEarnings = amb.activationEarnings.reduce((sum, row) => sum + Number(row.amount), 0);
-      const monthlyBonus = amb.activationBonuses.reduce((sum, row) => sum + Number(row.amount), 0);
-      const dataFees = amb.activationEarnings.reduce((sum, row) => sum + Number(row.dataFee), 0);
+      const activeEarnings = amb.activationEarnings.filter((row) => row.status === "EARNED");
+      const activeBonuses = amb.activationBonuses.filter((row) => row.status === "EARNED");
+      const reversedActivations = amb.activationEarnings.filter((row) => row.status === "REVERSED").length;
+      const activationEarnings = activeEarnings.reduce((sum, row) => sum + Number(row.amount), 0);
+      const monthlyBonus = activeBonuses.reduce((sum, row) => sum + Number(row.amount), 0);
+      const dataFees = activeEarnings.reduce((sum, row) => sum + Number(row.dataFee), 0);
       const totalEarned = activationEarnings + monthlyBonus;
       const ledgerPaid = amb.ambassadorPayments
         .filter((payment) => payment.status === "PAID")
@@ -601,7 +611,8 @@ router.get("/ambassador-earnings", async (req: AuthRequest, res: Response) => {
         accountActive: amb.isActive ? "YES" : "NO",
         currentRole: amb.role,
         referrals: totalReferrals,
-        activations: amb.activationEarnings.length,
+        activations: activeEarnings.length,
+        reversedActivations,
         activationEarnings,
         monthlyBonus,
         totalEarned,
@@ -621,13 +632,24 @@ router.get("/ambassador-earnings", async (req: AuthRequest, res: Response) => {
       accountActive: "",
       currentRole: "",
       referrals: ambassadors.reduce((s, a) => s + a.referrals.length, 0),
-      activations: ambassadors.reduce((s, a) => s + a.activationEarnings.length, 0),
+      activations: ambassadors.reduce(
+        (s, a) => s + a.activationEarnings.filter((row) => row.status === "EARNED").length,
+        0
+      ),
+      reversedActivations: ambassadors.reduce(
+        (s, a) => s + a.activationEarnings.filter((row) => row.status === "REVERSED").length,
+        0
+      ),
       activationEarnings: ambassadors.reduce(
-        (s, a) => s + a.activationEarnings.reduce((sum, row) => sum + Number(row.amount), 0),
+        (s, a) => s + a.activationEarnings
+          .filter((row) => row.status === "EARNED")
+          .reduce((sum, row) => sum + Number(row.amount), 0),
         0
       ),
       monthlyBonus: ambassadors.reduce(
-        (s, a) => s + a.activationBonuses.reduce((sum, row) => sum + Number(row.amount), 0),
+        (s, a) => s + a.activationBonuses
+          .filter((row) => row.status === "EARNED")
+          .reduce((sum, row) => sum + Number(row.amount), 0),
         0
       ),
       totalEarned: grandTotal,
@@ -651,6 +673,9 @@ router.get("/ambassador-earnings", async (req: AuthRequest, res: Response) => {
       { header: "Activated At", key: "activatedAt",width: 18 },
       { header: "Earning (R)",  key: "earning",    width: 14 },
       { header: "Data Fee (R)", key: "dataFee",    width: 14 },
+      { header: "Ledger Status", key: "ledgerStatus", width: 16 },
+      { header: "Reversed At", key: "reversedAt", width: 18 },
+      { header: "Reversal Reason", key: "reversalReason", width: 42 },
       { header: "Payment Status", key: "paymentStatus", width: 18 },
       { header: "Payment Reference", key: "paymentReference", width: 28 },
     ];
@@ -671,6 +696,9 @@ router.get("/ambassador-earnings", async (req: AuthRequest, res: Response) => {
           activatedAt: earning.activatedAt.toLocaleDateString("en-ZA"),
           earning: Number(earning.amount),
           dataFee: Number(earning.dataFee),
+          ledgerStatus: earning.status,
+          reversedAt: earning.reversedAt?.toLocaleString("en-ZA") ?? "",
+          reversalReason: earning.reversalReason ?? "",
           paymentStatus: earning.payment?.status ?? "UNASSIGNED",
           paymentReference: earning.payment?.reference ?? "",
         });
@@ -683,6 +711,9 @@ router.get("/ambassador-earnings", async (req: AuthRequest, res: Response) => {
       { header: "Mobile",           key: "mobile",           width: 15 },
       { header: "Period",           key: "period",           width: 16 },
       { header: "Bonus (R)",        key: "bonus",            width: 16 },
+      { header: "Ledger Status",    key: "ledgerStatus",     width: 16 },
+      { header: "Reversed At",      key: "reversedAt",       width: 18 },
+      { header: "Reversal Reason",  key: "reversalReason",   width: 42 },
       { header: "Payment Status",   key: "paymentStatus",    width: 18 },
       { header: "Payment Reference",key: "paymentReference", width: 28 },
     ];
@@ -700,6 +731,9 @@ router.get("/ambassador-earnings", async (req: AuthRequest, res: Response) => {
           mobile: amb.mobileNo,
           period: bonus.periodMonth.toISOString().slice(0, 7),
           bonus: Number(bonus.amount),
+          ledgerStatus: bonus.status,
+          reversedAt: bonus.reversedAt?.toLocaleString("en-ZA") ?? "",
+          reversalReason: bonus.reversalReason ?? "",
           paymentStatus: bonus.payment?.status ?? "UNASSIGNED",
           paymentReference: bonus.payment?.reference ?? "",
         });

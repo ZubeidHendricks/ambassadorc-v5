@@ -7,6 +7,17 @@ export const MONTHLY_BONUS_THRESHOLD = 11;
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
+export async function lockActivationLedgerPeriod(
+  db: Db,
+  ambassadorId: number,
+  periodMonth: Date,
+) {
+  const local = new Date(periodMonth.getTime() + 2 * 60 * 60 * 1000);
+  const monthIndex = local.getUTCFullYear() * 12 + local.getUTCMonth();
+  const lockKey = (BigInt(ambassadorId) << 32n) + BigInt(monthIndex);
+  await db.$queryRaw`SELECT pg_advisory_xact_lock(${lockKey})::text AS "locked"`;
+}
+
 /** Calendar month boundaries are South African local time (UTC+2, no DST). */
 export function sastPeriodMonth(value: Date): Date {
   const local = new Date(value.getTime() + 2 * 60 * 60 * 1000);
@@ -61,6 +72,11 @@ export async function creditActiveSale(db: Db, saleId: number, activatedAt?: Dat
 
   const effectiveActivation = activatedAt ?? sale.updatedAt;
   const periodMonth = sastPeriodMonth(effectiveActivation);
+  await lockActivationLedgerPeriod(db, sale.attributedAmbassadorId, periodMonth);
+  const existingEarning = await db.activationEarning.findUnique({
+    where: { saleId },
+    select: { status: true },
+  });
   const earning = await db.activationEarning.upsert({
     where: { saleId },
     create: {
@@ -72,23 +88,66 @@ export async function creditActiveSale(db: Db, saleId: number, activatedAt?: Dat
       dataFee: ACTIVATION_DATA_FEE_RANDS,
       activatedAt: effectiveActivation,
       periodMonth,
+      status: "EARNED",
     },
-    update: {},
+    update: existingEarning?.status === "REVERSED"
+      ? {
+          referralId: sale.referralId,
+          leadId: sale.leadId,
+          ambassadorId: sale.attributedAmbassadorId,
+          amount: ACTIVATION_EARNING_RANDS,
+          dataFee: ACTIVATION_DATA_FEE_RANDS,
+          activatedAt: effectiveActivation,
+          periodMonth,
+          paymentId: null,
+          status: "EARNED",
+          reversedAt: null,
+          reversalReason: null,
+        }
+      : {},
   });
   const count = await db.activationEarning.count({
-    where: { ambassadorId: earning.ambassadorId, periodMonth: earning.periodMonth },
+    where: { ambassadorId: earning.ambassadorId, periodMonth: earning.periodMonth, status: "EARNED" },
   });
   if (count >= MONTHLY_BONUS_THRESHOLD) {
+    const existingBonus = await db.activationMonthlyBonus.findUnique({
+      where: {
+        ambassadorId_periodMonth: {
+          ambassadorId: earning.ambassadorId,
+          periodMonth: earning.periodMonth,
+        },
+      },
+      select: { status: true },
+    });
     await db.activationMonthlyBonus.upsert({
       where: { ambassadorId_periodMonth: { ambassadorId: earning.ambassadorId, periodMonth: earning.periodMonth } },
-      create: { ambassadorId: earning.ambassadorId, periodMonth: earning.periodMonth, amount: MONTHLY_BONUS_RANDS },
-      update: {},
+      create: {
+        ambassadorId: earning.ambassadorId,
+        periodMonth: earning.periodMonth,
+        amount: MONTHLY_BONUS_RANDS,
+        status: "EARNED",
+      },
+      update: existingBonus?.status === "REVERSED"
+        ? {
+            amount: MONTHLY_BONUS_RANDS,
+            paymentId: null,
+            status: "EARNED",
+            reversedAt: null,
+            reversalReason: null,
+          }
+        : {},
     });
   }
   return { credited: true, earning };
 }
 
 export async function reverseActiveSaleCredit(db: Db, saleId: number) {
+  const identity = await db.activationEarning.findUnique({
+    where: { saleId },
+    select: { ambassadorId: true, periodMonth: true },
+  });
+  if (!identity) return { reversed: false, reason: "NO_EARNING" as const };
+  await lockActivationLedgerPeriod(db, identity.ambassadorId, identity.periodMonth);
   const earning = await db.activationEarning.findUnique({
     where: { saleId },
     include: {
@@ -96,6 +155,9 @@ export async function reverseActiveSaleCredit(db: Db, saleId: number) {
     },
   });
   if (!earning) return { reversed: false, reason: "NO_EARNING" as const };
+  if (earning.status === "REVERSED") {
+    return { reversed: false, reason: "ALREADY_REVERSED" as const };
+  }
   if (earning.payment?.status === "PAID") {
     throw new Error(`Sale ${saleId} already belongs to a paid ambassador payment; manual reversal is required.`);
   }
@@ -115,6 +177,7 @@ export async function reverseActiveSaleCredit(db: Db, saleId: number) {
     where: {
       ambassadorId: earning.ambassadorId,
       periodMonth: earning.periodMonth,
+      status: "EARNED",
       id: { not: earning.id },
     },
   });
@@ -127,15 +190,30 @@ export async function reverseActiveSaleCredit(db: Db, saleId: number) {
   if (earning.paymentId) paymentIds.add(earning.paymentId);
   if (removeBonus && bonus?.paymentId) paymentIds.add(bonus.paymentId);
 
-  await db.activationEarning.delete({ where: { id: earning.id } });
+  const reversedAt = new Date();
+  await db.activationEarning.update({
+    where: { id: earning.id },
+    data: {
+      status: "REVERSED",
+      reversedAt,
+      reversalReason: "Linked policy is no longer active.",
+    },
+  });
   if (removeBonus && bonus) {
-    await db.activationMonthlyBonus.delete({ where: { id: bonus.id } });
+    await db.activationMonthlyBonus.update({
+      where: { id: bonus.id },
+      data: {
+        status: "REVERSED",
+        reversedAt,
+        reversalReason: "Monthly active-policy count fell below 11.",
+      },
+    });
   }
 
   for (const paymentId of paymentIds) {
     const [earnings, bonuses] = await Promise.all([
-      db.activationEarning.aggregate({ where: { paymentId }, _sum: { amount: true } }),
-      db.activationMonthlyBonus.aggregate({ where: { paymentId }, _sum: { amount: true } }),
+      db.activationEarning.aggregate({ where: { paymentId, status: "EARNED" }, _sum: { amount: true } }),
+      db.activationMonthlyBonus.aggregate({ where: { paymentId, status: "EARNED" }, _sum: { amount: true } }),
     ]);
     const amount = Number(earnings._sum.amount ?? 0) + Number(bonuses._sum.amount ?? 0);
     const updated = await db.ambassadorPayment.updateMany({
@@ -160,7 +238,10 @@ export async function reconcileActiveSales(prisma: PrismaClient, periodMonth?: D
   const where: Prisma.SaleWhereInput = {
     status: "ACTIVE",
     policy: { is: { status: "ACTIVE" } },
-    activationEarning: null,
+    OR: [
+      { activationEarning: { is: null } },
+      { activationEarning: { is: { status: "REVERSED" } } },
+    ],
   };
   if (periodMonth) {
     const end = nextSastPeriodMonth(periodMonth);

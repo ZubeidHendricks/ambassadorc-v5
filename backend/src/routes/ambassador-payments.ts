@@ -2,7 +2,13 @@ import { Router, Request, Response } from "express";
 import prisma from "../lib/prisma";
 import { authenticate, AuthRequest } from "../middleware/auth";
 import { buildFnbRecipientsCsv, validateRecipient } from "../services/fnb-recipients";
-import { nextSastPeriodMonth, reconcileActiveSales, sastPeriodLabel, sastPeriodMonth } from "../services/activation-remuneration";
+import {
+  lockActivationLedgerPeriod,
+  nextSastPeriodMonth,
+  reconcileActiveSales,
+  sastPeriodLabel,
+  sastPeriodMonth,
+} from "../services/activation-remuneration";
 
 const router = Router();
 router.use(authenticate);
@@ -43,11 +49,11 @@ async function operationalRows(periodMonth: Date, search = "") {
       recipientProfile: true,
       referrals: { where: { createdAt: { gte: periodMonth, lt: end } }, select: { id: true } },
       activationEarnings: {
-        where: { periodMonth },
+        where: { periodMonth, status: "EARNED" },
         select: { amount: true, dataFee: true, paymentId: true },
       },
       activationBonuses: {
-        where: { periodMonth },
+        where: { periodMonth, status: "EARNED" },
         select: { amount: true, paymentId: true },
       },
       ambassadorPayments: {
@@ -113,12 +119,12 @@ router.get("/", async (req: AuthRequest, res: Response) => {
         orderBy: { createdAt: "desc" },
       }),
       prisma.activationEarning.aggregate({
-        where: { ambassadorId },
+        where: { ambassadorId, status: "EARNED" },
         _sum: { amount: true, dataFee: true },
         _count: true,
       }),
       prisma.activationMonthlyBonus.aggregate({
-        where: { ambassadorId },
+        where: { ambassadorId, status: "EARNED" },
         _sum: { amount: true },
       }),
       prisma.ambassadorPayment.aggregate({
@@ -194,15 +200,25 @@ router.post("/generate-due", async (req: AuthRequest, res: Response) => {
     const period = parsePeriod(req.body?.period);
     await reconcileActiveSales(prisma, period);
     const ambassadors = await prisma.ambassador.findMany({
-      where: { OR: [{ activationEarnings: { some: { periodMonth: period, paymentId: null } } }, { activationBonuses: { some: { periodMonth: period, paymentId: null } } }] },
+      where: {
+        OR: [
+          { activationEarnings: { some: { periodMonth: period, paymentId: null, status: "EARNED" } } },
+          { activationBonuses: { some: { periodMonth: period, paymentId: null, status: "EARNED" } } },
+        ],
+      },
       select: { id: true },
     });
     const payments = [];
     for (const ambassador of ambassadors) {
       const payment = await prisma.$transaction(async (tx) => {
+        await lockActivationLedgerPeriod(tx, ambassador.id, period);
         const [earnings, bonus, existing] = await Promise.all([
-          tx.activationEarning.findMany({ where: { ambassadorId: ambassador.id, periodMonth: period } }),
-          tx.activationMonthlyBonus.findUnique({ where: { ambassadorId_periodMonth: { ambassadorId: ambassador.id, periodMonth: period } } }),
+          tx.activationEarning.findMany({
+            where: { ambassadorId: ambassador.id, periodMonth: period, status: "EARNED" },
+          }),
+          tx.activationMonthlyBonus.findFirst({
+            where: { ambassadorId: ambassador.id, periodMonth: period, status: "EARNED" },
+          }),
           tx.ambassadorPayment.findUnique({ where: { ambassadorId_activationPeriodMonth: { ambassadorId: ambassador.id, activationPeriodMonth: period } } }),
         ]);
         if (existing?.status === "PAID" && (earnings.some((e) => !e.paymentId) || (bonus && !bonus.paymentId))) {
@@ -233,8 +249,16 @@ router.post("/generate-due", async (req: AuthRequest, res: Response) => {
                 notes: "Generated from explicitly attributed ACTIVE sales.",
               },
         });
-        await tx.activationEarning.updateMany({ where: { id: { in: earnings.map((e) => e.id) }, paymentId: null }, data: { paymentId: created.id } });
-        if (bonus && !bonus.paymentId) await tx.activationMonthlyBonus.update({ where: { id: bonus.id }, data: { paymentId: created.id } });
+        await tx.activationEarning.updateMany({
+          where: { id: { in: earnings.map((e) => e.id) }, paymentId: null, status: "EARNED" },
+          data: { paymentId: created.id },
+        });
+        if (bonus && !bonus.paymentId) {
+          await tx.activationMonthlyBonus.updateMany({
+            where: { id: bonus.id, status: "EARNED" },
+            data: { paymentId: created.id },
+          });
+        }
         return created;
       });
       if (payment) payments.push({ ...payment, amount: Number(payment.amount) });
@@ -322,35 +346,116 @@ router.put("/:id/mark-paid", async (req: AuthRequest, res: Response) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id)) return void res.status(400).json({ success: false, error: "Invalid payment ID." });
   try {
-    const existing = await prisma.ambassadorPayment.findUnique({
-      where: { id },
-      include: {
-        activationEarnings: { select: { sale: { select: { status: true, policy: { select: { status: true } } } } } },
-        activationBonuses: { select: { id: true } },
-      },
+    const payment = await prisma.$transaction(async (tx) => {
+      const identity = await tx.ambassadorPayment.findUnique({
+        where: { id },
+        select: {
+          ambassadorId: true,
+          activationPeriodMonth: true,
+          type: true,
+        },
+      });
+      if (!identity) throw Object.assign(new Error("Payment not found."), { statusCode: 404 });
+      if (identity.type === "ACTIVATION_LEDGER") {
+        if (!identity.activationPeriodMonth) {
+          throw Object.assign(new Error("The activation payment period is missing."), { statusCode: 409 });
+        }
+        await lockActivationLedgerPeriod(tx, identity.ambassadorId, identity.activationPeriodMonth);
+      }
+      const existing = await tx.ambassadorPayment.findUnique({
+        where: { id },
+        include: {
+          activationEarnings: {
+            where: { status: "EARNED" },
+            select: {
+              amount: true,
+              sale: { select: { status: true, policy: { select: { status: true } } } },
+            },
+          },
+          activationBonuses: {
+            where: { status: "EARNED" },
+            select: { id: true, amount: true },
+          },
+        },
+      });
+      if (!existing) throw Object.assign(new Error("Payment not found."), { statusCode: 404 });
+      if (existing.status === "PAID") return existing;
+      if (existing.status !== "PENDING") {
+        throw Object.assign(new Error("Only pending payments can be marked paid."), { statusCode: 409 });
+      }
+      if (Number(existing.amount) <= 0) {
+        throw Object.assign(new Error("A zero-value payment cannot be marked paid."), { statusCode: 409 });
+      }
+      if (existing.type === "ACTIVATION_LEDGER") {
+        if (
+          existing.activationEarnings.length + existing.activationBonuses.length === 0
+          || existing.activationEarnings.some(
+            (earning) => earning.sale.status !== "ACTIVE" || earning.sale.policy?.status !== "ACTIVE",
+          )
+        ) {
+          throw Object.assign(
+            new Error("The payment contains ineligible or inactive sale earnings and must be reconciled first."),
+            { statusCode: 409 },
+          );
+        }
+        const linkedAmount =
+          existing.activationEarnings.reduce((sum, earning) => sum + Number(earning.amount), 0)
+          + existing.activationBonuses.reduce((sum, bonus) => sum + Number(bonus.amount), 0);
+        if (Math.abs(linkedAmount - Number(existing.amount)) > 0.005) {
+          throw Object.assign(
+            new Error("The payment amount does not match its eligible activation ledger rows. Regenerate it before marking paid."),
+            { statusCode: 409 },
+          );
+        }
+        if (!existing.activationPeriodMonth) {
+          throw Object.assign(new Error("The activation payment period is missing."), { statusCode: 409 });
+        }
+        const [unassignedEarnings, unassignedBonuses] = await Promise.all([
+          tx.activationEarning.count({
+            where: {
+              ambassadorId: existing.ambassadorId,
+              periodMonth: existing.activationPeriodMonth,
+              status: "EARNED",
+              paymentId: null,
+            },
+          }),
+          tx.activationMonthlyBonus.count({
+            where: {
+              ambassadorId: existing.ambassadorId,
+              periodMonth: existing.activationPeriodMonth,
+              status: "EARNED",
+              paymentId: null,
+            },
+          }),
+        ]);
+        if (unassignedEarnings + unassignedBonuses > 0) {
+          throw Object.assign(
+            new Error("New eligible ledger rows are not included in this payment. Regenerate it before marking paid."),
+            { statusCode: 409 },
+          );
+        }
+      }
+      const result = await tx.ambassadorPayment.updateMany({
+        where: { id, status: "PENDING", amount: { gt: 0 } },
+        data: { status: "PAID", paidAt: new Date() },
+      });
+      if (result.count !== 1) {
+        throw Object.assign(
+          new Error("Payment status changed before it could be marked paid. Refresh and try again."),
+          { statusCode: 409 },
+        );
+      }
+      return tx.ambassadorPayment.findUniqueOrThrow({ where: { id } });
     });
-    if (!existing) return void res.status(404).json({ success: false, error: "Payment not found." });
-    if (existing.status === "PAID") return void res.json({ success: true, data: { ...existing, amount: Number(existing.amount) } });
-    if (existing.status !== "PENDING") return void res.status(409).json({ success: false, error: "Only pending payments can be marked paid." });
-    if (Number(existing.amount) <= 0) return void res.status(409).json({ success: false, error: "A zero-value payment cannot be marked paid." });
-    if (
-      existing.type === "ACTIVATION_LEDGER"
-      && (
-        existing.activationEarnings.length + existing.activationBonuses.length === 0
-        || existing.activationEarnings.some((earning) => earning.sale.status !== "ACTIVE" || earning.sale.policy?.status !== "ACTIVE")
-      )
-    ) {
-      return void res.status(409).json({ success: false, error: "The payment contains ineligible or inactive sale earnings and must be reconciled first." });
-    }
-    const result = await prisma.ambassadorPayment.updateMany({
-      where: { id, status: "PENDING", amount: { gt: 0 } },
-      data: { status: "PAID", paidAt: new Date() },
-    });
-    if (result.count !== 1) return void res.status(409).json({ success: false, error: "Payment status changed before it could be marked paid. Refresh and try again." });
-    const payment = await prisma.ambassadorPayment.findUniqueOrThrow({ where: { id } });
     res.json({ success: true, data: { ...payment, amount: Number(payment.amount) } });
   } catch (error) {
-    res.status(500).json({ success: false, error: "Could not mark payment paid." });
+    const statusCode = error instanceof Error && "statusCode" in error
+      ? Number((error as Error & { statusCode: number }).statusCode)
+      : 500;
+    res.status(statusCode).json({
+      success: false,
+      error: statusCode === 500 || !(error instanceof Error) ? "Could not mark payment paid." : error.message,
+    });
   }
 });
 

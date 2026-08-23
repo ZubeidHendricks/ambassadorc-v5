@@ -8,6 +8,19 @@ const router = Router();
 
 router.use(authenticate);
 
+function referralBatchStatus(referrals: Array<{ status: string }>): string {
+  if (referrals.length === 0 || referrals.every((referral) => referral.status === "PENDING")) {
+    return "PENDING";
+  }
+  if (referrals.every((referral) => referral.status === "CONVERTED")) {
+    return "COMPLETED";
+  }
+  if (referrals.every((referral) => referral.status === "INVALID")) {
+    return "INVALID";
+  }
+  return "IN_PROGRESS";
+}
+
 // ─── POST /api/referrals/batch ──────────────────────────────────────────────
 
 router.post("/batch", async (req: AuthRequest, res: Response) => {
@@ -98,7 +111,23 @@ router.post("/batch", async (req: AuthRequest, res: Response) => {
       });
     });
 
-    res.status(201).json({ success: true, data: batch });
+    res.status(201).json({
+      success: true,
+      data: batch && {
+        id: batch.id,
+        batchName: batch.batchName,
+        referralCount: batch.referrals.length,
+        status: referralBatchStatus(batch.referrals),
+        createdAt: batch.createdAt,
+        referrals: batch.referrals.map((referral) => ({
+          id: referral.id,
+          name: referral.refName,
+          contactNo: referral.refContactNo,
+          status: referral.status,
+          createdAt: referral.createdAt,
+        })),
+      },
+    });
 
     // ── Auto-fire WhatsApp "Referrals Received" (async, non-blocking) ──────
     setImmediate(async () => {
@@ -140,7 +169,10 @@ router.get("/batches", async (req: AuthRequest, res: Response) => {
         skip,
         take: limit,
         orderBy: { createdAt: "desc" },
-        include: { _count: { select: { referrals: true } } },
+        include: {
+          _count: { select: { referrals: true } },
+          referrals: { select: { status: true } },
+        },
       }),
       prisma.referralBatch.count({ where: { ambassadorId } }),
     ]);
@@ -152,6 +184,7 @@ router.get("/batches", async (req: AuthRequest, res: Response) => {
           id: b.id,
           batchName: b.batchName,
           referralCount: b._count.referrals,
+          status: referralBatchStatus(b.referrals),
           createdAt: b.createdAt,
         })),
         pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
@@ -189,7 +222,23 @@ router.get("/batch/:id", async (req: AuthRequest, res: Response) => {
       return;
     }
 
-    res.json({ success: true, data: batch });
+    res.json({
+      success: true,
+      data: {
+        id: batch.id,
+        batchName: batch.batchName,
+        referralCount: batch.referrals.length,
+        status: referralBatchStatus(batch.referrals),
+        createdAt: batch.createdAt,
+        referrals: batch.referrals.map((referral) => ({
+          id: referral.id,
+          name: referral.refName,
+          contactNo: referral.refContactNo,
+          status: referral.status,
+          createdAt: referral.createdAt,
+        })),
+      },
+    });
   } catch (error) {
     console.error("Get referral batch error:", error);
     res.status(500).json({ success: false, error: "An unexpected error occurred." });

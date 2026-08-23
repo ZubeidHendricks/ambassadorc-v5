@@ -111,7 +111,13 @@ export interface Referral {
 export async function submitReferralBatch(payload: ReferralBatchPayload) {
   const res = await request<ReferralBatch>('/referrals/batch', {
     method: 'POST',
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      batchName: payload.batchName,
+      referrals: payload.referrals.map((referral) => ({
+        refName: referral.name,
+        refContactNo: referral.contactNo,
+      })),
+    }),
   })
   return res.data!
 }
@@ -894,7 +900,15 @@ export interface CreateClientPayload {
 export async function createClient(payload: CreateClientPayload) {
   const res = await request<Client>('/clients', {
     method: 'POST',
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      firstName: payload.firstName,
+      lastName: payload.lastName,
+      idNumber: payload.idNumber,
+      cellphone: payload.phone,
+      email: payload.email || null,
+      province: payload.province || null,
+      address1: payload.address || null,
+    }),
   })
   return res.data!
 }

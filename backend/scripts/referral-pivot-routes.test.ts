@@ -138,6 +138,10 @@ function testDashboardUsesOnlyActivationLedger() {
   const appRoutes = fs.readFileSync(path.resolve("../frontend/src/App.tsx"), "utf8");
   const navConfig = fs.readFileSync(path.resolve("../frontend/src/components/layout/navConfig.ts"), "utf8");
   const adminDashboard = fs.readFileSync(path.resolve("../frontend/src/pages/admin/AdminDashboard.tsx"), "utf8");
+  const referralsRoute = fs.readFileSync(path.resolve("src/routes/referrals.ts"), "utf8");
+  const frontendApi = fs.readFileSync(path.resolve("../frontend/src/lib/api.ts"), "utf8");
+  const badge = fs.readFileSync(path.resolve("../frontend/src/components/ui/badge.tsx"), "utf8");
+  const activationService = fs.readFileSync(path.resolve("src/services/activation-remuneration.ts"), "utf8");
 
   assert.match(dashboardRoute, /activationEarning\.findMany/);
   assert.match(dashboardRoute, /activationMonthlyBonus\.findMany/);
@@ -149,6 +153,13 @@ function testDashboardUsesOnlyActivationLedger() {
   assert.match(dashboardPage, /earnings\?\.dataFee/);
   assert.match(paymentRoute, /type:\s*"ACTIVATION_LEDGER",\s*status:\s*"PAID"/);
   assert.match(paymentRoute, /type:\s*"ACTIVATION_LEDGER",\s*status:\s*"PENDING"/);
+  assert.match(paymentRoute, /status:\s*"EARNED"/);
+  assert.match(paymentRoute, /linkedAmount/);
+  assert.match(paymentRoute, /unassignedEarnings/);
+  assert.match(paymentRoute, /New eligible ledger rows are not included in this payment/);
+  assert.match(paymentRoute, /lockActivationLedgerPeriod\(tx,\s*ambassador\.id,\s*period\)/);
+  assert.match(paymentRoute, /lockActivationLedgerPeriod\(tx,\s*identity\.ambassadorId,\s*identity\.activationPeriodMonth\)/);
+  assert.match(activationService, /pg_advisory_xact_lock/);
   assert.match(paymentRoute, /totalPaid\s*=\s*Number\(paidLedgerPayments\._sum\.amount/);
   assert.match(paymentRoute, /totalPending\s*=\s*Number\(pendingLedgerPayments\._sum\.amount/);
   assert.doesNotMatch(paymentRoute, /take:\s*100/);
@@ -161,6 +172,10 @@ function testDashboardUsesOnlyActivationLedger() {
   );
   assert.match(earningsReport, /activationEarnings/);
   assert.match(earningsReport, /activationBonuses/);
+  assert.match(earningsReport, /row\.status === "EARNED"/);
+  assert.match(earningsReport, /row\.status === "REVERSED"/);
+  assert.match(earningsReport, /Ledger Status/);
+  assert.match(earningsReport, /Reversal Reason/);
   assert.match(earningsReport, /type:\s*"ACTIVATION_LEDGER"/);
   assert.match(earningsReport, /sastReportBounds/);
   assert.match(earningsReport, /activationEarnings:\s*\{\s*some:/);
@@ -195,6 +210,17 @@ function testDashboardUsesOnlyActivationLedger() {
   assert.doesNotMatch(navConfig, /\/admin\/commissions/);
   assert.match(adminRoute, /type:\s*"ACTIVATION_LEDGER",\s*status:\s*"PAID"/);
   assert.doesNotMatch(adminDashboard, /Commissions|commissionsPaid|Commission Ratio/);
+  assert.match(frontendApi, /refName:\s*referral\.name/);
+  assert.match(frontendApi, /refContactNo:\s*referral\.contactNo/);
+  assert.match(referralsRoute, /status:\s*referralBatchStatus\(b\.referrals\)/);
+  assert.match(referralsRoute, /name:\s*referral\.refName/);
+  assert.match(referralsRoute, /contactNo:\s*referral\.refContactNo/);
+  assert.match(badge, /\(status \?\? ''\)\.toLowerCase\(\)/);
+  assert.match(frontendApi, /cellphone:\s*payload\.phone/);
+  assert.match(frontendApi, /address1:\s*payload\.address/);
+  assert.doesNotMatch(activationService, /activationEarning\.delete|activationMonthlyBonus\.delete/);
+  assert.match(activationService, /status:\s*"REVERSED"/);
+  assert.match(activationService, /reversalReason:/);
 }
 
 function testReferralCommunicationsUseActivationOnlyRules() {

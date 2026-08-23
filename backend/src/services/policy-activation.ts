@@ -41,7 +41,7 @@ export async function transitionLinkedPolicyStatus(
     if (nextStatus === "ACTIVE") {
       const sale = await db.sale.findUnique({
         where: { id: existing.saleId },
-        select: { status: true },
+        select: { status: true, referralId: true },
       });
       if (!sale || !["QA_APPROVED", "CANCELLED", "ACTIVE"].includes(sale.status)) {
         throw new Error("The linked sale is not ready for policy activation.");
@@ -50,6 +50,12 @@ export async function transitionLinkedPolicyStatus(
       const result = await creditActiveSale(db, existing.saleId);
       if (!result.credited && result.reason !== "UNMATCHED_ATTRIBUTION") {
         throw new Error(`The linked sale could not be credited: ${result.reason}.`);
+      }
+      if (sale.referralId) {
+        await db.referral.update({
+          where: { id: sale.referralId },
+          data: { status: "CONVERTED" },
+        });
       }
     } else if (existing.status === "ACTIVE" && ["LAPSED", "CANCELLED"].includes(nextStatus)) {
       await db.sale.update({ where: { id: existing.saleId }, data: { status: "CANCELLED" } });

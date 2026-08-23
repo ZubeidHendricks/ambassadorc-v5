@@ -60,6 +60,11 @@ enum AmbassadorPaymentType {
   ACTIVATION_LEDGER
 }
 
+enum ActivationLedgerStatus {
+  EARNED
+  REVERSED
+}
+
 enum NumberChangeStatus {
   PENDING
   APPROVED
@@ -554,6 +559,9 @@ model ActivationEarning {
   activatedAt  DateTime
   periodMonth  DateTime
   paymentId    Int?
+  status       ActivationLedgerStatus @default(EARNED)
+  reversedAt   DateTime?
+  reversalReason String? @db.VarChar(500)
   createdAt    DateTime @default(now())
 
   sale       Sale               @relation(fields: [saleId], references: [id], onDelete: Restrict)
@@ -564,6 +572,7 @@ model ActivationEarning {
 
   @@index([ambassadorId, periodMonth])
   @@index([paymentId])
+  @@index([status])
   @@map("activation_earnings")
 }
 
@@ -573,6 +582,9 @@ model ActivationMonthlyBonus {
   periodMonth  DateTime
   amount       Decimal  @default(1000) @db.Decimal(10, 2)
   paymentId    Int?
+  status       ActivationLedgerStatus @default(EARNED)
+  reversedAt   DateTime?
+  reversalReason String? @db.VarChar(500)
   createdAt    DateTime @default(now())
 
   ambassador Ambassador         @relation(fields: [ambassadorId], references: [id], onDelete: Restrict)
@@ -580,6 +592,7 @@ model ActivationMonthlyBonus {
 
   @@unique([ambassadorId, periodMonth])
   @@index([paymentId])
+  @@index([status])
   @@map("activation_monthly_bonuses")
 }
 

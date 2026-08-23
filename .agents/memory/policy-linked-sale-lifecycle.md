@@ -14,3 +14,15 @@ Ambassador-facing activation counts, earnings, bonuses, data fees, and payment h
 **Why:** Reusing legacy lead counts or old batch formulas under new labels creates incorrect balances and payment disputes even when the payment generator itself is correct.
 
 **How to apply:** New reports and dashboard changes must aggregate ledger earnings and monthly bonuses using SAST periods; use referral records only for referral-volume metrics.
+
+Reversal is a ledger state transition, never a deletion. Reversed earnings and bonuses remain available to audit reports with the reversal timestamp and reason, while all operational totals, bonus thresholds, payment generation, and payment approval count only earned rows. A lapsed policy may reactivate the same unique ledger rows; a referral remains historically `CONVERTED` after lapse or cancellation.
+
+**Why:** Deleting a reversal erases the audit trail, creating a duplicate on reactivation breaks idempotency, and resetting the referral loses the fact that it produced a policy.
+
+**How to apply:** Any ledger reader must explicitly choose operational earned-only data or inclusive audit data. Reactivation restores the existing row rather than inserting another one, without silently detaching already-earned rows from pending payments.
+
+Before an activation-ledger payment is marked paid, its amount must equal the sum of its linked earned rows and no unassigned earned rows may exist for that ambassador and period.
+
+**Why:** An activation can arrive after payment generation; approving the stale payment would underpay the ambassador or leave eligible rows detached.
+
+**How to apply:** Regenerate a pending payment after late activations. Keep the eligibility checks and the status update in one transaction.
