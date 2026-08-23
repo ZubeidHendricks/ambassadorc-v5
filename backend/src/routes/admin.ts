@@ -56,7 +56,7 @@ router.get("/stats", async (req: AuthRequest, res: Response) => {
 
     const syncAvailable = await hasSyncTables();
 
-    let totalClients = 0, activePolicies = 0, pendingQA = 0, totalRevenue = 0, totalCommissions = 0, activeAgents = 0, totalAmbassadors = 0;
+    let totalClients = 0, activePolicies = 0, pendingQA = 0, totalRevenue = 0, activeAgents = 0, totalAmbassadors = 0;
 
     if (syncAvailable) {
       const [clientsResult, activePoliciesResult, pendingQAResult, revenueResult, agentsResult, ambassadorsResult] = await Promise.all([
@@ -77,7 +77,7 @@ router.get("/stats", async (req: AuthRequest, res: Response) => {
       const now = new Date();
       const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
       const startOfNextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
-      const [clientsResult, policiesResult, qaResult, revenueResult, agentsResult, ambassadorsResult, commissionsResult] = await Promise.all([
+      const [clientsResult, policiesResult, qaResult, revenueResult, agentsResult, ambassadorsResult] = await Promise.all([
         prisma.client.count(),
         prisma.policy.count({ where: { status: { not: "CANCELLED" } } }),
         prisma.qualityCheck.count({ where: { status: "PENDING" } }),
@@ -88,8 +88,6 @@ router.get("/stats", async (req: AuthRequest, res: Response) => {
         }),
         prisma.ambassador.count({ where: { isActive: true } }),
         prisma.ambassador.count(),
-        // Commissions actually paid out.
-        prisma.commission.aggregate({ _sum: { amount: true }, where: { status: "PAID" } }),
       ]);
       totalClients = clientsResult;
       activePolicies = policiesResult;
@@ -97,8 +95,12 @@ router.get("/stats", async (req: AuthRequest, res: Response) => {
       totalRevenue = Number(revenueResult._sum.amount ?? 0);
       activeAgents = agentsResult;
       totalAmbassadors = ambassadorsResult;
-      totalCommissions = Number(commissionsResult._sum.amount ?? 0);
     }
+    const ledgerPaymentsResult = await prisma.ambassadorPayment.aggregate({
+      _sum: { amount: true },
+      where: { type: "ACTIVATION_LEDGER", status: "PAID" },
+    });
+    const activationLedgerPaid = Number(ledgerPaymentsResult._sum.amount ?? 0);
 
     res.json({
       success: true,
@@ -107,10 +109,7 @@ router.get("/stats", async (req: AuthRequest, res: Response) => {
         policies: { total: activePolicies, active: activePolicies },
         sales: { active: pendingQA },
         revenue: { total: totalRevenue },
-        commissions: {
-          total: totalCommissions,
-          pending: 0,
-        },
+        activationLedgerPayments: { paid: activationLedgerPaid },
         ambassadors: { total: totalAmbassadors, active: activeAgents },
       },
     });
@@ -224,6 +223,8 @@ router.get("/agents", async (req: AuthRequest, res: Response) => {
           include: {
             _count: { select: { sales: true, leads: true, referralBatches: true } },
             assignedCampaign: { select: { id: true, name: true } },
+            activationEarnings: { select: { amount: true } },
+            activationBonuses: { select: { amount: true } },
           },
         }),
         prisma.ambassador.count(),
@@ -274,7 +275,15 @@ router.get("/agents", async (req: AuthRequest, res: Response) => {
           fox?.sale_count ?? 0,
           convertedMap.get(a.id) ?? 0
         );
-        const earnings = saleCount * 109;
+        const activationEarnings = a.activationEarnings.reduce(
+          (sum: number, earning: { amount: unknown }) => sum + Number(earning.amount),
+          0
+        );
+        const monthlyBonuses = a.activationBonuses.reduce(
+          (sum: number, bonus: { amount: unknown }) => sum + Number(bonus.amount),
+          0
+        );
+        const ledgerEarnings = activationEarnings + monthlyBonuses;
         return {
           id: a.id,
           firstName: a.firstName,
@@ -285,13 +294,14 @@ router.get("/agents", async (req: AuthRequest, res: Response) => {
           referralCount: a._count?.referralBatches ?? 0,
           leadCount: a._count?.leads ?? 0,
           saleCount,
-          totalEarnings: earnings,
+          activationCount: a.activationEarnings.length,
+          totalEarnings: ledgerEarnings,
           status: a.isActive ? "active" : "inactive",
           assignedCampaignId: a.assignedCampaignId,
           assignedCampaignName: a.assignedCampaign?.name ?? null,
           createdAt: a.createdAt,
           _count: { sales: saleCount, leads: a._count?.leads ?? 0, referralBatches: a._count?.referralBatches ?? 0 },
-          metrics: { totalCommission: earnings, approvedSales: fox?.active_sales ?? convertedMap.get(a.id) ?? 0 },
+          metrics: { totalLedgerEarnings: ledgerEarnings, approvedSales: fox?.active_sales ?? convertedMap.get(a.id) ?? 0 },
         };
       });
     } else {
@@ -302,29 +312,43 @@ router.get("/agents", async (req: AuthRequest, res: Response) => {
           include: {
             _count: { select: { sales: true, leads: true, referralBatches: true } },
             assignedCampaign: { select: { id: true, name: true } },
+            activationEarnings: { select: { amount: true } },
+            activationBonuses: { select: { amount: true } },
           },
         }),
         prisma.ambassador.count(),
       ]);
       total = ambCount;
-      agentList = ambassadors.map((a: any) => ({
-        id: a.id,
-        firstName: a.firstName,
-        lastName: a.lastName,
-        mobileNo: a.mobileNo,
-        role: a.role,
-        tier: a.tier ?? "Bronze",
-        referralCount: a._count?.referralBatches ?? 0,
-        leadCount: a._count?.leads ?? 0,
-        saleCount: a._count?.sales ?? 0,
-        totalEarnings: (a._count?.sales ?? 0) * 109,
-        status: a.isActive ? "active" : "inactive",
-        assignedCampaignId: a.assignedCampaignId,
-        assignedCampaignName: a.assignedCampaign?.name ?? null,
-        createdAt: a.createdAt,
-        _count: { sales: a._count?.sales ?? 0, leads: a._count?.leads ?? 0, referralBatches: a._count?.referralBatches ?? 0 },
-        metrics: { totalCommission: (a._count?.sales ?? 0) * 109, approvedSales: 0 },
-      }));
+      agentList = ambassadors.map((a: any) => {
+        const activationEarnings = a.activationEarnings.reduce(
+          (sum: number, earning: { amount: unknown }) => sum + Number(earning.amount),
+          0
+        );
+        const monthlyBonuses = a.activationBonuses.reduce(
+          (sum: number, bonus: { amount: unknown }) => sum + Number(bonus.amount),
+          0
+        );
+        const ledgerEarnings = activationEarnings + monthlyBonuses;
+        return {
+          id: a.id,
+          firstName: a.firstName,
+          lastName: a.lastName,
+          mobileNo: a.mobileNo,
+          role: a.role,
+          tier: a.tier ?? "Bronze",
+          referralCount: a._count?.referralBatches ?? 0,
+          leadCount: a._count?.leads ?? 0,
+          saleCount: a._count?.sales ?? 0,
+          activationCount: a.activationEarnings.length,
+          totalEarnings: ledgerEarnings,
+          status: a.isActive ? "active" : "inactive",
+          assignedCampaignId: a.assignedCampaignId,
+          assignedCampaignName: a.assignedCampaign?.name ?? null,
+          createdAt: a.createdAt,
+          _count: { sales: a._count?.sales ?? 0, leads: a._count?.leads ?? 0, referralBatches: a._count?.referralBatches ?? 0 },
+          metrics: { totalLedgerEarnings: ledgerEarnings, approvedSales: 0 },
+        };
+      });
     }
 
     res.json({
@@ -427,7 +451,9 @@ router.post("/agents", async (req: AuthRequest, res: Response) => {
         ...agent,
         assignedCampaignName: agent.assignedCampaign?.name ?? null,
         status: agent.isActive ? "active" : "inactive",
-        metrics: { totalCommission: 0, approvedSales: 0 },
+        activationCount: 0,
+        totalEarnings: 0,
+        metrics: { totalLedgerEarnings: 0, approvedSales: 0 },
       },
     });
   } catch (error) {

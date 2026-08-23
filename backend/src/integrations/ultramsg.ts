@@ -10,7 +10,6 @@
  *   ULTRAMSG_TOKEN        — from UltraMsg dashboard settings
  *
  * Optional per-template customisation:
- *   LIFESAVER_AMBASSADOR_URL  — ambassador registration link (default: http://lifesaverambassador.com/)
  *   LIFESAVER_AMBASSADOR_LOGIN_URL — ambassador login link
  */
 
@@ -29,56 +28,53 @@ export interface UltraMsgTemplateInfo {
 export const ULTRAMSG_TEMPLATES: UltraMsgTemplateInfo[] = [
   {
     id: 'ambassador_invite',
-    name: 'Become an Ambassador',
-    description: 'Invite someone to join the Lifesaver Refer & Earn program',
-    trigger: 'Send to invite a government employee to become an ambassador',
+    name: 'Ambassador Programme Information',
+    description: 'Explain the invitation-only activation rewards to an existing invited ambassador',
+    trigger: 'Send after operations has created an invited ambassador account',
   },
   {
     id: 'referrals_received',
     name: 'Referrals Received',
-    description: 'Confirmation when 10 non-duplicate referrals are submitted',
-    trigger: 'Send when an ambassador submits 10 qualifying referrals',
+    description: 'Confirm a referral batch without promising payment on submission',
+    trigger: 'Send when an ambassador submits a referral batch',
   },
   {
     id: 'member_signup',
-    name: 'Member Sign-Up Received',
-    description: 'Confirmation that a member signup has been received for compliance processing',
-    trigger: 'Send when a verified member signup is received',
+    name: 'Legacy Member Sign-Up Notice',
+    description: 'Explain that direct member sign-up intake is closed',
+    trigger: 'Manual notice for historical member-signup enquiries only',
   },
 ]
 
 // ── Message builders ─────────────────────────────────────────────────────────
 
 function buildAmbassadorInvite(name?: string): string {
-  const registerUrl =
-    process.env.LIFESAVER_AMBASSADOR_URL ?? 'http://lifesaverambassador.com/'
+  const loginUrl =
+    process.env.LIFESAVER_AMBASSADOR_LOGIN_URL ?? 'http://lifesaverambassador.com/login'
   const greeting = name ? `Hi ${name},\n\n` : ''
-  return `${greeting}*LIFESAVER — (Refer & Earn) Ambassador Program* 🎉
+  return `${greeting}*LIFESAVER — Ambassador Programme*
 
-Become a Lifesaver Ambassador today and earn extra money by referring fellow government employees.
+The programme is invitation-only. If operations has created your ambassador account, you can submit referrals through the portal.
 
-OR simply complete the member signup for interested Government Employees and Submit. We will do the rest.
+Submitting a referral does not create a payment.
 
-*Two Exciting Earning Opportunities:*
-1️⃣ *EARN R1 000* — R100 per successful signup. A bonus R1 000 for every 10 successful membership signups you do in a calendar month. You Earn R2 000.
-2️⃣ *EARN R100* — For every 10 Government employees/colleagues that you refer.
+• Earn R100 only when an explicitly attributed policy successfully activates.
+• Receive one R1,000 monthly bonus when you reach 11 or more successful activations in a calendar month.
 
-👉 Click here to Register: ${registerUrl}`
+👉 Ambassador Login: ${loginUrl}`
 }
 
 function buildReferralsReceived(name?: string): string {
   const loginUrl =
     process.env.LIFESAVER_AMBASSADOR_LOGIN_URL ?? 'http://lifesaverambassador.com/login'
   const greeting = name ? `Hi ${name},\n\n` : ''
-  return `${greeting}*LIFESAVER — Congratulations! Referrals Received* ✅
+  return `${greeting}*LIFESAVER — Referrals Received* ✅
 
-We have received your 10 Referrals.
-Check your SMS's for confirmation of your CASH SEND — this will occur in the next 24 HRS.
-Payment made Mon–Fri.
+We have received your referral batch.
+Submitting referrals does not create a payment.
 
-*Earning Opportunities Reminder:*
-1️⃣ *EARN R1 000* — R100 per successful signup. A bonus R1 000 for every 10 successful membership signups you do in a calendar month. You Earn R2 000.
-2️⃣ *EARN R100* — For every 10 Government employees/colleagues that you refer.
+• Earn R100 only when an explicitly attributed policy successfully activates.
+• Receive one R1,000 monthly bonus when you reach 11 or more successful activations in a calendar month.
 
 👉 Ambassador Login: ${loginUrl}`
 }
@@ -87,17 +83,13 @@ function buildMemberSignup(name?: string): string {
   const loginUrl =
     process.env.LIFESAVER_AMBASSADOR_LOGIN_URL ?? 'http://lifesaverambassador.com/login'
   const greeting = name ? `Hi ${name},\n\n` : ''
-  return `${greeting}*LIFESAVER — Congratulations! Member Sign-Up Received* ✅
+  return `${greeting}*LIFESAVER — Direct Member Sign-Up Intake Is Closed*
 
-We have received your member signup.
-Once we have successfully completed the compliance procedure and verified the sale with the client, payment will be made.
+New ambassador referrals must be submitted through the referral-batch flow in the portal.
+Historical member-signup records remain available, but no payment is earned from a direct member-signup submission.
 
-Check your SMS's for confirmation of your CASH SEND — this will occur in the next 24 HRS.
-Payment made Mon–Fri.
-
-*Earning Opportunities Reminder:*
-1️⃣ *EARN R1 000* — R100 per successful signup. A bonus R1 000 for every 10 successful membership signups you do in a calendar month. You Earn R2 000.
-2️⃣ *EARN R100* — For every 10 Government employees/colleagues that you refer.
+• Earn R100 only when an explicitly attributed policy successfully activates.
+• Receive one R1,000 monthly bonus when you reach 11 or more successful activations in a calendar month.
 
 👉 Ambassador Login: ${loginUrl}`
 }

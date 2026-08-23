@@ -52,16 +52,6 @@ export interface LoginPayload {
   password: string
 }
 
-export interface RegisterPayload {
-  firstName: string
-  lastName: string
-  mobileNo: string
-  password: string
-  province: string
-  department: string
-  acceptTerms: boolean
-}
-
 export type UserRole = 'AMBASSADOR' | 'AGENT' | 'ADMIN' | 'QA_OFFICER'
 
 export interface Ambassador {
@@ -80,14 +70,6 @@ export interface Ambassador {
 export async function login(payload: LoginPayload) {
   const res = await request<{ token: string; ambassador: Ambassador }>(
     '/auth/login',
-    { method: 'POST', body: JSON.stringify(payload) }
-  )
-  return res.data!
-}
-
-export async function register(payload: RegisterPayload) {
-  const res = await request<{ token: string; ambassador: Ambassador }>(
-    '/auth/register',
     { method: 'POST', body: JSON.stringify(payload) }
   )
   return res.data!
@@ -144,54 +126,11 @@ export async function getBatchDetail(id: number) {
   return res.data!
 }
 
-// Leads
-export type LeadType = 'REFERRAL_LEAD' | 'MEMBER_SIGNUP'
-
-export interface LeadPayload {
-  firstName: string
-  lastName: string
-  contactNo: string
-  preferredContact: string
-  type?: LeadType
-  employerName?: string
-  idNumber?: string
-  notes?: string
-}
-
-export interface Lead {
-  id: number
-  firstName: string
-  lastName: string
-  contactNo: string
-  preferredContact: string
-  status: string
-  type: LeadType
-  employerName?: string
-  idNumber?: string
-  notes?: string
-  datePaid?: string
-  createdAt: string
-}
-
-export async function submitLead(payload: LeadPayload) {
-  const res = await request<Lead>('/leads', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  })
-  return res.data!
-}
-
-export async function getLeads(typeFilter?: LeadType) {
-  const params = typeFilter ? `?type=${typeFilter}` : ''
-  const res = await request<{ leads: Lead[]; pagination: any }>(`/leads${params}`)
-  return res.data!.leads
-}
-
 // Ambassador Payments
 export interface AmbassadorPayment {
   id: number
   amount: number
-  type: 'REFERRAL_BATCH' | 'MEMBER_SIGNUP_CONVERSION' | 'MANUAL'
+  type: 'REFERRAL_BATCH' | 'MEMBER_SIGNUP_CONVERSION' | 'MANUAL' | 'ACTIVATION_LEDGER'
   status: 'PENDING' | 'PAID' | 'CANCELLED'
   reference?: string
   batchRef?: string
@@ -202,54 +141,105 @@ export interface AmbassadorPayment {
   createdAt: string
 }
 
+export interface AmbassadorPaymentSummary {
+  activations: number
+  activationEarnings: number
+  monthlyBonus: number
+  dataFee: number
+  totalPaid: number
+  totalPending: number
+  totalEarned: number
+}
+
 export interface AmbassadorOperationsRow {
   ambassadorId: number
-  dateSubmitted: string
+  period: string
   name: string
   surname: string
   mobileNo: string
-  referrals: number
-  confirmedNumbers: number
-  memberSignup: number
-  sales: number
-  valueRands: number
+  referralsSubmitted: number
+  activations: number
+  activationEarnings: number
   bonus: number
-  totalForPayment: number
-  alreadyPaid: number
-  pendingPayment: number
-  amountDue: number
-  paymentStatus: string
-  latestPayment?: AmbassadorPayment
+  pendingAmount: number
+  paidAmount: number
+  totalPayment: number
+  dataFee: number
+  unmatchedActiveSales: number
+  recipientProfileComplete: boolean
+  recipientProfileErrors: string[]
+  recipientProfile: FnbRecipientProfile | null
+  payments: AmbassadorPayment[]
 }
 
 export interface AmbassadorOperationsSummary {
-  referrals: number
-  memberSignups: number
-  sales: number
-  totalEarned: number
-  pendingPayment: number
-  amountDue: number
+  referralsSubmitted: number
+  activations: number
+  activationEarnings: number
+  bonus: number
+  pendingAmount: number
+  paidAmount: number
+  totalPayment: number
+  dataFee: number
+  unmatchedActiveSales: number
+}
+
+export interface FnbRecipientProfile {
+  payWalletName?: string; title?: string; initials?: string; middleNames?: string; idType?: string
+  idNumber?: string; countryOfIssue?: string; nationality?: string; dateOfBirth?: string
+  homeTelephoneCode?: string; homeTelephoneNumber?: string; careOfBuilding?: string; streetAddress?: string
+  suburb?: string; areaCode?: string; country?: string; ethnicGroup?: string; gender?: string
+  documentationStatus?: string; accessViaCellphone?: string; accessViaCardAndPin?: string
+  residencyStatus?: string; permitStartDate?: string; permitEndDate?: string
 }
 
 export async function getAmbassadorPayments(): Promise<{
   payments: AmbassadorPayment[]
-  summary: { totalPaid: number; totalPending: number }
+  summary: AmbassadorPaymentSummary
 }> {
   const res = await request<any>('/ambassador-payments')
-  return res.data!
+  const data = res.data!
+  return {
+    payments: data.payments ?? [],
+    summary: {
+      activations: Number(data.summary?.activations ?? 0),
+      activationEarnings: Number(data.summary?.activationEarnings ?? 0),
+      monthlyBonus: Number(data.summary?.monthlyBonus ?? 0),
+      dataFee: Number(data.summary?.dataFee ?? 0),
+      totalPaid: Number(data.summary?.totalPaid ?? 0),
+      totalPending: Number(data.summary?.totalPending ?? 0),
+      totalEarned: Number(data.summary?.totalEarned ?? 0),
+    },
+  }
 }
 
-export async function getAmbassadorOperations(): Promise<{
+export async function getAmbassadorOperations(period?: string): Promise<{
   rows: AmbassadorOperationsRow[]
   summary: AmbassadorOperationsSummary
 }> {
-  const res = await request<any>('/ambassador-payments/operations')
+  const q = period ? `?period=${encodeURIComponent(period)}` : ''
+  const res = await request<any>(`/ambassador-payments/operations${q}`)
   return res.data!
 }
 
-export async function generateAmbassadorPayments() {
+export async function generateAmbassadorPayments(period: string) {
   const res = await request<{ batchRef: string; payments: AmbassadorPayment[] }>('/ambassador-payments/generate-due', {
-    method: 'POST',
+    method: 'POST', body: JSON.stringify({ period }),
+  })
+  return res.data!
+}
+
+export async function markAmbassadorPaymentPaid(id: number) {
+  const res = await request<AmbassadorPayment>(`/ambassador-payments/${id}/mark-paid`, {
+    method: 'PUT',
+  })
+  return res.data!
+}
+
+export async function updateAmbassadorFnbRecipientProfile(ambassadorId: number, payload: FnbRecipientProfile) {
+  const res = await request<{ profile: FnbRecipientProfile; complete: boolean; errors: string[] }>(`/ambassador-payments/recipients/${ambassadorId}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
   })
   return res.data!
 }
@@ -268,43 +258,54 @@ export async function importAmbassadorPaidFile(id: number) {
   return res.data!
 }
 
-export function downloadAmbassadorFnbCsv() {
+export async function downloadFnbExport(ambassadorIds: number[]) {
+  if (!ambassadorIds.length) throw new Error('Select at least one eligible ambassador before exporting the FNB file.')
   const token = getToken()
-  const url = `/api/ambassador-payments/export-fnb.csv`
-  fetch(url, { headers: { Authorization: `Bearer ${token}` } })
-    .then((r) => r.blob())
-    .then((blob) => {
-      const blobUrl = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      const date = new Date().toISOString().split('T')[0]
-      a.href = blobUrl
-      a.download = `Ambassador_FNB_Payments_${date}.csv`
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      URL.revokeObjectURL(blobUrl)
-    })
+  const url = `/api/ambassador-payments/export-fnb.csv?ambassadorIds=${encodeURIComponent(ambassadorIds.join(','))}`
+  const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } })
+  if (!response.ok) {
+    let message = 'Could not export the FNB file.'
+    try { message = (await response.json()).error || message } catch { /* non-json response */ }
+    throw new Error(message)
+  }
+  const blob = await response.blob()
+  const blobUrl = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = blobUrl
+  a.download = `LifeSaver_FNB_Referrals_${new Date().toISOString().slice(0, 10)}.csv`
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(blobUrl)
 }
 
-export function downloadEarningsReport() {
+export const downloadAmbassadorFnbCsv = downloadFnbExport
+
+export async function downloadEarningsReport(options?: { year?: number; month?: number }) {
   const token = getToken()
-  const url = `/api/reports/ambassador-earnings`
+  const params = new URLSearchParams()
+  if (options?.year) params.set('year', String(options.year))
+  if (options?.month) params.set('month', String(options.month))
+  const url = `/api/reports/ambassador-earnings${params.toString() ? `?${params.toString()}` : ''}`
   const a = document.createElement('a')
   a.href = url
   a.setAttribute('download', '')
-  // Use fetch with auth header to trigger download
-  fetch(url, { headers: { Authorization: `Bearer ${token}` } })
-    .then((r) => r.blob())
-    .then((blob) => {
-      const blobUrl = URL.createObjectURL(blob)
-      const date = new Date().toISOString().split('T')[0]
-      a.href = blobUrl
-      a.download = `Ambassador_Earnings_${date}.xlsx`
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      URL.revokeObjectURL(blobUrl)
-    })
+  const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } })
+  if (!response.ok) throw new Error('Could not generate the activation ledger report.')
+  const blob = await response.blob()
+  const blobUrl = URL.createObjectURL(blob)
+  const date = new Date().toISOString().split('T')[0]
+  const period = options?.year
+    ? options.month
+      ? `${options.year}_${String(options.month).padStart(2, '0')}`
+      : `${options.year}`
+    : date
+  a.href = blobUrl
+  a.download = `Activation_Ledger_${period}_${date}.xlsx`
+  document.body.appendChild(a)
+  a.click()
+  document.body.removeChild(a)
+  URL.revokeObjectURL(blobUrl)
 }
 
 async function downloadAuthedPdf(url: string, filename: string, init?: RequestInit) {
@@ -446,14 +447,13 @@ export interface DashboardStats {
   totalLeads: number
   totalEarnings: number
   thisMonthReferrals: number
-  thisMonthLeads: number
+  thisMonthActivations: number
   earnings?: {
-    referralBatchEarnings: number
-    memberSignupEarnings: number
+    activationCount: number
+    activationEarnings: number
+    monthlyBonus: number
+    dataFee: number
     totalEarnings: number
-    completedBatches: number
-    referralsToNextBatch: number
-    paidMemberSignups: number
   }
   activityEarnings?: AmbassadorActivityEarning[]
   recentPayments?: AmbassadorPayment[]
@@ -462,18 +462,18 @@ export interface DashboardStats {
 export interface MonthlyStats {
   month: string
   referrals: number
-  leads: number
+  activations: number
 }
 
 export interface AmbassadorActivityEarning {
   month: number
   year: number
-  referralLeadsSubmitted: number
-  referralPaymentMade: number
-  successfulMemberSignups: number
-  memberSignupPayment: number
-  memberSignupBonusPaid: number
-  totalPayment: number
+  referralCount: number
+  activationCount: number
+  activationEarnings: number
+  monthlyBonus: number
+  dataFee: number
+  totalEarnings: number
 }
 
 export async function getDashboardStats(): Promise<DashboardStats> {
@@ -483,8 +483,8 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     totalReferrals: d.totalReferrals ?? 0,
     totalLeads: d.totalLeads ?? 0,
     totalEarnings: d.earnings?.totalEarnings ?? 0,
-    thisMonthReferrals: d.monthlyStats?.[0]?.referralCount ?? 0,
-    thisMonthLeads: d.monthlyStats?.[0]?.leadCount ?? 0,
+    thisMonthReferrals: d.thisMonth?.referralCount ?? 0,
+    thisMonthActivations: d.thisMonth?.activationCount ?? 0,
     earnings: d.earnings,
     activityEarnings: d.activityEarnings ?? [],
     recentPayments: d.recentPayments ?? [],
@@ -493,11 +493,11 @@ export async function getDashboardStats(): Promise<DashboardStats> {
 
 export async function getMonthlyStats(): Promise<MonthlyStats[]> {
   const res = await request<any>('/dashboard/stats')
-  const months = res.data?.monthlyStats ?? []
+  const months = res.data?.activityEarnings ?? []
   return months.map((m: any) => ({
-    month: m.month ?? '',
+    month: new Date(2000, (m.month ?? 1) - 1, 1).toLocaleDateString('en-ZA', { month: 'short' }),
     referrals: m.referralCount ?? 0,
-    leads: m.leadCount ?? 0,
+    activations: m.activationCount ?? 0,
   }))
 }
 
@@ -673,19 +673,6 @@ export interface ExportStatusRecord {
   syncedAt: string
 }
 
-export interface Commission {
-  id: number
-  agentId: number
-  agentName: string
-  saleId: number
-  clientName: string
-  productName: string
-  amount: number
-  status: string
-  paidAt?: string
-  createdAt: string
-}
-
 export interface Agent {
   id: number
   firstName: string
@@ -696,6 +683,7 @@ export interface Agent {
   referralCount: number
   leadCount: number
   saleCount: number
+  activationCount: number
   totalEarnings: number
   status: string
   assignedCampaignId?: number | null
@@ -765,7 +753,7 @@ export interface AdminDashboardStats {
   monthlyRevenue: number
   pendingQA: number
   activeAgents: number
-  commissionsPaid: number
+  activationLedgerPaid: number
 }
 
 export interface RevenueData {
@@ -805,7 +793,7 @@ export async function getAdminDashboardStats(): Promise<AdminDashboardStats> {
     monthlyRevenue: d.revenue?.total ?? 0,
     pendingQA: d.sales?.active ?? 0,
     activeAgents: d.ambassadors?.active ?? 0,
-    commissionsPaid: d.commissions?.total ?? 0,
+    activationLedgerPaid: d.activationLedgerPayments?.paid ?? 0,
   }
 }
 
@@ -821,7 +809,7 @@ export async function getPipelineChart(): Promise<PipelineData[]> {
     const d = res.data!
     return [
       { status: 'Active', count: d.policies?.active ?? 0 },
-      { status: 'Pending QA', count: d.commissions?.pending ?? 0 },
+      { status: 'Pending QA', count: d.sales?.active ?? 0 },
       { status: 'Sales', count: d.sales?.active ?? 0 },
       { status: 'Ambassadors', count: d.ambassadors?.active ?? 0 },
     ]
@@ -1093,6 +1081,8 @@ export async function updateSaleStatus(id: number, status: string) {
 // FoxPro Product Capture — persists the sales-agent capture into the modern flow
 export interface CaptureDependant { name: string; relationship?: string; dateOfBirth?: string }
 export interface CaptureSalePayload {
+  leadId?: number
+  referralId?: number
   productId: number
   tierName?: string
   premiumAmount?: number
@@ -1208,51 +1198,6 @@ export async function submitQAVerdict(id: number, payload: { verdict: string; no
   return res.data!
 }
 
-// ─── Commissions ───────────────────────────────────────────────────
-
-export interface CommissionSummary {
-  totalEarned: number
-  pending: number
-  paidThisMonth: number
-}
-
-export async function getCommissionSummary() {
-  const res = await request<any>('/commissions/summary')
-  const d = res.data!
-  return {
-    totalEarned: d.total?.amount ?? 0,
-    pending: d.pending?.amount ?? 0,
-    paidThisMonth: d.paid?.amount ?? 0,
-  } as CommissionSummary
-}
-
-export async function getCommissions(filters?: {
-  agentId?: number
-  status?: string
-  dateFrom?: string
-  dateTo?: string
-}, page = 1, limit = 20): Promise<PaginatedResult<Commission>> {
-  const params = new URLSearchParams()
-  if (filters?.agentId) params.set('agentId', String(filters.agentId))
-  if (filters?.status) params.set('status', filters.status)
-  if (filters?.dateFrom) params.set('dateFrom', filters.dateFrom)
-  if (filters?.dateTo) params.set('dateTo', filters.dateTo)
-  params.set('page', String(page))
-  params.set('limit', String(limit))
-  const res = await request<any>(`/commissions?${params.toString()}`)
-  const d = res.data!
-  const commissions = (Array.isArray(d) ? d : d.commissions ?? []) as Commission[]
-  const pagination: PaginationInfo = d.pagination ?? { page, limit, total: commissions.length, totalPages: 1 }
-  return { data: commissions, pagination }
-}
-
-export async function markCommissionPaid(id: number) {
-  const res = await request<Commission>(`/commissions/${id}/pay`, {
-    method: 'POST',
-  })
-  return res.data!
-}
-
 // ─── Agents ────────────────────────────────────────────────────────
 
 function mapAgent(a: any): Agent {
@@ -1263,10 +1208,11 @@ function mapAgent(a: any): Agent {
     mobileNo: a.mobileNo,
     role: a.role ?? 'AMBASSADOR',
     tier: a.tier ?? 'Bronze',
-    referralCount: a._count?.referralBatches ?? 0,
-    leadCount: a._count?.leads ?? 0,
-    saleCount: a._count?.sales ?? a.metrics?.approvedSales ?? 0,
-    totalEarnings: a.metrics?.totalCommission ?? 0,
+    referralCount: a.referralCount ?? a._count?.referralBatches ?? 0,
+    leadCount: a.leadCount ?? a._count?.leads ?? 0,
+    saleCount: a.saleCount ?? a._count?.sales ?? a.metrics?.approvedSales ?? 0,
+    activationCount: a.activationCount ?? 0,
+    totalEarnings: a.totalEarnings ?? a.metrics?.totalLedgerEarnings ?? 0,
     status: a.status ?? (a.isActive ? 'active' : 'inactive'),
     assignedCampaignId: a.assignedCampaignId ?? null,
     assignedCampaignName: a.assignedCampaignName ?? a.assignedCampaign?.name ?? null,
@@ -1323,7 +1269,7 @@ export interface LeaderboardEntry {
   rank: number
   name: string
   referrals: number
-  leads: number
+  activations: number
   earnings: number
   tier: string
   trend: 'up' | 'down' | 'same'

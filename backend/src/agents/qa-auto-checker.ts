@@ -131,6 +131,7 @@ export async function runQaAutoChecker(): Promise<AgentResult> {
     const uncheckedSales = await prisma.sale.findMany({
       where: {
         status: "NEW",
+        policy: { is: null },
         qualityChecks: {
           none: {},
         },

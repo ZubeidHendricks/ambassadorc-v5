@@ -10,7 +10,6 @@ import {
   Zap,
   ShieldCheck,
   MessageSquare,
-  Calculator,
   CreditCard,
   FileText,
 } from 'lucide-react'
@@ -41,11 +40,6 @@ const agentMeta: Record<string, { label: string; description: string; icon: type
     label: 'SMS Dispatcher',
     description: 'Sends scheduled SMS notifications and reminders.',
     icon: MessageSquare,
-  },
-  commission_calculator: {
-    label: 'Commission Calculator',
-    description: 'Calculates agent commissions based on tier and sales rules.',
-    icon: Calculator,
   },
   payment_reconciler: {
     label: 'Payment Reconciler',

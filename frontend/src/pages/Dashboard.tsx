@@ -21,17 +21,16 @@ import {
 } from 'recharts'
 import {
   Users,
-  UserPlus,
   Banknote,
   TrendingUp,
   Send,
-  PlusCircle,
   Trophy,
   Star,
   Target,
   ArrowRight,
   CalendarDays,
   CreditCard,
+  ShieldCheck,
 } from 'lucide-react'
 
 export default function Dashboard() {
@@ -55,7 +54,7 @@ export default function Dashboard() {
           totalLeads: 0,
           totalEarnings: 0,
           thisMonthReferrals: 0,
-          thisMonthLeads: 0,
+          thisMonthActivations: 0,
           activityEarnings: [],
           recentPayments: [],
         })
@@ -90,13 +89,7 @@ export default function Dashboard() {
           <Button asChild size="sm">
             <Link to="/referrals">
               <Send className="mr-1.5 h-4 w-4" />
-              Submit Referrals
-            </Link>
-          </Button>
-          <Button asChild variant="outline" size="sm">
-            <Link to="/leads">
-              <PlusCircle className="mr-1.5 h-4 w-4" />
-              Submit Lead
+              Submit Referral
             </Link>
           </Button>
         </div>
@@ -145,11 +138,10 @@ export default function Dashboard() {
           trend={stats?.thisMonthReferrals ? { value: stats.thisMonthReferrals, label: 'this month' } : undefined}
         />
         <StatCard
-          label="Total Leads"
-          value={stats?.totalLeads ?? 0}
-          icon={<UserPlus className="h-6 w-6" />}
+          label="Successful activations"
+          value={stats?.thisMonthActivations ?? 0}
+          icon={<ShieldCheck className="h-6 w-6" />}
           iconColor="bg-secondary/10 text-secondary"
-          trend={stats?.thisMonthLeads ? { value: stats.thisMonthLeads, label: 'this month' } : undefined}
         />
         <StatCard
           label="Earnings"
@@ -158,8 +150,8 @@ export default function Dashboard() {
           iconColor="bg-success-light text-success"
         />
         <StatCard
-          label="This Month"
-          value={(stats?.thisMonthReferrals ?? 0) + (stats?.thisMonthLeads ?? 0)}
+          label="Data Fees"
+          value={`R${(stats?.earnings?.dataFee ?? 0).toLocaleString()}`}
           icon={<Target className="h-6 w-6" />}
           iconColor="bg-amber-50 text-amber-600"
         />
@@ -172,30 +164,30 @@ export default function Dashboard() {
               <Users className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">Referral lead rule</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">Activation earnings</p>
               <p className="text-lg font-bold text-gray-900">
-                R{(stats?.earnings?.referralBatchEarnings ?? 0).toLocaleString()}
+                R{(stats?.earnings?.activationEarnings ?? 0).toLocaleString()}
               </p>
             </div>
           </div>
           <p className="mt-3 text-sm text-gray-500">
-            R10 per lead, paid in batches of 10. {stats?.earnings?.referralsToNextBatch ?? 0} to next batch.
+            R100 is earned only after a successful policy activation.
           </p>
         </div>
         <div className="win11-card p-5">
           <div className="flex items-center gap-3">
             <div className="rounded-xl bg-purple-50 p-3 text-purple-600">
-              <UserPlus className="h-5 w-5" />
+              <ShieldCheck className="h-5 w-5" />
             </div>
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">Member signup rule</p>
+              <p className="text-xs font-semibold uppercase tracking-wider text-gray-500">Monthly activation bonus</p>
               <p className="text-lg font-bold text-gray-900">
-                R{(stats?.earnings?.memberSignupEarnings ?? 0).toLocaleString()}
+                R{(stats?.earnings?.monthlyBonus ?? 0).toLocaleString()}
               </p>
             </div>
           </div>
           <p className="mt-3 text-sm text-gray-500">
-            R100 per successful member signup. {stats?.earnings?.paidMemberSignups ?? 0} successful signups counted.
+            R1,000 is added only after more than 10 successful policy activations in a month.
           </p>
         </div>
         <div className="win11-card p-5">
@@ -209,7 +201,7 @@ export default function Dashboard() {
             </div>
           </div>
           <p className="mt-3 text-sm text-gray-500">
-            Processed payments appear after the backend exports, authorises, and imports the FNB paid file.
+            Processed payments appear after operations exports the FNB recipient file and marks the payment run paid.
           </p>
         </div>
       </div>
@@ -236,7 +228,7 @@ export default function Dashboard() {
                   />
                   <Legend />
                   <Bar dataKey="referrals" fill="#004D99" name="Referrals" radius={[6, 6, 0, 0]} />
-                  <Bar dataKey="leads" fill="#0AB3CC" name="Leads" radius={[6, 6, 0, 0]} />
+                   <Bar dataKey="activations" fill="#0AB3CC" name="Activations" radius={[6, 6, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -255,16 +247,7 @@ export default function Dashboard() {
               <Link to="/referrals">
                 <span className="flex items-center gap-3">
                   <Send className="h-5 w-5" />
-                  Submit Referrals
-                </span>
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-            </Button>
-            <Button asChild variant="secondary" className="w-full justify-between" size="lg">
-              <Link to="/leads">
-                <span className="flex items-center gap-3">
-                  <PlusCircle className="h-5 w-5" />
-                  Submit a Lead
+                  Submit Referral
                 </span>
                 <ArrowRight className="h-4 w-4" />
               </Link>
@@ -274,15 +257,6 @@ export default function Dashboard() {
                 <span className="flex items-center gap-3">
                   <Users className="h-5 w-5" />
                   Referral History
-                </span>
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-            </Button>
-            <Button asChild variant="outline" className="w-full justify-between" size="lg">
-              <Link to="/leads/history">
-                <span className="flex items-center gap-3">
-                  <UserPlus className="h-5 w-5" />
-                  Lead History
                 </span>
                 <ArrowRight className="h-4 w-4" />
               </Link>
@@ -307,7 +281,7 @@ export default function Dashboard() {
             <h2 className="text-[15px] font-semibold text-gray-900">Ambassador Activity & Earnings Dashboard</h2>
           </div>
           <p className="mt-1 text-sm text-gray-500">
-            Monthly view from the workbook: submitted referral leads, successful member signups, bonuses and total payment.
+            Monthly view of submitted referrals, verified policy activations, activation earnings, bonuses and payment status.
           </p>
         </div>
         <div className="overflow-x-auto">
@@ -315,12 +289,12 @@ export default function Dashboard() {
             <thead className="bg-gray-50 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
               <tr>
                 <th className="px-4 py-3">Month</th>
-                <th className="px-4 py-3">Referral Leads Submitted</th>
-                <th className="px-4 py-3">Payment Made</th>
-                <th className="px-4 py-3">Successful Member Signups</th>
-                <th className="px-4 py-3">Payment Made</th>
-                <th className="px-4 py-3">Signup Bonus Paid</th>
-                <th className="px-4 py-3">Total Payment</th>
+                <th className="px-4 py-3">Referrals Submitted</th>
+                <th className="px-4 py-3">Successful Activations</th>
+                <th className="px-4 py-3">Activation Earnings</th>
+                <th className="px-4 py-3">Data Fees</th>
+                <th className="px-4 py-3">Monthly Bonus</th>
+                <th className="px-4 py-3">Total Earned</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 bg-white">
@@ -329,12 +303,12 @@ export default function Dashboard() {
                   <td className="px-4 py-3 font-medium text-gray-900">
                     {new Date(row.year, row.month - 1, 1).toLocaleDateString('en-ZA', { month: 'short', year: 'numeric' })}
                   </td>
-                  <td className="px-4 py-3">{row.referralLeadsSubmitted}</td>
-                  <td className="px-4 py-3">R{row.referralPaymentMade.toLocaleString()}</td>
-                  <td className="px-4 py-3">{row.successfulMemberSignups}</td>
-                  <td className="px-4 py-3">R{row.memberSignupPayment.toLocaleString()}</td>
-                  <td className="px-4 py-3">R{row.memberSignupBonusPaid.toLocaleString()}</td>
-                  <td className="px-4 py-3 font-semibold text-gray-900">R{row.totalPayment.toLocaleString()}</td>
+                  <td className="px-4 py-3">{row.referralCount}</td>
+                  <td className="px-4 py-3">{row.activationCount}</td>
+                  <td className="px-4 py-3">R{row.activationEarnings.toLocaleString()}</td>
+                  <td className="px-4 py-3">R{row.dataFee.toLocaleString()}</td>
+                  <td className="px-4 py-3">R{row.monthlyBonus.toLocaleString()}</td>
+                  <td className="px-4 py-3 font-semibold text-gray-900">R{row.totalEarnings.toLocaleString()}</td>
                 </tr>
               ))}
             </tbody>

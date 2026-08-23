@@ -63,15 +63,30 @@ router.post("/batch", async (req: AuthRequest, res: Response) => {
         data: { ambassadorId, batchName },
       });
 
-      await tx.referral.createMany({
-        data: referrals.map((r) => ({
-          batchId: newBatch.id,
-          ambassadorId,
-          refName: r.refName,
-          refContactNo: r.refContactNo,
-          status: "PENDING" as const,
-        })),
-      });
+      for (const r of referrals) {
+        const parts = r.refName.trim().split(/\s+/);
+        const firstName = parts.shift()!;
+        const lastName = parts.join(" ");
+        await tx.referral.create({
+          data: {
+            batchId: newBatch.id,
+            ambassadorId,
+            refName: r.refName,
+            refContactNo: r.refContactNo,
+            status: "PENDING",
+            lead: {
+              create: {
+                ambassadorId,
+                firstName,
+                lastName,
+                contactNo: r.refContactNo,
+                type: "REFERRAL_LEAD",
+                status: "NEW",
+              },
+            },
+          },
+        });
+      }
 
       return tx.referralBatch.findUnique({
         where: { id: newBatch.id },

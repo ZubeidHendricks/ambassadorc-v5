@@ -11,6 +11,7 @@ import { authenticate, AuthRequest } from "../middleware/auth";
 import { validateSaId } from "../lib/sa-id";
 import { buildMidnightExport } from "../exports/engine";
 import { hasSyncTables } from "../lib/syncCheck";
+import { resolveReferralAttribution } from "../services/referral-attribution";
 import {
   FOXPRO_STATUS_CASE_SQL,
   FOXPRO_STATUS_DEFINITIONS,
@@ -91,7 +92,7 @@ router.post("/", async (req: AuthRequest, res: Response) => {
       return;
     }
 
-    const { clientId, productId, source } = validation.data;
+    const { clientId, productId, source, leadId, referralId } = validation.data;
     const agentId = req.ambassador!.id;
 
     // Verify client and product exist
@@ -109,13 +110,23 @@ router.post("/", async (req: AuthRequest, res: Response) => {
       return;
     }
 
+    let attribution;
+    try {
+      attribution = await resolveReferralAttribution(prisma, {
+        leadId,
+        referralId,
+        clientCellphone: client.cellphone,
+        clientIdNumber: client.idNumber,
+      });
+    } catch (error) {
+      res.status(400).json({ success: false, error: error instanceof Error ? error.message : "Invalid referral attribution." });
+      return;
+    }
     const sale = await prisma.sale.create({
       data: {
-        clientId,
-        productId,
-        agentId,
-        source: source ?? null,
+        clientId, productId, agentId, source: source ?? null,
         capturedBy: `${req.ambassador!.mobileNo}`,
+        ...attribution,
       },
       include: {
         client: { select: { id: true, firstName: true, lastName: true } },
@@ -202,6 +213,18 @@ router.post("/capture", async (req: AuthRequest, res: Response) => {
     });
 
     // 4. Create the Sale — foxStatus "T", lands in the QA Bay (QA_PENDING)
+    let attribution;
+    try {
+      attribution = await resolveReferralAttribution(prisma, {
+        leadId: d.leadId,
+        referralId: d.referralId,
+        clientCellphone: d.cellphone,
+        clientIdNumber: d.idNumber,
+      });
+    } catch (error) {
+      res.status(400).json({ success: false, error: error instanceof Error ? error.message : "Invalid referral attribution." });
+      return;
+    }
     const sale = await prisma.sale.create({
       data: {
         clientId: client.id,
@@ -218,6 +241,7 @@ router.post("/capture", async (req: AuthRequest, res: Response) => {
         validationAgent: d.validationAgent ?? null,
         source: d.source ?? `${d.collectionMethod}`,
         capturedBy: req.ambassador!.mobileNo,
+        ...attribution,
         dependants: d.dependants && d.dependants.length
           ? {
               create: d.dependants
@@ -689,6 +713,11 @@ router.get("/export-status", async (req: AuthRequest, res: Response) => {
 
 router.put("/:id/status", async (req: AuthRequest, res: Response) => {
   try {
+    const role = req.ambassador?.role;
+    if (!role || !["ADMIN", "QA_OFFICER"].includes(role)) {
+      res.status(403).json({ success: false, error: "Only admin or QA users can change sale status." });
+      return;
+    }
     const id = parseInt(req.params.id);
 
     if (isNaN(id)) {
@@ -707,21 +736,54 @@ router.put("/:id/status", async (req: AuthRequest, res: Response) => {
       return;
     }
 
-    const existing = await prisma.sale.findUnique({ where: { id } });
+    const existing = await prisma.sale.findUnique({
+      where: { id },
+      include: { policy: { select: { id: true, status: true } } },
+    });
 
     if (!existing) {
       res.status(404).json({ success: false, error: "Sale not found." });
       return;
     }
+    const nextStatus = validation.data.status;
+    if (existing.policy && nextStatus !== existing.status) {
+      res.status(409).json({
+        success: false,
+        error: `Sale #${id} is linked to policy #${existing.policy.id}. Change the policy status so sale and remuneration stay synchronized.`,
+      });
+      return;
+    }
+    const allowedTransitions: Record<string, string[]> = {
+      NEW: ["QA_PENDING", "CANCELLED"],
+      QA_PENDING: ["QA_APPROVED", "QA_REJECTED", "CANCELLED"],
+      QA_APPROVED: ["CANCELLED"],
+      QA_REJECTED: ["QA_PENDING", "CANCELLED"],
+      ACTIVE: [],
+      CANCELLED: [],
+    };
+    if (nextStatus !== existing.status && !allowedTransitions[existing.status]?.includes(nextStatus)) {
+      res.status(409).json({
+        success: false,
+        error: `Sale status cannot change from ${existing.status} to ${nextStatus}.`,
+      });
+      return;
+    }
+    if (nextStatus === "ACTIVE" && existing.status !== "ACTIVE") {
+      res.status(409).json({ success: false, error: "Activate the linked policy to confirm activation and create remuneration." });
+      return;
+    }
 
-    const sale = await prisma.sale.update({
-      where: { id },
-      data: { status: validation.data.status },
-      include: {
-        client: { select: { id: true, firstName: true, lastName: true } },
-        product: { select: { id: true, name: true } },
-        agent: { select: { id: true, firstName: true, lastName: true } },
-      },
+    const sale = await prisma.$transaction(async (tx) => {
+      const updated = await tx.sale.update({
+        where: { id },
+        data: { status: nextStatus },
+        include: {
+          client: { select: { id: true, firstName: true, lastName: true } },
+          product: { select: { id: true, name: true } },
+          agent: { select: { id: true, firstName: true, lastName: true } },
+        },
+      });
+      return updated;
     });
 
     await prisma.auditLog.create({
@@ -730,7 +792,7 @@ router.put("/:id/status", async (req: AuthRequest, res: Response) => {
         action: "STATUS_CHANGE",
         entity: "Sale",
         entityId: String(id),
-        details: { oldStatus: existing.status, newStatus: validation.data.status },
+        details: { oldStatus: existing.status, newStatus: nextStatus },
         ipAddress: req.ip ?? null,
       },
     });

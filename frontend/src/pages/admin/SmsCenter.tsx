@@ -146,8 +146,8 @@ function WhatsAppTab() {
               ? templates
               : [
                   { id: 'ambassador_invite' as UltraMsgTemplate, name: 'Become an Ambassador', description: 'Invite someone to join the Refer & Earn program', trigger: '' },
-                  { id: 'referrals_received' as UltraMsgTemplate, name: 'Referrals Received', description: 'Confirmation when 10 referrals are submitted', trigger: '' },
-                  { id: 'member_signup' as UltraMsgTemplate, name: 'Member Sign-Up Received', description: 'Confirmation that a signup has been received', trigger: '' },
+                  { id: 'referrals_received' as UltraMsgTemplate, name: 'Referrals Received', description: 'Acknowledges a referral batch without promising payment on submission', trigger: '' },
+                  { id: 'member_signup' as UltraMsgTemplate, name: 'Legacy Member Sign-Up Notice', description: 'Explains that direct member-signup intake is closed', trigger: '' },
                 ]
             ).map((t) => (
               <button

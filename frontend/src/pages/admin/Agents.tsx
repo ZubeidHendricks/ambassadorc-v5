@@ -189,10 +189,12 @@ export default function Agents() {
     }
   }
 
-  const topPerformer = [...agents].sort((a, b) => b.saleCount - a.saleCount)[0]
+  const topPerformer = [...agents].sort(
+    (a, b) => b.totalEarnings - a.totalEarnings || b.activationCount - a.activationCount
+  )[0]
   const leaderboard = [...agents]
     .filter((a) => a.status === 'active')
-    .sort((a, b) => b.saleCount - a.saleCount)
+    .sort((a, b) => b.totalEarnings - a.totalEarnings || b.activationCount - a.activationCount)
     .slice(0, 5)
 
   const columns: Column<Agent>[] = [
@@ -250,6 +252,7 @@ export default function Agents() {
     { key: 'referralCount', header: 'Referrals' },
     { key: 'leadCount', header: 'Leads' },
     { key: 'saleCount', header: 'Sales' },
+    { key: 'activationCount', header: 'Successful Activations' },
     {
       key: 'assignedCampaignName',
       header: 'Campaign',
@@ -270,7 +273,7 @@ export default function Agents() {
     },
     {
       key: 'totalEarnings',
-      header: 'Earnings',
+      header: 'Ledger Earnings',
       render: (r) => <span className="font-semibold">{formatCurrency(r.totalEarnings)}</span>,
     },
     {
@@ -497,7 +500,7 @@ export default function Agents() {
                   {topPerformer.firstName} {topPerformer.lastName}
                 </p>
                 <p className="text-sm text-gray-600">
-                  {topPerformer.saleCount} sales &middot; {formatCurrency(topPerformer.totalEarnings)}
+                  {topPerformer.activationCount} activations &middot; {formatCurrency(topPerformer.totalEarnings)} ledger earnings
                 </p>
               </div>
             </div>
@@ -508,7 +511,7 @@ export default function Agents() {
         <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm lg:col-span-2">
           <div className="flex items-center gap-2 text-gray-900">
             <Award className="h-5 w-5 text-primary" />
-            <h3 className="text-base font-semibold">Monthly Leaderboard</h3>
+            <h3 className="text-base font-semibold">Activation Ledger Leaderboard</h3>
           </div>
           <div className="mt-4 space-y-3">
             {leaderboard.map((agent, idx) => (
@@ -535,8 +538,8 @@ export default function Agents() {
                   </p>
                 </div>
                 <div className="flex items-center gap-4 text-sm">
-                  <span className="text-gray-600">{agent.saleCount} sales</span>
-                  <span className="font-medium text-primary">{formatCurrency(agent.totalEarnings)}</span>
+                  <span className="text-gray-600">{agent.activationCount} activations</span>
+                  <span className="font-medium text-primary">{formatCurrency(agent.totalEarnings)} ledger</span>
                   <StatusBadge status={agent.tier} />
                 </div>
                 {idx < 3 && (

@@ -1,8 +1,6 @@
 import { Router, Response } from "express";
 import prisma from "../lib/prisma";
-import { createLeadSchema } from "../lib/validators";
 import { authenticate, AuthRequest } from "../middleware/auth";
-import { sendUltraMsgWhatsApp } from "../integrations/ultramsg.js";
 
 const router = Router();
 
@@ -46,74 +44,11 @@ async function requireAdminRole(req: AuthRequest, res: Response): Promise<boolea
 // ─── POST /api/leads — Ambassador submits a lead ────────────────────────────
 
 router.post("/", async (req: AuthRequest, res: Response) => {
-  try {
-    const validation = createLeadSchema.safeParse(req.body);
-
-    if (!validation.success) {
-      res.status(400).json({
-        success: false,
-        error: "Validation failed",
-        details: validation.error.flatten().fieldErrors,
-      });
-      return;
-    }
-
-    const { firstName, lastName, contactNo, preferredContact, type, employerName, idNumber, notes } =
-      validation.data;
-    const ambassadorId = req.ambassador!.id;
-
-    const existingLead = await prisma.lead.findFirst({ where: { ambassadorId, contactNo } });
-
-    if (existingLead) {
-      res.status(409).json({
-        success: false,
-        error: "You have already submitted a lead with this contact number.",
-      });
-      return;
-    }
-
-    const lead = await prisma.lead.create({
-      data: {
-        ambassadorId,
-        firstName,
-        lastName,
-        contactNo,
-        preferredContact: preferredContact ?? null,
-        type: type ?? "REFERRAL_LEAD",
-        employerName: employerName ?? null,
-        idNumber: idNumber ?? null,
-        notes: notes ?? null,
-      },
-      select: {
-        id: true, firstName: true, lastName: true, contactNo: true,
-        preferredContact: true, status: true, type: true,
-        employerName: true, idNumber: true, notes: true, datePaid: true, createdAt: true,
-      },
-    });
-
-    res.status(201).json({ success: true, data: lead });
-
-    // ── Auto-fire WhatsApp for MEMBER_SIGNUP (async, non-blocking) ──────────
-    if ((type ?? "REFERRAL_LEAD") === "MEMBER_SIGNUP") {
-      setImmediate(async () => {
-        try {
-          const ambassador = await prisma.ambassador.findUnique({
-            where: { id: ambassadorId },
-            select: { mobileNo: true, firstName: true },
-          });
-          if (ambassador?.mobileNo) {
-            await sendUltraMsgWhatsApp(ambassador.mobileNo, "member_signup", ambassador.firstName);
-            console.log(`[WhatsApp] Member Signup sent to ambassador ${ambassadorId}`);
-          }
-        } catch (err) {
-          console.error("[WhatsApp] Failed to send Member Signup:", err);
-        }
-      });
-    }
-  } catch (error) {
-    console.error("Create lead error:", error);
-    res.status(500).json({ success: false, error: "An unexpected error occurred." });
-  }
+  res.status(403).json({
+    success: false,
+    code: "LEAD_SUBMISSION_CLOSED",
+    error: "Direct lead submission is closed. Submit referrals through the referral batch flow.",
+  });
 });
 
 // ─── GET /api/leads — Ambassador's own leads ────────────────────────────────

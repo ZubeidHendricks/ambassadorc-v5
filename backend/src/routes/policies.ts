@@ -9,6 +9,7 @@ import {
 import { authenticate, AuthRequest } from "../middleware/auth";
 import { hasSyncTables } from "../lib/syncCheck";
 import crypto from "crypto";
+import { POLICY_STATUS_TRANSITIONS, transitionLinkedPolicyStatus } from "../services/policy-activation";
 
 const router = Router();
 
@@ -28,6 +29,10 @@ function generatePolicyNumber(): string {
 
 router.post("/", async (req: AuthRequest, res: Response) => {
   try {
+    if (!["ADMIN", "QA_OFFICER"].includes(req.ambassador?.role ?? "")) {
+      res.status(403).json({ success: false, error: "Only admin or QA users can create policies." });
+      return;
+    }
     const validation = createPolicySchema.safeParse(req.body);
 
     if (!validation.success) {
@@ -39,7 +44,7 @@ router.post("/", async (req: AuthRequest, res: Response) => {
       return;
     }
 
-    const { clientId, productId, premiumAmount } = validation.data;
+    const { clientId, productId, saleId, premiumAmount } = validation.data;
 
     // Verify client exists
     const client = await prisma.client.findUnique({ where: { id: clientId } });
@@ -54,11 +59,31 @@ router.post("/", async (req: AuthRequest, res: Response) => {
       res.status(404).json({ success: false, error: "Product not found." });
       return;
     }
+    if (saleId) {
+      const sale = await prisma.sale.findUnique({ where: { id: saleId }, select: { clientId: true, productId: true, status: true, policy: { select: { id: true } } } });
+      if (!sale) {
+        res.status(404).json({ success: false, error: "Sale not found." });
+        return;
+      }
+      if (sale.policy) {
+        res.status(409).json({ success: false, error: "This sale is already linked to a policy." });
+        return;
+      }
+      if (sale.clientId !== clientId || sale.productId !== productId) {
+        res.status(400).json({ success: false, error: "The policy client and product must match the linked sale." });
+        return;
+      }
+      if (sale.status !== "QA_APPROVED") {
+        res.status(409).json({ success: false, error: "Only a QA-approved sale can be linked to a new policy." });
+        return;
+      }
+    }
 
     const policy = await prisma.policy.create({
       data: {
         clientId,
         productId,
+        saleId,
         policyNumber: generatePolicyNumber(),
         premiumAmount,
         startDate: new Date(),
@@ -76,7 +101,7 @@ router.post("/", async (req: AuthRequest, res: Response) => {
         action: "CREATE",
         entity: "Policy",
         entityId: String(policy.id),
-        details: { policyNumber: policy.policyNumber, clientId, productId },
+        details: { policyNumber: policy.policyNumber, clientId, productId, saleId },
         ipAddress: req.ip ?? null,
       },
     });
@@ -415,6 +440,11 @@ router.get("/:id", async (req: AuthRequest, res: Response) => {
 
 router.put("/:id/status", async (req: AuthRequest, res: Response) => {
   try {
+    const role = req.ambassador?.role;
+    if (!role || !["ADMIN", "QA_OFFICER"].includes(role)) {
+      res.status(403).json({ success: false, error: "Only admin or QA users can change policy status." });
+      return;
+    }
     const id = parseInt(req.params.id);
 
     if (isNaN(id)) {
@@ -439,27 +469,29 @@ router.put("/:id/status", async (req: AuthRequest, res: Response) => {
       res.status(404).json({ success: false, error: "Policy not found." });
       return;
     }
+    const nextStatus = validation.data.status;
+    if (nextStatus === "ACTIVE" && role !== "ADMIN") {
+      res.status(403).json({ success: false, error: "Only an admin can confirm a successful policy activation." });
+      return;
+    }
+    if (nextStatus !== existing.status && !POLICY_STATUS_TRANSITIONS[existing.status].includes(nextStatus)) {
+      res.status(409).json({ success: false, error: `Policy status cannot change from ${existing.status} to ${nextStatus}.` });
+      return;
+    }
 
-    const policy = await prisma.policy.update({
-      where: { id },
-      data: {
-        status: validation.data.status,
-        endDate: validation.data.status === "CANCELLED" ? new Date() : undefined,
-      },
-    });
-
-    await prisma.auditLog.create({
-      data: {
-        userId: String(req.ambassador!.id),
-        action: "STATUS_CHANGE",
-        entity: "Policy",
-        entityId: String(id),
-        details: {
-          oldStatus: existing.status,
-          newStatus: validation.data.status,
+    const policy = await prisma.$transaction(async (tx) => {
+      const result = await transitionLinkedPolicyStatus(tx, id, nextStatus);
+      await tx.auditLog.create({
+        data: {
+          userId: String(req.ambassador!.id),
+          action: "STATUS_CHANGE",
+          entity: "Policy",
+          entityId: String(id),
+          details: { oldStatus: existing.status, newStatus: nextStatus, saleId: existing.saleId },
+          ipAddress: req.ip ?? null,
         },
-        ipAddress: req.ip ?? null,
-      },
+      });
+      return result.policy;
     });
 
     res.json({ success: true, data: policy });

@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import prisma from "../lib/prisma";
 import { authenticate, AuthRequest } from "../middleware/auth";
 import { hasSyncTables } from "../lib/syncCheck";
+import { nextSastPeriodMonth, sastPeriodMonth } from "../services/activation-remuneration";
 import {
   FOXPRO_STATUS_CASE_SQL,
   FOXPRO_STATUS_DEFINITIONS,
@@ -114,8 +115,8 @@ function dateStamp() {
 }
 
 function parseReportPeriod(req: Request): ReportPeriod {
-  const now = new Date();
-  const year = Math.max(2000, Math.min(2100, parseInt(req.query.year as string) || now.getFullYear()));
+  const sastNow = new Date(Date.now() + 2 * 60 * 60 * 1000);
+  const year = Math.max(2000, Math.min(2100, parseInt(req.query.year as string) || sastNow.getUTCFullYear()));
   const requestedMonth = parseInt(req.query.month as string);
   const month = requestedMonth >= 1 && requestedMonth <= 12 ? requestedMonth : undefined;
   const label = month
@@ -132,6 +133,14 @@ function syncPeriodWhere(dateExpression: string, period: ReportPeriod) {
 function dateInReportPeriod(date: Date, period: ReportPeriod) {
   if (date.getFullYear() !== period.year) return false;
   return period.month ? date.getMonth() + 1 === period.month : true;
+}
+
+function sastReportBounds(period: ReportPeriod) {
+  const start = sastPeriodMonth(new Date(Date.UTC(period.year, (period.month ?? 1) - 1, 15)));
+  const end = period.month
+    ? nextSastPeriodMonth(start)
+    : sastPeriodMonth(new Date(Date.UTC(period.year + 1, 0, 15)));
+  return { start, end };
 }
 
 function fullName(first?: string | null, last?: string | null) {
@@ -461,15 +470,30 @@ function addMetadataSheet(workbook: ExcelJS.Workbook, reportName: string, dataSo
   prepareWorksheet(sheet, "FF475569");
 }
 
-// ─── GET /api/reports/ambassador-earnings — Excel export for FNB Cash Send ──
+// ─── GET /api/reports/ambassador-earnings — activation-ledger audit workbook ─
 
 router.get("/ambassador-earnings", async (req: AuthRequest, res: Response) => {
   if (!requireAdmin(req, res)) return;
 
   try {
-    // Fetch all active ambassadors with their activity
+    const period = parseReportPeriod(req);
+    const { start, end } = sastReportBounds(period);
     const ambassadors = await prisma.ambassador.findMany({
-      where: { isActive: true, role: "AMBASSADOR" },
+      where: {
+        OR: [
+          { referrals: { some: { createdAt: { gte: start, lt: end } } } },
+          { activationEarnings: { some: { periodMonth: { gte: start, lt: end } } } },
+          { activationBonuses: { some: { periodMonth: { gte: start, lt: end } } } },
+          {
+            ambassadorPayments: {
+              some: {
+                type: "ACTIVATION_LEDGER",
+                activationPeriodMonth: { gte: start, lt: end },
+              },
+            },
+          },
+        ],
+      },
       select: {
         id: true,
         firstName: true,
@@ -477,19 +501,39 @@ router.get("/ambassador-earnings", async (req: AuthRequest, res: Response) => {
         mobileNo: true,
         province: true,
         department: true,
-        referrals: { select: { id: true, status: true } },
-        leads: {
+        isActive: true,
+        role: true,
+        referrals: {
+          where: { createdAt: { gte: start, lt: end } },
+          select: { id: true },
+        },
+        activationEarnings: {
+          where: { periodMonth: { gte: start, lt: end } },
           select: {
             id: true,
-            type: true,
-            status: true,
-            datePaid: true,
-            createdAt: true,
+            saleId: true,
+            referralId: true,
+            amount: true,
+            dataFee: true,
+            activatedAt: true,
+            payment: { select: { status: true, reference: true } },
+          },
+        },
+        activationBonuses: {
+          where: { periodMonth: { gte: start, lt: end } },
+          select: {
+            id: true,
+            amount: true,
+            periodMonth: true,
+            payment: { select: { status: true, reference: true } },
           },
         },
         ambassadorPayments: {
-          where: { status: "PAID" },
-          select: { amount: true, paidAt: true, type: true },
+          where: {
+            type: "ACTIVATION_LEDGER",
+            activationPeriodMonth: { gte: start, lt: end },
+          },
+          select: { amount: true, paidAt: true, status: true, reference: true },
         },
       },
       orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
@@ -499,22 +543,22 @@ router.get("/ambassador-earnings", async (req: AuthRequest, res: Response) => {
     workbook.creator = "AmbassadorC v5";
     workbook.created = new Date();
 
-    // ─── Sheet 1: Ambassador Earnings Summary (FNB Cash Send format) ──────────
-    const summarySheet = workbook.addWorksheet("FNB Cash Send");
+    const summarySheet = workbook.addWorksheet("Activation Ledger");
     summarySheet.columns = [
       { header: "Ambassador Name",        key: "name",               width: 25 },
       { header: "Mobile Number",          key: "mobile",             width: 15 },
       { header: "Province",               key: "province",           width: 15 },
       { header: "Department",             key: "department",         width: 20 },
+      { header: "Account Active",         key: "accountActive",      width: 16 },
+      { header: "Current Role",           key: "currentRole",        width: 18 },
       { header: "Referrals Submitted",    key: "referrals",          width: 20 },
-      { header: "Completed Batches (÷10)",key: "batches",            width: 22 },
-      { header: "Referral Batch Earn (R)",key: "batchEarnings",      width: 22 },
-      { header: "Member Sign-Ups",        key: "memberSignups",      width: 18 },
-      { header: "Converted Sign-Ups",     key: "convertedSignups",   width: 20 },
-      { header: "Sign-Up Earn (R)",       key: "signupEarnings",     width: 18 },
+      { header: "Successful Activations", key: "activations",        width: 22 },
+      { header: "Activation Earnings (R)",key: "activationEarnings", width: 22 },
+      { header: "Monthly Bonus (R)",      key: "monthlyBonus",       width: 18 },
       { header: "Total Earned (R)",       key: "totalEarned",        width: 18 },
-      { header: "Already Paid (R)",       key: "alreadyPaid",        width: 18 },
-      { header: "Amount Due (R)",         key: "amountDue",          width: 16 },
+      { header: "Ledger Paid (R)",        key: "ledgerPaid",         width: 18 },
+      { header: "Ledger Pending (R)",     key: "ledgerPending",      width: 18 },
+      { header: "Data Fees (R)",          key: "dataFees",           width: 16 },
     ];
 
     // Header row styling
@@ -527,53 +571,45 @@ router.get("/ambassador-earnings", async (req: AuthRequest, res: Response) => {
     summarySheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" }, size: 11 };
 
     let grandTotal = 0;
-    let grandDue = 0;
+    let grandPaid = 0;
+    let grandPending = 0;
+    let grandDataFees = 0;
 
     for (const amb of ambassadors) {
       const totalReferrals = amb.referrals.length;
-      const batches = Math.floor(totalReferrals / 10);
-      const batchEarnings = batches * 100;
-
-      const memberSignups = amb.leads.filter((l) => l.type === "MEMBER_SIGNUP").length;
-      const convertedSignups = amb.leads.filter(
-        (l) => l.type === "MEMBER_SIGNUP" && l.status === "PAID"
-      ).length;
-      const signupEarnings = convertedSignups * 100;
-
-      const totalEarned = batchEarnings + signupEarnings;
-      const alreadyPaid = amb.ambassadorPayments.reduce(
-        (sum, p) => sum + Number(p.amount),
-        0
-      );
-      const amountDue = Math.max(0, totalEarned - alreadyPaid);
+      const activationEarnings = amb.activationEarnings.reduce((sum, row) => sum + Number(row.amount), 0);
+      const monthlyBonus = amb.activationBonuses.reduce((sum, row) => sum + Number(row.amount), 0);
+      const dataFees = amb.activationEarnings.reduce((sum, row) => sum + Number(row.dataFee), 0);
+      const totalEarned = activationEarnings + monthlyBonus;
+      const ledgerPaid = amb.ambassadorPayments
+        .filter((payment) => payment.status === "PAID")
+        .reduce((sum, payment) => sum + Number(payment.amount), 0);
+      const ledgerPending = amb.ambassadorPayments
+        .filter((payment) => payment.status === "PENDING")
+        .reduce((sum, payment) => sum + Number(payment.amount), 0);
 
       grandTotal += totalEarned;
-      grandDue += amountDue;
+      grandPaid += ledgerPaid;
+      grandPending += ledgerPending;
+      grandDataFees += dataFees;
 
       const row = summarySheet.addRow({
         name: `${amb.firstName} ${amb.lastName}`,
         mobile: amb.mobileNo,
         province: amb.province.replace(/_/g, " "),
         department: amb.department,
+        accountActive: amb.isActive ? "YES" : "NO",
+        currentRole: amb.role,
         referrals: totalReferrals,
-        batches,
-        batchEarnings,
-        memberSignups,
-        convertedSignups,
-        signupEarnings,
+        activations: amb.activationEarnings.length,
+        activationEarnings,
+        monthlyBonus,
         totalEarned,
-        alreadyPaid,
-        amountDue,
+        ledgerPaid,
+        ledgerPending,
+        dataFees,
       });
-
-      if (amountDue > 0) {
-        row.getCell("amountDue").fill = {
-          type: "pattern",
-          pattern: "solid",
-          fgColor: { argb: "FFDCFCE7" },
-        };
-        row.getCell("amountDue").font = { bold: true, color: { argb: "FF166534" } };
-      }
+      row.getCell("totalEarned").font = { bold: true, color: { argb: "FF166534" } };
     }
 
     // Totals row
@@ -582,40 +618,22 @@ router.get("/ambassador-earnings", async (req: AuthRequest, res: Response) => {
       mobile: "",
       province: "",
       department: "",
+      accountActive: "",
+      currentRole: "",
       referrals: ambassadors.reduce((s, a) => s + a.referrals.length, 0),
-      batches: ambassadors.reduce((s, a) => s + Math.floor(a.referrals.length / 10), 0),
-      batchEarnings: ambassadors.reduce(
-        (s, a) => s + Math.floor(a.referrals.length / 10) * 100,
+      activations: ambassadors.reduce((s, a) => s + a.activationEarnings.length, 0),
+      activationEarnings: ambassadors.reduce(
+        (s, a) => s + a.activationEarnings.reduce((sum, row) => sum + Number(row.amount), 0),
         0
       ),
-      memberSignups: ambassadors.reduce(
-        (s, a) => s + a.leads.filter((l) => l.type === "MEMBER_SIGNUP").length,
-        0
-      ),
-      convertedSignups: ambassadors.reduce(
-        (s, a) =>
-          s +
-          a.leads.filter(
-            (l) => l.type === "MEMBER_SIGNUP" && l.status === "PAID"
-          ).length,
-        0
-      ),
-      signupEarnings: ambassadors.reduce(
-        (s, a) =>
-          s +
-          a.leads.filter(
-            (l) => l.type === "MEMBER_SIGNUP" && l.status === "PAID"
-          ).length *
-            100,
+      monthlyBonus: ambassadors.reduce(
+        (s, a) => s + a.activationBonuses.reduce((sum, row) => sum + Number(row.amount), 0),
         0
       ),
       totalEarned: grandTotal,
-      alreadyPaid: ambassadors.reduce(
-        (s, a) =>
-          s + a.ambassadorPayments.reduce((ps, p) => ps + Number(p.amount), 0),
-        0
-      ),
-      amountDue: grandDue,
+      ledgerPaid: grandPaid,
+      ledgerPending: grandPending,
+      dataFees: grandDataFees,
     });
     totalRow.font = { bold: true, size: 11 };
     totalRow.fill = {
@@ -624,76 +642,68 @@ router.get("/ambassador-earnings", async (req: AuthRequest, res: Response) => {
       fgColor: { argb: "FFFEF9C3" },
     };
 
-    // ─── Sheet 2: Member Sign-Ups Detail ─────────────────────────────────────
-    const signupSheet = workbook.addWorksheet("Member Sign-Ups Detail");
-    signupSheet.columns = [
+    const activationSheet = workbook.addWorksheet("Policy Activations");
+    activationSheet.columns = [
       { header: "Ambassador",   key: "ambassador", width: 25 },
       { header: "Mobile",       key: "mobile",     width: 15 },
-      { header: "Lead Name",    key: "leadName",   width: 25 },
-      { header: "Contact No",   key: "contactNo",  width: 15 },
-      { header: "Status",       key: "status",     width: 12 },
-      { header: "Date Submitted", key: "submitted", width: 18 },
-      { header: "Date Paid",    key: "datePaid",   width: 15 },
+      { header: "Sale ID",      key: "saleId",     width: 12 },
+      { header: "Referral ID",  key: "referralId", width: 14 },
+      { header: "Activated At", key: "activatedAt",width: 18 },
       { header: "Earning (R)",  key: "earning",    width: 14 },
+      { header: "Data Fee (R)", key: "dataFee",    width: 14 },
+      { header: "Payment Status", key: "paymentStatus", width: 18 },
+      { header: "Payment Reference", key: "paymentReference", width: 28 },
     ];
-    signupSheet.getRow(1).font = { bold: true, size: 11 };
-    signupSheet.getRow(1).fill = {
+    activationSheet.getRow(1).fill = {
       type: "pattern",
       pattern: "solid",
       fgColor: { argb: "FF7C3AED" },
     };
-    signupSheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" }, size: 11 };
+    activationSheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" }, size: 11 };
 
-    const allSignups = await prisma.lead.findMany({
-      where: { type: "MEMBER_SIGNUP" },
-      include: {
-        ambassador: { select: { firstName: true, lastName: true, mobileNo: true } },
-      },
-      orderBy: { createdAt: "desc" },
-    });
-
-    for (const lead of allSignups) {
-      signupSheet.addRow({
-        ambassador: `${lead.ambassador.firstName} ${lead.ambassador.lastName}`,
-        mobile: lead.ambassador.mobileNo,
-        leadName: `${lead.firstName} ${lead.lastName}`,
-        contactNo: lead.contactNo,
-        status: lead.status,
-        submitted: lead.createdAt.toLocaleDateString("en-ZA"),
-        datePaid: lead.datePaid ? lead.datePaid.toLocaleDateString("en-ZA") : "",
-        earning: lead.status === "PAID" ? 100 : 0,
-      });
+    for (const amb of ambassadors) {
+      for (const earning of amb.activationEarnings) {
+        activationSheet.addRow({
+          ambassador: `${amb.firstName} ${amb.lastName}`,
+          mobile: amb.mobileNo,
+          saleId: earning.saleId,
+          referralId: earning.referralId,
+          activatedAt: earning.activatedAt.toLocaleDateString("en-ZA"),
+          earning: Number(earning.amount),
+          dataFee: Number(earning.dataFee),
+          paymentStatus: earning.payment?.status ?? "UNASSIGNED",
+          paymentReference: earning.payment?.reference ?? "",
+        });
+      }
     }
 
-    // ─── Sheet 3: Referral Batches Detail ─────────────────────────────────────
-    const refSheet = workbook.addWorksheet("Referral Batches");
-    refSheet.columns = [
-      { header: "Ambassador",     key: "ambassador",  width: 25 },
-      { header: "Mobile",         key: "mobile",      width: 15 },
-      { header: "Total Referrals",key: "total",       width: 16 },
-      { header: "Completed Batches", key: "batches",  width: 18 },
-      { header: "Pending (÷10 rem)", key: "pending",  width: 18 },
-      { header: "Batch Earning (R)", key: "earning",  width: 18 },
+    const bonusSheet = workbook.addWorksheet("Monthly Bonuses");
+    bonusSheet.columns = [
+      { header: "Ambassador",       key: "ambassador",       width: 25 },
+      { header: "Mobile",           key: "mobile",           width: 15 },
+      { header: "Period",           key: "period",           width: 16 },
+      { header: "Bonus (R)",        key: "bonus",            width: 16 },
+      { header: "Payment Status",   key: "paymentStatus",    width: 18 },
+      { header: "Payment Reference",key: "paymentReference", width: 28 },
     ];
-    refSheet.getRow(1).font = { bold: true, size: 11 };
-    refSheet.getRow(1).fill = {
+    bonusSheet.getRow(1).fill = {
       type: "pattern",
       pattern: "solid",
       fgColor: { argb: "FF0369A1" },
     };
-    refSheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" }, size: 11 };
+    bonusSheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" }, size: 11 };
 
     for (const amb of ambassadors) {
-      const total = amb.referrals.length;
-      const batches = Math.floor(total / 10);
-      refSheet.addRow({
-        ambassador: `${amb.firstName} ${amb.lastName}`,
-        mobile: amb.mobileNo,
-        total,
-        batches,
-        pending: total % 10,
-        earning: batches * 100,
-      });
+      for (const bonus of amb.activationBonuses) {
+        bonusSheet.addRow({
+          ambassador: `${amb.firstName} ${amb.lastName}`,
+          mobile: amb.mobileNo,
+          period: bonus.periodMonth.toISOString().slice(0, 7),
+          bonus: Number(bonus.amount),
+          paymentStatus: bonus.payment?.status ?? "UNASSIGNED",
+          paymentReference: bonus.payment?.reference ?? "",
+        });
+      }
     }
 
     // Stream workbook as xlsx response
@@ -704,7 +714,7 @@ router.get("/ambassador-earnings", async (req: AuthRequest, res: Response) => {
     );
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename="Ambassador_Earnings_${date}.xlsx"`
+      `attachment; filename="Activation_Ledger_${period.year}${period.month ? `_${String(period.month).padStart(2, "0")}` : ""}_${date}.xlsx"`
     );
 
     await workbook.xlsx.write(res);

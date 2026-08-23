@@ -1075,7 +1075,7 @@ export default function Integrations() {
               >
                 <option value="ambassador_invite">Become an Ambassador</option>
                 <option value="referrals_received">Referrals Received</option>
-                <option value="member_signup">Member Sign-Up Received</option>
+                <option value="member_signup">Legacy Member Sign-Up Notice</option>
               </select>
               <Button
                 size="sm"

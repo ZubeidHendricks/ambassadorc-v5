@@ -8,20 +8,17 @@ import {
 } from 'react'
 import {
   login as apiLogin,
-  register as apiRegister,
   getMe,
   setToken,
   clearToken,
   type Ambassador,
   type LoginPayload,
-  type RegisterPayload,
 } from '@/lib/api'
 
 interface AuthContextType {
   user: Ambassador | null
   loading: boolean
   login: (payload: LoginPayload) => Promise<Ambassador>
-  register: (payload: RegisterPayload) => Promise<Ambassador>
   logout: () => void
   refreshUser: () => Promise<void>
 }
@@ -58,13 +55,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return data.ambassador
   }, [])
 
-  const register = useCallback(async (payload: RegisterPayload): Promise<Ambassador> => {
-    const data = await apiRegister(payload)
-    setToken(data.token)
-    setUser(data.ambassador)
-    return data.ambassador
-  }, [])
-
   const logout = useCallback(() => {
     clearToken()
     setUser(null)
@@ -72,7 +62,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, loading, login, register, logout, refreshUser }}
+      value={{ user, loading, login, logout, refreshUser }}
     >
       {children}
     </AuthContext.Provider>
@@ -89,7 +79,6 @@ export function useAuth(): AuthContextType {
       user: null,
       loading: true,
       login: () => Promise.reject(new Error('AuthProvider not ready')),
-      register: () => Promise.reject(new Error('AuthProvider not ready')),
       logout: () => {},
       refreshUser: () => Promise.resolve(),
     }

@@ -200,10 +200,7 @@ export default function Login() {
           </div>
 
           <p className="mt-5 text-center text-sm text-white/30">
-            Don't have an account?{' '}
-            <Link to="/register" className="font-semibold text-white/60 hover:text-white transition-colors">
-              Register
-            </Link>
+            Access is invitation-only. Please contact your LifeSaver programme administrator if you need an account.
           </p>
         </div>
       </div>

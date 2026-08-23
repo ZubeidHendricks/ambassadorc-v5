@@ -116,7 +116,7 @@ export default function DiallerManagement() {
 
   const salesCount = leads.filter(l => l.callOutcome === 'SALE_MADE').length
   const noAnswerCount = leads.filter(l => l.callOutcome === 'COULD_NOT_REACH').length
-  const pendingCount = leads.filter(l => tab === 'assigned' && !l.callOutcome).length
+  const pendingCount = leads.filter(l => tab === 'assigned' && !l.callOutcome && !l.dialledAt).length
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
@@ -346,7 +346,7 @@ export default function DiallerManagement() {
                             {OUTCOME_META[lead.callOutcome].label}
                           </span>
                         ) : (
-                          <span className="text-xs text-gray-400">Pending call</span>
+                          <span className="text-xs text-gray-400">{!lead.dialledAt ? 'No activity' : 'No recorded outcome'}</span>
                         )}
                         {lead.callNotes && <p className="mt-0.5 text-[10px] text-gray-400 max-w-[150px] truncate">{lead.callNotes}</p>}
                       </td>

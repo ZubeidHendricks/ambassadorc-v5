@@ -43,20 +43,20 @@ export const ZAPIER_WA_TEMPLATES: Array<{
 }> = [
   {
     id: 'ambassador_invite',
-    name: 'Become an Ambassador',
-    description: 'Marketing invite — Refer & Earn with link to lifesaverambassador.com',
+    name: 'Ambassador Programme Information',
+    description: 'Invitation-only programme notice for an existing invited ambassador',
     envVar: 'ZAPIER_WA_WEBHOOK_AMBASSADOR_INVITE',
   },
   {
     id: 'referrals_received',
     name: 'Referrals Received',
-    description: 'Sent when a member submits 10 non-duplicate referrals',
+    description: 'Acknowledges a referral batch without promising payment on submission',
     envVar: 'ZAPIER_WA_WEBHOOK_REFERRALS_RECEIVED',
   },
   {
     id: 'member_signup',
-    name: 'Member Sign-Up Received',
-    description: 'Sent when a member signup has been received and verified',
+    name: 'Legacy Member Sign-Up Notice',
+    description: 'Manual notice that direct member-signup intake is closed',
     envVar: 'ZAPIER_WA_WEBHOOK_MEMBER_SIGNUP',
   },
 ]

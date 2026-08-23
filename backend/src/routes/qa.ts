@@ -182,6 +182,10 @@ router.get("/pending", async (req: AuthRequest, res: Response) => {
 
 router.post("/", async (req: AuthRequest, res: Response) => {
   try {
+    if (!["ADMIN", "QA_OFFICER"].includes(req.ambassador?.role ?? "")) {
+      res.status(403).json({ success: false, error: "Only QA officers and administrators can create QA checks." });
+      return;
+    }
     const validation = createQaCheckSchema.safeParse(req.body);
 
     if (!validation.success) {
@@ -197,10 +201,20 @@ router.post("/", async (req: AuthRequest, res: Response) => {
     const checkerId = req.ambassador!.id;
 
     // Verify sale exists
-    const sale = await prisma.sale.findUnique({ where: { id: saleId } });
+    const sale = await prisma.sale.findUnique({
+      where: { id: saleId },
+      include: { policy: { select: { id: true } } },
+    });
 
     if (!sale) {
       res.status(404).json({ success: false, error: "Sale not found." });
+      return;
+    }
+    if (sale.policy) {
+      res.status(409).json({
+        success: false,
+        error: `Sale #${saleId} is already linked to policy #${sale.policy.id} and cannot re-enter QA.`,
+      });
       return;
     }
 
@@ -396,9 +410,19 @@ router.post("/:id/verdict", async (req: AuthRequest, res: Response) => {
       return;
     }
 
-    const existing = await prisma.qualityCheck.findUnique({ where: { id } });
+    const existing = await prisma.qualityCheck.findUnique({
+      where: { id },
+      include: { sale: { select: { policy: { select: { id: true } } } } },
+    });
     if (!existing) {
       res.status(404).json({ success: false, error: "QA check not found." });
+      return;
+    }
+    if (existing.sale.policy) {
+      res.status(409).json({
+        success: false,
+        error: `Sale #${existing.saleId} is linked to policy #${existing.sale.policy.id} and cannot be changed through QA.`,
+      });
       return;
     }
 
@@ -445,6 +469,10 @@ router.post("/:id/verdict", async (req: AuthRequest, res: Response) => {
 
 router.put("/:id", async (req: AuthRequest, res: Response) => {
   try {
+    if (!["ADMIN", "QA_OFFICER"].includes(req.ambassador?.role ?? "")) {
+      res.status(403).json({ success: false, error: "Only QA officers and administrators can update QA checks." });
+      return;
+    }
     const id = parseInt(req.params.id);
 
     if (isNaN(id)) {
@@ -463,10 +491,20 @@ router.put("/:id", async (req: AuthRequest, res: Response) => {
       return;
     }
 
-    const existing = await prisma.qualityCheck.findUnique({ where: { id } });
+    const existing = await prisma.qualityCheck.findUnique({
+      where: { id },
+      include: { sale: { select: { policy: { select: { id: true } } } } },
+    });
 
     if (!existing) {
       res.status(404).json({ success: false, error: "QA check not found." });
+      return;
+    }
+    if (existing.sale.policy) {
+      res.status(409).json({
+        success: false,
+        error: `Sale #${existing.saleId} is linked to policy #${existing.sale.policy.id} and cannot be changed through QA.`,
+      });
       return;
     }
 

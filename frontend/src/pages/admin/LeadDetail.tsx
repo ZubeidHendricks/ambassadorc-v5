@@ -106,7 +106,7 @@ const STEPS: JourneyStep[] = [
     label: 'Payment Cycle',
     description: (l) =>
       l.status === 'PAID' || l.callOutcome === 'SALE_MADE'
-        ? `Sale confirmed. Lead feeds into the Ambassador Backend → FNB payment cycle. Ambassador earns commission.`
+        ? `Sale confirmed. An ambassador activation earning is created only when the linked policy becomes active.`
         : l.callOutcome === 'NOT_INTERESTED'
         ? 'Lead closed — not interested. No payment.'
         : l.callOutcome

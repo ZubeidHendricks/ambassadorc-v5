@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   Phone, CheckCircle2, XCircle, Clock, AlertCircle,
   ChevronDown, ChevronUp, RefreshCw, TrendingUp, Target, Download
@@ -24,6 +25,7 @@ const OUTCOME_DISPLAY: Record<CallOutcome, { label: string; color: string }> = {
 }
 
 export default function AgentDialler() {
+  const navigate = useNavigate()
   const [leads, setLeads] = useState<AgentDialLead[]>([])
   const [summary, setSummary] = useState({ total: 0, pending: 0, completed: 0, sales: 0 })
   const [loading, setLoading] = useState(true)
@@ -63,12 +65,16 @@ export default function AgentDialler() {
     }
   }
 
-  async function handleOutcome(leadId: number, outcome: CallOutcome) {
-    setSaving(leadId)
+  async function handleOutcome(lead: AgentDialLead, outcome: CallOutcome) {
+    setSaving(lead.id)
     try {
-      await recordCallOutcome(leadId, outcome, notes[leadId])
+      await recordCallOutcome(lead.id, outcome, notes[lead.id])
       setExpandedId(null)
       await load()
+      if (outcome === 'SALE_MADE' && lead.type === 'REFERRAL_LEAD') {
+        const params = new URLSearchParams({ leadId: String(lead.id), name: `${lead.firstName} ${lead.lastName}`, contact: lead.contactNo })
+        navigate(`/admin/sales?${params.toString()}`)
+      }
     } catch { /* ignore */ } finally {
       setSaving(null)
     }
@@ -264,7 +270,7 @@ export default function AgentDialler() {
                       {OUTCOMES.map(o => (
                         <button
                           key={o.value}
-                          onClick={() => handleOutcome(lead.id, o.value)}
+                          onClick={() => handleOutcome(lead, o.value)}
                           disabled={isSaving}
                           className={cn(
                             'flex items-center justify-center gap-2 rounded-lg py-2.5 text-xs font-semibold text-white transition disabled:opacity-50',

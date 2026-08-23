@@ -2,7 +2,7 @@ import { Router, Response } from "express";
 import bcrypt from "bcryptjs";
 import prisma from "../lib/prisma";
 import { signToken } from "../lib/jwt";
-import { registerSchema, loginSchema } from "../lib/validators";
+import { loginSchema } from "../lib/validators";
 import { authenticate, AuthRequest } from "../middleware/auth";
 
 const router = Router();
@@ -10,77 +10,11 @@ const router = Router();
 // ─── POST /api/auth/register ────────────────────────────────────────────────
 
 router.post("/register", async (req: AuthRequest, res: Response) => {
-  try {
-    const validation = registerSchema.safeParse(req.body);
-
-    if (!validation.success) {
-      res.status(400).json({
-        success: false,
-        error: "Validation failed",
-        details: validation.error.flatten().fieldErrors,
-      });
-      return;
-    }
-
-    const { firstName, lastName, mobileNo, password, province, department, acceptTerms } =
-      validation.data;
-
-    // Check if mobile number already registered
-    const existing = await prisma.ambassador.findUnique({
-      where: { mobileNo },
-    });
-
-    if (existing) {
-      res.status(409).json({
-        success: false,
-        error: "An ambassador with this mobile number already exists.",
-      });
-      return;
-    }
-
-    // Hash password with bcrypt cost factor 12
-    const passwordHash = await bcrypt.hash(password, 12);
-
-    // Create ambassador
-    const ambassador = await prisma.ambassador.create({
-      data: {
-        firstName,
-        lastName,
-        mobileNo,
-        passwordHash,
-        province,
-        department,
-        acceptTerms,
-      },
-      select: {
-        id: true,
-        firstName: true,
-        lastName: true,
-        mobileNo: true,
-        province: true,
-        department: true,
-        role: true,
-        createdAt: true,
-      },
-    });
-
-    // Generate JWT
-    const token = signToken({ id: ambassador.id, mobileNo: ambassador.mobileNo, role: ambassador.role });
-
-    res.status(201).json({
-      success: true,
-      data: {
-        token,
-        ambassador,
-      },
-    });
-  } catch (error) {
-    console.error("Register error:", error);
-    res.status(500).json({
-      success: false,
-      error: "An unexpected error occurred during registration.",
-    });
-  }
+  res.status(403).json({
+    success: false,
+    code: "REGISTRATION_CLOSED",
+    error: "Public registration is closed. Ambassador access is referral-only and accounts are provisioned by an administrator.",
+  });
 });
 
 // ─── POST /api/auth/login ───────────────────────────────────────────────────

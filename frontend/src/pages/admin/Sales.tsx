@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ClipboardCheck, Edit3, LayoutGrid, List, Send, ShieldCheck, UserCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/status-badge'
@@ -25,7 +26,7 @@ const saleStatusUpdateMap: Record<string, string> = {
   qa_pending: 'QA_PENDING',
   qa_passed: 'QA_APPROVED',
   exported_awaiting_outcome: 'QA_APPROVED',
-  qlink_uploaded: 'ACTIVE',
+  qlink_uploaded: 'QA_APPROVED',
   repair: 'QA_REJECTED',
   cancelled: 'CANCELLED',
 }
@@ -149,6 +150,12 @@ function validationStatusText(validation: SalesAgentValidation) {
 
 export default function Sales() {
   const { user } = useAuth()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const requestedLeadId = searchParams.get('leadId')
+  const attributedLeadId = requestedLeadId && /^\d+$/.test(requestedLeadId) && Number(requestedLeadId) > 0 ? Number(requestedLeadId) : null
+  const attributionName = searchParams.get('name')
+  const attributionContact = searchParams.get('contact')
   const [sales, setSales] = useState<Sale[]>([])
   const [view, setView] = useState<'kanban' | 'table'>('kanban')
   const [agentFilter, setAgentFilter] = useState('')
@@ -258,6 +265,7 @@ export default function Sales() {
       dependants: salesAgentForm.dependants.trim()
         ? salesAgentForm.dependants.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => ({ name: line }))
         : undefined,
+      ...(attributedLeadId ? { leadId: attributedLeadId } : {}),
     }
 
     setCapturing(true)
@@ -448,6 +456,15 @@ export default function Sales() {
               <p className="text-xs font-semibold uppercase tracking-[0.25em] text-primary">Sales agents page</p>
               <h2 className="mt-1 text-xl font-bold text-gray-900">Sales Agent Capture & Validation</h2>
               <p className="mt-1 text-sm text-gray-500">Capture client details, submit sale checks, and hand the full record to the validation agent.</p>
+              {attributedLeadId ? (
+                <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-[#91D0D8] bg-[#E5F3F5] px-3 py-2 text-xs text-[#043A54]">
+                  <span className="font-semibold">Referral attribution active:</span>
+                  <span>Lead #{attributedLeadId}{attributionName ? ` · ${attributionName}` : ''}{attributionContact ? ` · ${attributionContact}` : ''}</span>
+                  <button type="button" onClick={() => navigate('/admin/sales')} className="ml-auto font-semibold text-[#075E80] underline underline-offset-2">Clear attribution</button>
+                </div>
+              ) : (
+                <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">No referral lead is attributed to this sale. Unattributed sales do not generate ambassador earnings.</p>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-full bg-gray-900 px-3 py-1 text-xs font-bold uppercase tracking-wide text-white">Status: {salesAgentStatus}</span>

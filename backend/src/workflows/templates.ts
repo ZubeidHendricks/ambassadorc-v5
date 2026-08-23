@@ -22,7 +22,7 @@ const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
   {
     name: "New Ambassador Onboarding",
     description:
-      "Welcomes newly registered ambassadors, scores their lead potential, and sends follow-up instructions.",
+      "Welcomes newly invited ambassadors, scores their lead potential, and sends follow-up instructions.",
     trigger: "ON_REGISTRATION",
     steps: [
       {
@@ -31,7 +31,7 @@ const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         actionType: "SEND_SMS",
         config: {
           template:
-            "Welcome to AmbassadorC, {{firstName}}! You have been registered as an ambassador in {{province}}. Start referring friends and earn commissions today.",
+            "Welcome to AmbassadorC, {{firstName}}! Operations has created your invited ambassador account in {{province}}. Submission itself does not earn a payment. You earn R100 only after an attributed policy successfully activates, plus one R1,000 monthly bonus at 11 or more successful activations.",
           recipientField: "mobileNo",
           smsType: "WELCOME",
         },
@@ -54,7 +54,7 @@ const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         actionType: "SEND_SMS",
         config: {
           template:
-            "Hi {{firstName}}, ready to earn? Share your unique code {{uniqueCode}} with friends and family. Each successful referral earns you commission. Visit our portal for details.",
+            "Hi {{firstName}}, submit referrals through the portal using your account. Submission itself does not earn a payment. You earn R100 only after an attributed policy successfully activates, plus one R1,000 monthly bonus at 11 or more successful activations.",
           recipientField: "mobileNo",
           smsType: "AMBASSADOR",
         },
@@ -66,7 +66,7 @@ const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
   {
     name: "New Sale Pipeline",
     description:
-      "Automatically validates new sales through QA, seeks approval, and calculates commissions.",
+      "Automatically validates new sales through QA and seeks officer approval.",
     trigger: "ON_SALE_CREATED",
     steps: [
       {
@@ -89,12 +89,6 @@ const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
       },
       {
         order: 4,
-        name: "Run Commission Calculator",
-        actionType: "RUN_AGENT",
-        config: { agentName: "commission-calculator" },
-      },
-      {
-        order: 5,
         name: "Send Confirmation SMS to Client",
         actionType: "SEND_SMS",
         config: {
@@ -289,6 +283,21 @@ const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
  * Only creates workflows if none exist, to avoid duplicates on restart.
  */
 export async function seedWorkflowTemplates(): Promise<void> {
+  const retiredSteps = await prisma.workflowStep.deleteMany({
+    where: { name: "Run Commission Calculator" },
+  });
+  await prisma.workflow.updateMany({
+    where: { name: "New Sale Pipeline" },
+    data: {
+      description: "Automatically validates new sales through QA and seeks officer approval.",
+    },
+  });
+  if (retiredSteps.count > 0) {
+    console.log(
+      `[WorkflowTemplates] Removed ${retiredSteps.count} retired commission-calculator step(s).`
+    );
+  }
+
   const existingCount = await prisma.workflow.count();
 
   if (existingCount > 0) {

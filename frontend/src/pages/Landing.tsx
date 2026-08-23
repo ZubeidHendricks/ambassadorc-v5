@@ -61,9 +61,9 @@ const features = [
 ]
 
 const steps = [
-  { n: '01', title: 'Register', body: 'Sign up as an ambassador in minutes. All South African government employees are eligible.' },
-  { n: '02', title: 'Refer', body: 'Submit referrals of colleagues and friends who benefit from our insurance products.' },
-  { n: '03', title: 'Earn', body: 'Earn R100 per 10 referrals submitted, or R100 per direct sign-up. No cap.' },
+  { n: '01', title: 'Get invited', body: 'LifeSaver ambassadors are onboarded by their programme administrator.' },
+  { n: '02', title: 'Submit a referral', body: 'Send a prospect through the secure referral workspace.' },
+  { n: '03', title: 'Earn after activation', body: 'R100 is paid only after successful policy activation. Earn a R1,000 monthly bonus after more than 10 activations.' },
 ]
 
 export default function Landing() {
@@ -88,9 +88,9 @@ export default function Landing() {
         </div>
         <div className="flex items-center gap-3">
           <Link to="/login" className="text-xs font-medium text-white/60 hover:text-white transition-colors">Sign In</Link>
-          <Link to="/register"
+          <Link to="/login"
             className="flex items-center gap-1.5 rounded-full bg-white text-[#080C14] px-4 py-1.5 text-xs font-semibold hover:bg-white/90 transition-colors">
-            Get Started <ArrowRight className="h-3 w-3" />
+            Ambassador sign in <ArrowRight className="h-3 w-3" />
           </Link>
         </div>
       </nav>
@@ -132,14 +132,13 @@ export default function Landing() {
         </h1>
 
         <p className="relative mt-7 max-w-xl text-base text-white/40 leading-relaxed sm:text-lg">
-          AmbassadorC unifies sales, billing, CRM, and AI automation into one
-          cohesive platform — built for South African insurance teams.
+          A focused referral workspace for LifeSaver ambassadors and the teams who verify policy activations.
         </p>
 
         <div className="relative mt-10 flex flex-col items-center gap-3 sm:flex-row">
-          <Link to="/register"
+          <Link to="/login"
             className="flex items-center gap-2 rounded-full bg-white text-[#080C14] px-6 py-3 text-sm font-bold hover:bg-white/90 transition-all shadow-[0_0_40px_rgba(0,77,153,0.3)]">
-            Start for free <ArrowRight className="h-4 w-4" />
+            Sign in <ArrowRight className="h-4 w-4" />
           </Link>
           <Link to="/login"
             className="flex items-center gap-2 rounded-full px-6 py-3 text-sm font-medium text-white/60 hover:text-white transition-colors"
@@ -191,9 +190,9 @@ export default function Landing() {
                 Everything in one place.
               </h2>
             </div>
-            <Link to="/register"
+            <Link to="/login"
               className="hidden md:flex items-center gap-1.5 text-xs font-medium text-white/40 hover:text-white transition-colors">
-              Get started <ArrowRight className="h-3 w-3" />
+              Ambassador sign in <ArrowRight className="h-3 w-3" />
             </Link>
           </div>
 
@@ -311,15 +310,15 @@ export default function Landing() {
 
             <p className="relative mb-3 text-[10px] uppercase tracking-[0.2em] text-white/30 font-semibold">Get started today</p>
             <h2 className="relative text-3xl font-black tracking-tight text-white sm:text-5xl max-w-2xl mx-auto">
-              Ready to unify your operations?
+              Referral operations, made accountable.
             </h2>
             <p className="relative mt-4 text-sm text-white/40 max-w-md mx-auto leading-relaxed">
               Join South African insurance teams already using AmbassadorC to manage policies, commissions, and client relationships.
             </p>
             <div className="relative mt-10 flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
-              <Link to="/register"
+              <Link to="/login"
                 className="flex items-center gap-2 rounded-full bg-white text-[#080C14] px-7 py-3 text-sm font-bold hover:bg-white/90 transition-all shadow-[0_0_40px_rgba(0,77,153,0.4)]">
-                Create your account <ArrowRight className="h-4 w-4" />
+                Sign in to LifeSaver <ArrowRight className="h-4 w-4" />
               </Link>
               <Link to="/login"
                 className="flex items-center gap-2 rounded-full px-7 py-3 text-sm font-medium text-white/50 hover:text-white transition-colors"
@@ -344,7 +343,6 @@ export default function Landing() {
           <div className="flex items-center gap-6 text-[11px] text-white/30">
             <a href="#platform" className="hover:text-white/60 transition-colors">Platform</a>
             <Link to="/login" className="hover:text-white/60 transition-colors">Sign In</Link>
-            <Link to="/register" className="hover:text-white/60 transition-colors">Register</Link>
           </div>
         </div>
       </footer>

@@ -1,210 +1,151 @@
 import { Router, Request, Response } from "express";
 import prisma from "../lib/prisma";
 import { authenticate, AuthRequest } from "../middleware/auth";
+import { buildFnbRecipientsCsv, validateRecipient } from "../services/fnb-recipients";
+import { nextSastPeriodMonth, reconcileActiveSales, sastPeriodLabel, sastPeriodMonth } from "../services/activation-remuneration";
 
 const router = Router();
-
 router.use(authenticate);
 
 function requireAdmin(req: Request, res: Response): boolean {
-  const user = (req as any).ambassador;
+  const user = (req as AuthRequest).ambassador;
   if (!user || user.role !== "ADMIN") {
-    res.status(403).json({ success: false, error: "Admin access required" });
+    res.status(403).json({ success: false, error: "Admin access required." });
     return false;
   }
   return true;
 }
 
-function paymentNote(existing: string | null, next: string): string {
-  const combined = [existing, next].filter(Boolean).join(" | ");
-  return combined.length > 500 ? combined.slice(combined.length - 500) : combined;
+function parsePeriod(value: unknown): Date {
+  const text = typeof value === "string" ? value : new Date().toISOString().slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(text)) throw new Error("period must use YYYY-MM format.");
+  const [year, month] = text.split("-").map(Number);
+  if (month < 1 || month > 12) throw new Error("period must contain a valid month.");
+  return sastPeriodMonth(new Date(Date.UTC(year, month - 1, 15)));
 }
 
-function toCsvValue(value: unknown): string {
-  const text = value == null ? "" : String(value);
-  return `"${text.replace(/"/g, '""')}"`;
+function periodEnd(periodMonth: Date): Date {
+  return nextSastPeriodMonth(periodMonth);
 }
 
-async function completePayment(id: number, userId: number, ipAddress?: string | null) {
-  const existing = await prisma.ambassadorPayment.findUnique({ where: { id } });
-
-  const payment = await prisma.ambassadorPayment.update({
-    where: { id },
-    data: {
-      status: "PAID",
-      paidAt: new Date(),
-      notes: paymentNote(existing?.notes ?? null, "Paid file imported and ambassador backend table updated"),
-    },
-    include: {
-      ambassador: { select: { firstName: true, lastName: true, mobileNo: true } },
-    },
-  });
-
-  await prisma.lead.updateMany({
-    where: { ambassadorPaymentId: id, type: "MEMBER_SIGNUP" },
-    data: { status: "PAID", datePaid: new Date() },
-  });
-
-  await prisma.smsMessage.create({
-    data: {
-      recipientNumber: payment.ambassador.mobileNo,
-      messageBody: `Hi ${payment.ambassador.firstName}, your Ambassador payment of R${Number(payment.amount).toFixed(2)} has been processed.`,
-      status: "QUEUED",
-      type: "AMBASSADOR",
-    },
-  });
-
-  await prisma.auditLog.create({
-    data: {
-      userId: String(userId),
-      action: "AMBASSADOR_PAYMENT_IMPORTED",
-      entity: "AmbassadorPayment",
-      entityId: String(id),
-      details: { amount: Number(payment.amount), ambassadorId: payment.ambassadorId },
-      ipAddress: ipAddress ?? null,
-    },
-  });
-
-  return payment;
-}
-
-async function getOperationalRows() {
+async function operationalRows(periodMonth: Date, search = "") {
+  const end = periodEnd(periodMonth);
   const ambassadors = await prisma.ambassador.findMany({
-    where: { isActive: true },
+    where: search ? {
+      OR: [
+        { firstName: { contains: search, mode: "insensitive" } },
+        { lastName: { contains: search, mode: "insensitive" } },
+        { mobileNo: { contains: search } },
+      ],
+    } : {},
     select: {
-      id: true,
-      firstName: true,
-      lastName: true,
-      mobileNo: true,
-      createdAt: true,
-      referrals: { select: { id: true, status: true, createdAt: true } },
-      leads: { select: { id: true, type: true, status: true, createdAt: true } },
+      id: true, firstName: true, lastName: true, mobileNo: true,
+      recipientProfile: true,
+      referrals: { where: { createdAt: { gte: periodMonth, lt: end } }, select: { id: true } },
+      activationEarnings: {
+        where: { periodMonth },
+        select: { amount: true, dataFee: true, paymentId: true },
+      },
+      activationBonuses: {
+        where: { periodMonth },
+        select: { amount: true, paymentId: true },
+      },
       ambassadorPayments: {
-        select: {
-          id: true,
-          amount: true,
-          status: true,
-          type: true,
-          reference: true,
-          batchRef: true,
-          paidAt: true,
-          createdAt: true,
-        },
+        where: { activationPeriodMonth: periodMonth, type: "ACTIVATION_LEDGER" },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, amount: true, status: true, paidAt: true, reference: true, createdAt: true },
       },
     },
     orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
   });
-
-  return ambassadors.map((ambassador) => {
-    const referralLeadCount =
-      ambassador.referrals.length + ambassador.leads.filter((lead) => lead.type === "REFERRAL_LEAD").length;
-    const confirmedNumbers =
-      ambassador.referrals.filter((referral) => ["CONTACTED", "CONVERTED"].includes(referral.status)).length +
-      ambassador.leads.filter((lead) => lead.type === "REFERRAL_LEAD" && ["CONTACTED", "PAID"].includes(lead.status)).length;
-    const memberSignupCount = ambassador.leads.filter((lead) => lead.type === "MEMBER_SIGNUP").length;
-    const salesCount = ambassador.leads.filter((lead) => lead.type === "MEMBER_SIGNUP" && lead.status === "PAID").length;
-    const referralValue = Math.floor(referralLeadCount / 10) * 100;
-    const memberSignupValue = salesCount * 100;
-    const bonus = salesCount >= 10 ? 1000 : 0;
-    const totalEarned = referralValue + memberSignupValue + bonus;
-    const paid = ambassador.ambassadorPayments
-      .filter((payment) => payment.status === "PAID")
-      .reduce((sum, payment) => sum + Number(payment.amount), 0);
-    const pending = ambassador.ambassadorPayments
-      .filter((payment) => payment.status === "PENDING")
-      .reduce((sum, payment) => sum + Number(payment.amount), 0);
-    const amountDue = Math.max(0, totalEarned - paid - pending);
-    const latestPayment = ambassador.ambassadorPayments
-      .slice()
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
-    const activityDates = [
-      ...ambassador.referrals.map((referral) => referral.createdAt),
-      ...ambassador.leads.map((lead) => lead.createdAt),
-      latestPayment?.createdAt,
-      ambassador.createdAt,
-    ].filter((date): date is Date => !!date);
-    const dateSubmitted = activityDates
-      .slice()
-      .sort((a, b) => a.getTime() - b.getTime())[0]
-      .toISOString();
-
-    return {
-      ambassadorId: ambassador.id,
-      dateSubmitted,
-      name: ambassador.firstName,
-      surname: ambassador.lastName,
-      mobileNo: ambassador.mobileNo,
-      referrals: referralLeadCount,
-      confirmedNumbers,
-      memberSignup: memberSignupCount,
-      sales: salesCount,
-      valueRands: referralValue + memberSignupValue,
-      bonus,
-      totalForPayment: totalEarned,
-      alreadyPaid: paid,
-      pendingPayment: pending,
-      amountDue,
-      paymentStatus: amountDue > 0 ? "DUE" : pending > 0 ? "PENDING" : totalEarned > 0 ? "YES" : "NO ACTIVITY",
-      latestPayment,
-    };
+  const unmatchedActiveSales = await prisma.sale.count({
+    where: {
+      status: "ACTIVE",
+      updatedAt: { gte: periodMonth, lt: end },
+      OR: [
+        { policy: { isNot: { status: "ACTIVE" } } },
+        { attributedAmbassadorId: null },
+        { referralId: null },
+        { leadId: null },
+      ],
+    },
   });
+  return {
+    rows: ambassadors.map((a) => {
+      const activationEarnings = a.activationEarnings.reduce((sum, e) => sum + Number(e.amount), 0);
+      const dataFee = a.activationEarnings.reduce((sum, e) => sum + Number(e.dataFee), 0);
+      const bonus = a.activationBonuses.reduce((sum, b) => sum + Number(b.amount), 0);
+      const paidAmount = a.ambassadorPayments.filter((p) => p.status === "PAID").reduce((s, p) => s + Number(p.amount), 0);
+      const pendingAmount = a.ambassadorPayments.filter((p) => p.status === "PENDING").reduce((s, p) => s + Number(p.amount), 0);
+      const errors = validateRecipient(a as any);
+      return {
+        ambassadorId: a.id,
+        name: a.firstName,
+        surname: a.lastName,
+        mobileNo: a.mobileNo,
+        period: sastPeriodLabel(periodMonth),
+        referralsSubmitted: a.referrals.length,
+        activations: a.activationEarnings.length,
+        activationEarnings,
+        bonus,
+        pendingAmount,
+        paidAmount,
+        totalPayment: activationEarnings + bonus,
+        dataFee,
+        unmatchedActiveSales: 0,
+        recipientProfile: a.recipientProfile,
+        recipientProfileComplete: errors.length === 0,
+        recipientProfileErrors: errors,
+        payments: a.ambassadorPayments.map((p) => ({ ...p, amount: Number(p.amount) })),
+      };
+    }),
+    unmatchedActiveSales,
+  };
 }
 
-// ─── GET /api/ambassador-payments — List payments for the logged-in ambassador
-
+// Legacy rows remain readable alongside a ledger summary.
 router.get("/", async (req: AuthRequest, res: Response) => {
   try {
     const ambassadorId = req.ambassador!.id;
-    const page = Math.max(1, parseInt(req.query.page as string) || 1);
-    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 20));
-    const skip = (page - 1) * limit;
-
-    const [payments, total] = await Promise.all([
+    const [payments, earnings, bonuses, paidLedgerPayments, pendingLedgerPayments] = await Promise.all([
       prisma.ambassadorPayment.findMany({
         where: { ambassadorId },
-        skip,
-        take: limit,
         orderBy: { createdAt: "desc" },
-        select: {
-          id: true,
-          amount: true,
-          type: true,
-          status: true,
-          reference: true,
-          batchRef: true,
-          periodStart: true,
-          periodEnd: true,
-          paidAt: true,
-          notes: true,
-          createdAt: true,
-        },
       }),
-      prisma.ambassadorPayment.count({ where: { ambassadorId } }),
+      prisma.activationEarning.aggregate({
+        where: { ambassadorId },
+        _sum: { amount: true, dataFee: true },
+        _count: true,
+      }),
+      prisma.activationMonthlyBonus.aggregate({
+        where: { ambassadorId },
+        _sum: { amount: true },
+      }),
+      prisma.ambassadorPayment.aggregate({
+        where: { ambassadorId, type: "ACTIVATION_LEDGER", status: "PAID" },
+        _sum: { amount: true },
+      }),
+      prisma.ambassadorPayment.aggregate({
+        where: { ambassadorId, type: "ACTIVATION_LEDGER", status: "PENDING" },
+        _sum: { amount: true },
+      }),
     ]);
-
-    const totalPaid = await prisma.ambassadorPayment.aggregate({
-      where: { ambassadorId, status: "PAID" },
-      _sum: { amount: true },
-    });
-
-    const totalPending = await prisma.ambassadorPayment.aggregate({
-      where: { ambassadorId, status: "PENDING" },
-      _sum: { amount: true },
-    });
-
+    const totalPaid = Number(paidLedgerPayments._sum.amount ?? 0);
+    const totalPending = Number(pendingLedgerPayments._sum.amount ?? 0);
+    const activationEarnings = Number(earnings._sum.amount ?? 0);
+    const monthlyBonus = Number(bonuses._sum.amount ?? 0);
     res.json({
       success: true,
       data: {
         payments: payments.map((p) => ({ ...p, amount: Number(p.amount) })),
         summary: {
-          totalPaid: Number(totalPaid._sum.amount ?? 0),
-          totalPending: Number(totalPending._sum.amount ?? 0),
-        },
-        pagination: {
-          page,
-          limit,
-          total,
-          totalPages: Math.ceil(total / limit),
+          activations: earnings._count,
+          activationEarnings,
+          monthlyBonus,
+          dataFee: Number(earnings._sum.dataFee ?? 0),
+          totalPaid,
+          totalPending,
+          totalEarned: activationEarnings + monthlyBonus,
         },
       },
     });
@@ -216,288 +157,214 @@ router.get("/", async (req: AuthRequest, res: Response) => {
 
 router.get("/operations", async (req: AuthRequest, res: Response) => {
   if (!requireAdmin(req, res)) return;
-
   try {
-    const rows = await getOperationalRows();
-    const summary = rows.reduce(
-      (acc, row) => ({
-        referrals: acc.referrals + row.referrals,
-        memberSignups: acc.memberSignups + row.memberSignup,
-        sales: acc.sales + row.sales,
-        totalEarned: acc.totalEarned + row.totalForPayment,
-        pendingPayment: acc.pendingPayment + row.pendingPayment,
-        amountDue: acc.amountDue + row.amountDue,
-      }),
-      { referrals: 0, memberSignups: 0, sales: 0, totalEarned: 0, pendingPayment: 0, amountDue: 0 }
-    );
-
-    res.json({ success: true, data: { rows, summary } });
+    const period = parsePeriod(req.query.period);
+    const result = await operationalRows(period, String(req.query.search ?? "").trim());
+    const summary = result.rows.reduce((s, r) => ({
+      referralsSubmitted: s.referralsSubmitted + r.referralsSubmitted,
+      activations: s.activations + r.activations,
+      activationEarnings: s.activationEarnings + r.activationEarnings,
+      bonus: s.bonus + r.bonus,
+      pendingAmount: s.pendingAmount + r.pendingAmount,
+      paidAmount: s.paidAmount + r.paidAmount,
+      totalPayment: s.totalPayment + r.totalPayment,
+      dataFee: s.dataFee + r.dataFee,
+    }), { referralsSubmitted: 0, activations: 0, activationEarnings: 0, bonus: 0, pendingAmount: 0, paidAmount: 0, totalPayment: 0, dataFee: 0 });
+    res.json({ success: true, data: { period: sastPeriodLabel(period), rows: result.rows, summary: { ...summary, unmatchedActiveSales: result.unmatchedActiveSales } } });
   } catch (error) {
-    console.error("Ambassador operations error:", error);
-    res.status(500).json({ success: false, error: "An unexpected error occurred." });
+    res.status(400).json({ success: false, error: error instanceof Error ? error.message : "Invalid request." });
+  }
+});
+
+router.post("/reconcile", async (req: AuthRequest, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const period = req.body?.period ? parsePeriod(req.body.period) : undefined;
+    const result = await reconcileActiveSales(prisma, period);
+    res.json({ success: true, data: result });
+  } catch (error) {
+    console.error("Activation reconciliation error:", error);
+    res.status(500).json({ success: false, error: error instanceof Error ? error.message : "Reconciliation failed." });
   }
 });
 
 router.post("/generate-due", async (req: AuthRequest, res: Response) => {
   if (!requireAdmin(req, res)) return;
-
   try {
-    const rows = (await getOperationalRows()).filter((row) => row.amountDue > 0);
-    const batchRef = `AMB-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}`;
-    const created = [];
-
-    for (const row of rows) {
-      const payment = await prisma.ambassadorPayment.create({
-        data: {
-          ambassadorId: row.ambassadorId,
-          amount: row.amountDue,
-          type: "MANUAL",
-          status: "PENDING",
-          reference: `AMB-${row.ambassadorId}-${Date.now()}`,
-          batchRef,
-          notes: `Generated from ambassador backend: ${row.referrals} referral leads, ${row.memberSignup} member signups, ${row.sales} successful sales`,
-        },
-      });
-      created.push({ ...payment, amount: Number(payment.amount) });
-    }
-
-    await prisma.auditLog.create({
-      data: {
-        userId: String(req.ambassador!.id),
-        action: "AMBASSADOR_PAYMENT_BATCH_CREATED",
-        entity: "AmbassadorPayment",
-        entityId: batchRef,
-        details: { count: created.length, total: created.reduce((sum, payment) => sum + Number(payment.amount), 0) },
-        ipAddress: req.ip ?? null,
-      },
+    const period = parsePeriod(req.body?.period);
+    await reconcileActiveSales(prisma, period);
+    const ambassadors = await prisma.ambassador.findMany({
+      where: { OR: [{ activationEarnings: { some: { periodMonth: period, paymentId: null } } }, { activationBonuses: { some: { periodMonth: period, paymentId: null } } }] },
+      select: { id: true },
     });
-
-    res.status(201).json({ success: true, data: { batchRef, payments: created } });
+    const payments = [];
+    for (const ambassador of ambassadors) {
+      const payment = await prisma.$transaction(async (tx) => {
+        const [earnings, bonus, existing] = await Promise.all([
+          tx.activationEarning.findMany({ where: { ambassadorId: ambassador.id, periodMonth: period } }),
+          tx.activationMonthlyBonus.findUnique({ where: { ambassadorId_periodMonth: { ambassadorId: ambassador.id, periodMonth: period } } }),
+          tx.ambassadorPayment.findUnique({ where: { ambassadorId_activationPeriodMonth: { ambassadorId: ambassador.id, activationPeriodMonth: period } } }),
+        ]);
+        if (existing?.status === "PAID" && (earnings.some((e) => !e.paymentId) || (bonus && !bonus.paymentId))) {
+          throw new Error(`Ambassador ${ambassador.id} has late earnings after the monthly payment was paid; manual review is required.`);
+        }
+        const amount = earnings.reduce((s, e) => s + Number(e.amount), 0) + Number(bonus?.amount ?? 0);
+        if (amount <= 0) return null;
+        const created = await tx.ambassadorPayment.upsert({
+          where: { ambassadorId_activationPeriodMonth: { ambassadorId: ambassador.id, activationPeriodMonth: period } },
+          create: {
+            ambassadorId: ambassador.id,
+            amount,
+            type: "ACTIVATION_LEDGER",
+            status: "PENDING",
+            activationPeriodMonth: period,
+            periodStart: period,
+            periodEnd: periodEnd(period),
+            reference: `ACT-${ambassador.id}-${sastPeriodLabel(period)}`,
+            notes: "Generated from explicitly attributed ACTIVE sales.",
+          },
+          update: existing?.status === "PAID"
+            ? {}
+            : {
+                amount,
+                status: "PENDING",
+                paidAt: null,
+                reference: `ACT-${ambassador.id}-${sastPeriodLabel(period)}`,
+                notes: "Generated from explicitly attributed ACTIVE sales.",
+              },
+        });
+        await tx.activationEarning.updateMany({ where: { id: { in: earnings.map((e) => e.id) }, paymentId: null }, data: { paymentId: created.id } });
+        if (bonus && !bonus.paymentId) await tx.activationMonthlyBonus.update({ where: { id: bonus.id }, data: { paymentId: created.id } });
+        return created;
+      });
+      if (payment) payments.push({ ...payment, amount: Number(payment.amount) });
+    }
+    res.status(201).json({ success: true, data: { period: sastPeriodLabel(period), payments } });
   } catch (error) {
-    console.error("Generate ambassador payments error:", error);
-    res.status(500).json({ success: false, error: "An unexpected error occurred." });
+    console.error("Generate activation payments error:", error);
+    res.status(500).json({ success: false, error: error instanceof Error ? error.message : "Payment generation failed." });
+  }
+});
+
+const recipientFields = [
+  "payWalletName", "title", "initials", "middleNames", "idType", "idNumber", "countryOfIssue", "nationality",
+  "dateOfBirth", "homeTelephoneCode", "homeTelephoneNumber", "careOfBuilding", "streetAddress", "suburb",
+  "areaCode", "country", "ethnicGroup", "gender", "documentationStatus", "accessViaCellphone",
+  "accessViaCardAndPin", "residencyStatus", "permitStartDate", "permitEndDate",
+] as const;
+const dateFields = new Set(["dateOfBirth", "permitStartDate", "permitEndDate"]);
+
+router.put("/recipients/:ambassadorId", async (req: AuthRequest, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  const ambassadorId = Number(req.params.ambassadorId);
+  if (!Number.isInteger(ambassadorId) || ambassadorId <= 0) return void res.status(400).json({ success: false, error: "Invalid ambassador ID." });
+  try {
+    const data: Record<string, any> = {};
+    for (const field of recipientFields) {
+      if (Object.prototype.hasOwnProperty.call(req.body ?? {}, field)) {
+        const value = req.body[field];
+        if (dateFields.has(field)) {
+          const parsed = value ? new Date(value) : null;
+          if (parsed && Number.isNaN(parsed.getTime())) return void res.status(400).json({ success: false, error: `${field} must be a valid date.` });
+          data[field] = parsed;
+        } else {
+          data[field] = value == null || value === "" ? null : String(value).trim();
+        }
+      }
+    }
+    const exists = await prisma.ambassador.count({ where: { id: ambassadorId } });
+    if (!exists) return void res.status(404).json({ success: false, error: "Ambassador not found." });
+    const profile = await prisma.fnbRecipientProfile.upsert({
+      where: { ambassadorId },
+      create: { ambassadorId, ...data },
+      update: data,
+    });
+    const ambassador = await prisma.ambassador.findUnique({ where: { id: ambassadorId }, select: { firstName: true, lastName: true, mobileNo: true, recipientProfile: true } });
+    const errors = ambassador ? validateRecipient(ambassador as any) : ["ambassador was not found"];
+    res.json({ success: true, data: { profile, complete: errors.length === 0, errors } });
+  } catch (error) {
+    console.error("Update recipient error:", error);
+    res.status(500).json({ success: false, error: "Could not update recipient profile." });
   }
 });
 
 router.get("/export-fnb.csv", async (req: AuthRequest, res: Response) => {
   if (!requireAdmin(req, res)) return;
-
   try {
-    const payments = await prisma.ambassadorPayment.findMany({
-      where: { status: "PENDING" },
-      include: { ambassador: { select: { firstName: true, lastName: true, mobileNo: true } } },
-      orderBy: { createdAt: "asc" },
+    const ids = String(req.query.ambassadorIds ?? "").split(",").filter(Boolean).map(Number);
+    if (!ids.length || ids.some((id) => !Number.isInteger(id) || id <= 0)) {
+      return void res.status(400).json({ success: false, error: "ambassadorIds is required as a comma-separated list of selected ambassador IDs." });
+    }
+    const ambassadors = await prisma.ambassador.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, firstName: true, lastName: true, mobileNo: true, recipientProfile: true },
     });
-
-    const header = ["Date Submitted", "Name", "Surname", "Mobile Number", "Amount", "Reference", "Batch", "Status"];
-    const rows = payments.map((payment) => [
-      payment.createdAt.toISOString().slice(0, 10),
-      payment.ambassador.firstName,
-      payment.ambassador.lastName,
-      payment.ambassador.mobileNo,
-      Number(payment.amount).toFixed(2),
-      payment.reference ?? `AMB-${payment.id}`,
-      payment.batchRef ?? "",
-      "PENDING",
-    ]);
-
-    const csv = [header, ...rows].map((row) => row.map(toCsvValue).join(",")).join("\n");
-    const date = new Date().toISOString().slice(0, 10);
+    const missing = ids.filter((id) => !ambassadors.some((a) => a.id === id));
+    if (missing.length) return void res.status(400).json({ success: false, error: `Ambassadors not found: ${missing.join(", ")}.` });
+    const ordered = ids.map((id) => ambassadors.find((a) => a.id === id)!);
+    const csv = buildFnbRecipientsCsv(ordered as any);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");
-    res.setHeader("Content-Disposition", `attachment; filename="Ambassador_FNB_Payments_${date}.csv"`);
+    res.setHeader("Content-Disposition", `attachment; filename="eWallet_Pro_Recipients_${new Date().toISOString().slice(0, 10)}.csv"`);
     res.send(csv);
   } catch (error) {
-    console.error("Export FNB CSV error:", error);
-    res.status(500).json({ success: false, error: "Failed to export payment CSV." });
+    res.status(422).json({ success: false, error: error instanceof Error ? error.message : "FNB recipient export failed." });
   }
 });
-
-// ─── GET /api/ambassador-payments/all — Admin: all ambassadors' payments ─────
 
 router.get("/all", async (req: AuthRequest, res: Response) => {
   if (!requireAdmin(req, res)) return;
-
-  try {
-    const page = Math.max(1, parseInt(req.query.page as string) || 1);
-    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 50));
-    const skip = (page - 1) * limit;
-    const statusFilter = req.query.status as string | undefined;
-
-    const where: any = {};
-    if (statusFilter && ["PENDING", "PAID", "CANCELLED"].includes(statusFilter.toUpperCase())) {
-      where.status = statusFilter.toUpperCase();
-    }
-
-    const [payments, total] = await Promise.all([
-      prisma.ambassadorPayment.findMany({
-        where,
-        skip,
-        take: limit,
-        orderBy: { createdAt: "desc" },
-        include: {
-          ambassador: { select: { id: true, firstName: true, lastName: true, mobileNo: true } },
-        },
-      }),
-      prisma.ambassadorPayment.count({ where }),
-    ]);
-
-    res.json({
-      success: true,
-      data: {
-        payments: payments.map((p) => ({
-          ...p,
-          amount: Number(p.amount),
-        })),
-        pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
-      },
-    });
-  } catch (error) {
-    console.error("List all ambassador payments error:", error);
-    res.status(500).json({ success: false, error: "An unexpected error occurred." });
-  }
+  const payments = await prisma.ambassadorPayment.findMany({ include: { ambassador: { select: { id: true, firstName: true, lastName: true, mobileNo: true } } }, orderBy: { createdAt: "desc" }, take: 200 });
+  res.json({ success: true, data: { payments: payments.map((p) => ({ ...p, amount: Number(p.amount) })) } });
 });
-
-// ─── POST /api/ambassador-payments — Admin: create a payment record ──────────
-
-router.post("/", async (req: AuthRequest, res: Response) => {
-  if (!requireAdmin(req, res)) return;
-
-  try {
-    const { ambassadorId, amount, type, reference, batchRef, periodStart, periodEnd, notes, leadIds } =
-      req.body;
-
-    if (!ambassadorId || !amount || !type) {
-      res.status(400).json({ success: false, error: "ambassadorId, amount and type are required." });
-      return;
-    }
-
-    const payment = await prisma.ambassadorPayment.create({
-      data: {
-        ambassadorId,
-        amount,
-        type,
-        reference: reference ?? null,
-        batchRef: batchRef ?? null,
-        periodStart: periodStart ? new Date(periodStart) : null,
-        periodEnd: periodEnd ? new Date(periodEnd) : null,
-        notes: notes ?? null,
-        status: "PENDING",
-      },
-    });
-
-    // If leadIds provided, link them to this payment
-    if (Array.isArray(leadIds) && leadIds.length > 0) {
-      await prisma.lead.updateMany({
-        where: { id: { in: leadIds }, ambassadorId },
-        data: { ambassadorPaymentId: payment.id },
-      });
-    }
-
-    res.status(201).json({ success: true, data: { ...payment, amount: Number(payment.amount) } });
-  } catch (error) {
-    console.error("Create ambassador payment error:", error);
-    res.status(500).json({ success: false, error: "An unexpected error occurred." });
-  }
-});
-
-// ─── PUT /api/ambassador-payments/:id/mark-paid — Admin: mark as paid ────────
 
 router.put("/:id/mark-paid", async (req: AuthRequest, res: Response) => {
   if (!requireAdmin(req, res)) return;
-
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) return void res.status(400).json({ success: false, error: "Invalid payment ID." });
   try {
-    const id = parseInt(req.params.id);
-    if (isNaN(id)) {
-      res.status(400).json({ success: false, error: "Invalid payment ID." });
-      return;
-    }
-
-    const existing = await prisma.ambassadorPayment.findUnique({ where: { id } });
-    if (!existing) {
-      res.status(404).json({ success: false, error: "Payment not found." });
-      return;
-    }
-
-    const payment = await completePayment(id, req.ambassador!.id, req.ip ?? null);
-
-    res.json({ success: true, data: { ...payment, amount: Number(payment.amount) } });
-  } catch (error) {
-    console.error("Mark payment paid error:", error);
-    res.status(500).json({ success: false, error: "An unexpected error occurred." });
-  }
-});
-
-router.put("/:id/authorise", async (req: AuthRequest, res: Response) => {
-  if (!requireAdmin(req, res)) return;
-
-  try {
-    const id = parseInt(req.params.id);
-    if (isNaN(id)) {
-      res.status(400).json({ success: false, error: "Invalid payment ID." });
-      return;
-    }
-
-    const existing = await prisma.ambassadorPayment.findUnique({ where: { id } });
-    if (!existing) {
-      res.status(404).json({ success: false, error: "Payment not found." });
-      return;
-    }
-    if (existing.status !== "PENDING") {
-      res.status(400).json({ success: false, error: "Only pending payments can be authorised." });
-      return;
-    }
-
-    const payment = await prisma.ambassadorPayment.update({
+    const existing = await prisma.ambassadorPayment.findUnique({
       where: { id },
-      data: {
-        reference: existing.reference ?? `AUTH-${id}-${Date.now()}`,
-        notes: paymentNote(existing.notes, "FNB payment authorised"),
+      include: {
+        activationEarnings: { select: { sale: { select: { status: true, policy: { select: { status: true } } } } } },
+        activationBonuses: { select: { id: true } },
       },
     });
-
-    await prisma.auditLog.create({
-      data: {
-        userId: String(req.ambassador!.id),
-        action: "AMBASSADOR_PAYMENT_AUTHORISED",
-        entity: "AmbassadorPayment",
-        entityId: String(id),
-        details: { amount: Number(payment.amount), ambassadorId: payment.ambassadorId },
-        ipAddress: req.ip ?? null,
-      },
+    if (!existing) return void res.status(404).json({ success: false, error: "Payment not found." });
+    if (existing.status === "PAID") return void res.json({ success: true, data: { ...existing, amount: Number(existing.amount) } });
+    if (existing.status !== "PENDING") return void res.status(409).json({ success: false, error: "Only pending payments can be marked paid." });
+    if (Number(existing.amount) <= 0) return void res.status(409).json({ success: false, error: "A zero-value payment cannot be marked paid." });
+    if (
+      existing.type === "ACTIVATION_LEDGER"
+      && (
+        existing.activationEarnings.length + existing.activationBonuses.length === 0
+        || existing.activationEarnings.some((earning) => earning.sale.status !== "ACTIVE" || earning.sale.policy?.status !== "ACTIVE")
+      )
+    ) {
+      return void res.status(409).json({ success: false, error: "The payment contains ineligible or inactive sale earnings and must be reconciled first." });
+    }
+    const result = await prisma.ambassadorPayment.updateMany({
+      where: { id, status: "PENDING", amount: { gt: 0 } },
+      data: { status: "PAID", paidAt: new Date() },
     });
-
+    if (result.count !== 1) return void res.status(409).json({ success: false, error: "Payment status changed before it could be marked paid. Refresh and try again." });
+    const payment = await prisma.ambassadorPayment.findUniqueOrThrow({ where: { id } });
     res.json({ success: true, data: { ...payment, amount: Number(payment.amount) } });
   } catch (error) {
-    console.error("Authorise ambassador payment error:", error);
-    res.status(500).json({ success: false, error: "An unexpected error occurred." });
+    res.status(500).json({ success: false, error: "Could not mark payment paid." });
   }
 });
 
 router.put("/:id/import-paid", async (req: AuthRequest, res: Response) => {
   if (!requireAdmin(req, res)) return;
-
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id)) return void res.status(400).json({ success: false, error: "Invalid payment ID." });
   try {
-    const id = parseInt(req.params.id);
-    if (isNaN(id)) {
-      res.status(400).json({ success: false, error: "Invalid payment ID." });
-      return;
-    }
-
-    const existing = await prisma.ambassadorPayment.findUnique({ where: { id } });
-    if (!existing) {
-      res.status(404).json({ success: false, error: "Payment not found." });
-      return;
-    }
-    if (existing.status !== "PENDING") {
-      res.status(400).json({ success: false, error: "Only pending payments can be imported as paid." });
-      return;
-    }
-
-    const payment = await completePayment(id, req.ambassador!.id, req.ip ?? null);
-    res.json({ success: true, data: { ...payment, amount: Number(payment.amount) } });
-  } catch (error) {
-    console.error("Import paid ambassador payment error:", error);
-    res.status(500).json({ success: false, error: "An unexpected error occurred." });
+    res.status(410).json({
+      success: false,
+      error: "Paid-file imports are retired. Review the generated activation ledger and use Mark paid.",
+    });
+  } catch {
+    res.status(500).json({ success: false, error: "Could not import payment as paid." });
   }
 });
 

@@ -182,13 +182,17 @@ export default function Reports() {
     persalSummaryRows.reduce((sum, row) => sum + row.months[monthIndex], 0)
   )
 
-  function handleDownload() {
+  async function handleDownload() {
     setDownloading(true)
+    setDownloadError('')
     try {
-      downloadEarningsReport()
-      // Brief delay for UX — the download fires async
-      setTimeout(() => setDownloading(false), 2000)
+      await downloadEarningsReport({
+        year: reportYear,
+        month: reportMonth || undefined,
+      })
     } catch {
+      setDownloadError('The activation ledger report could not be generated. Please try again.')
+    } finally {
       setDownloading(false)
     }
   }
@@ -214,7 +218,7 @@ export default function Reports() {
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-gray-900">Reports</h1>
         <p className="mt-1 text-sm text-gray-500">
-          Generate and download reports for FNB Cash Send payments to ambassadors
+          Generate operational reports and audit activation-ledger remuneration
         </p>
       </div>
 
@@ -223,11 +227,11 @@ export default function Reports() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <FileSpreadsheet className="h-5 w-5 text-green-600" />
-              Ambassador Earnings Report
+              Activation Ledger Report
             </CardTitle>
             <CardDescription>
-              Excel report ready for FNB Enterprise Cash Send upload. Contains all ambassador
-              earnings broken down by referral batches and member sign-up conversions.
+              Audit workbook for {selectedPeriodLabel}. Earnings are included only for explicitly
+              attributed, successfully activated policies.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -235,29 +239,27 @@ export default function Reports() {
               <div className="rounded-lg border bg-blue-50 p-4 text-center">
                 <Users className="mx-auto mb-1 h-5 w-5 text-blue-600" />
                 <p className="text-sm font-semibold text-blue-700">Sheet 1</p>
-                <p className="text-xs text-blue-600 mt-1">FNB Cash Send Summary</p>
-                <p className="text-xs text-gray-500 mt-1">All ambassadors · earnings · amount due</p>
+                <p className="text-xs text-blue-600 mt-1">Activation Ledger Summary</p>
+                <p className="text-xs text-gray-500 mt-1">Activations · earnings · bonus · payment state</p>
               </div>
               <div className="rounded-lg border bg-purple-50 p-4 text-center">
                 <CheckCircle2 className="mx-auto mb-1 h-5 w-5 text-purple-600" />
                 <p className="text-sm font-semibold text-purple-700">Sheet 2</p>
-                <p className="text-xs text-purple-600 mt-1">Member Sign-Ups Detail</p>
-                <p className="text-xs text-gray-500 mt-1">Individual sign-up records with status</p>
+                <p className="text-xs text-purple-600 mt-1">Policy Activations</p>
+                <p className="text-xs text-gray-500 mt-1">Attributed sale and referral audit trail</p>
               </div>
               <div className="rounded-lg border bg-sky-50 p-4 text-center">
                 <Users className="mx-auto mb-1 h-5 w-5 text-sky-600" />
                 <p className="text-sm font-semibold text-sky-700">Sheet 3</p>
-                <p className="text-xs text-sky-600 mt-1">Referral Batches</p>
-                <p className="text-xs text-gray-500 mt-1">Batch counts and milestone earnings</p>
+                <p className="text-xs text-sky-600 mt-1">Monthly Bonuses</p>
+                <p className="text-xs text-gray-500 mt-1">11+ activation bonus and payment state</p>
               </div>
             </div>
 
             <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 mb-6">
               <p className="text-sm text-amber-800">
-                <strong>FNB Cash Send process:</strong> Download this report → open Sheet 1 →
-                use the "Amount Due" column to initiate Cash Send payments per ambassador
-                from your FNB Enterprise account. After processing, mark payments as paid
-                in the system.
+                <strong>Audit report only:</strong> This workbook does not initiate payments.
+                Generate the exact FNB recipient file and mark completed runs from the Ambassador Payments page.
               </p>
             </div>
 
@@ -268,7 +270,7 @@ export default function Reports() {
               size="lg"
             >
               <FileDown className="mr-2 h-5 w-5" />
-              {downloading ? 'Generating...' : 'Download Ambassador Earnings (.xlsx)'}
+              {downloading ? 'Generating...' : 'Download Activation Ledger (.xlsx)'}
             </Button>
           </CardContent>
         </Card>

@@ -4,10 +4,8 @@ import { Menu, Search, Bell } from 'lucide-react'
 
 const routeTitles: Record<string, string> = {
   '/dashboard': 'Dashboard',
-  '/referrals': 'Submit Referrals',
+  '/referrals': 'Submit Referral',
   '/referrals/history': 'Referral History',
-  '/leads': 'Submit Lead',
-  '/leads/history': 'Lead History',
   '/leaderboard': 'Leaderboard',
   '/profile': 'Profile',
   '/admin': 'Admin Dashboard',
@@ -16,7 +14,6 @@ const routeTitles: Record<string, string> = {
   '/admin/policies': 'Policies',
   '/admin/sales': 'Sales Pipeline',
   '/admin/qa': 'Quality Assurance',
-  '/admin/commissions': 'Commissions',
   '/admin/agents': 'Agent Management',
   '/admin/ai-agents': 'AI Agents',
   '/admin/workflows': 'Workflows',
@@ -32,7 +29,7 @@ const routeTitles: Record<string, string> = {
   '/admin/lead-pipeline': 'Lead Pipeline',
   '/admin/dialler': 'Lead Dialler',
   '/admin/agent-diallist': 'My Dial List',
-  '/admin/ambassador-backend': 'Ambassador Backend',
+  '/admin/ambassador-backend': 'Referral Activation Operations',
   '/payments': 'My Payments',
 }
 

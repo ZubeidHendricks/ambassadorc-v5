@@ -30,7 +30,7 @@ const emptyStats: AdminDashboardStats = {
   monthlyRevenue: 0,
   pendingQA: 0,
   activeAgents: 0,
-  commissionsPaid: 0,
+  activationLedgerPaid: 0,
 }
 
 export default function AdminDashboard() {
@@ -51,8 +51,8 @@ export default function AdminDashboard() {
   const bookCoverage = stats.totalClients > 0
     ? Math.min(100, Math.round((stats.activePolicies / stats.totalClients) * 100))
     : 0
-  const commissionShare = stats.monthlyRevenue > 0
-    ? Math.min(100, Math.round((stats.commissionsPaid / stats.monthlyRevenue) * 100))
+  const ledgerPaymentShare = stats.monthlyRevenue > 0
+    ? Math.min(100, Math.round((stats.activationLedgerPaid / stats.monthlyRevenue) * 100))
     : 0
   const qaLoad = Math.min(100, stats.pendingQA * 10)
 
@@ -64,9 +64,9 @@ export default function AdminDashboard() {
         {
           id: 'first-app-marketing',
           to: '/admin/ambassador-backend',
-          title: 'First App: Ambassador Marketing',
-          description: 'WhatsApp invite, ambassador registration, referrals, member sign-up, and earnings rules for R100 / R100 / R1000 incentives.',
-          tags: ['WhatsApp Invite', 'Referrals', 'Member Sign-Up'],
+          title: 'Ambassador Programme',
+          description: 'Invitation-only accounts, referral batches, and policy-activation rewards of R100 plus one R1,000 monthly bonus at 11 or more activations.',
+          tags: ['Invited Accounts', 'Referral Batches', 'Activation Rewards'],
           icon: Send,
           roles: ['ADMIN'],
         },
@@ -211,8 +211,8 @@ export default function AdminDashboard() {
           iconColor="bg-violet-50 text-violet-600"
         />
         <StatCard
-          label="Commissions"
-          value={statValue(formatCurrency(stats.commissionsPaid))}
+          label="Activation Ledger Paid"
+          value={statValue(formatCurrency(stats.activationLedgerPaid))}
           icon={<Coins className="h-5 w-5" />}
           iconColor="bg-orange-50 text-orange-600"
         />
@@ -267,17 +267,17 @@ export default function AdminDashboard() {
               detail="Active policies measured against client records"
             />
             <AnalyticsMeter
-              label="Commission Ratio"
-              value={loading ? '—' : `${commissionShare}%`}
-              width={loading ? 0 : commissionShare}
+              label="Ledger Payment Ratio"
+              value={loading ? '—' : `${ledgerPaymentShare}%`}
+              width={loading ? 0 : ledgerPaymentShare}
               tone="bg-orange-500"
-              detail="Paid commissions compared with monthly revenue"
+              detail="Paid activation-ledger amounts compared with monthly revenue"
             />
           </div>
         </div>
         <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
           <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400">Team Activity</p>
-          <h2 className="mt-1 text-sm font-bold text-gray-900">QA, Agents & Commissions</h2>
+          <h2 className="mt-1 text-sm font-bold text-gray-900">QA, Agents & Activation Ledger</h2>
           <div className="mt-4 grid grid-cols-3 gap-3 text-center">
             <div className="rounded-lg bg-amber-50 p-3">
               <p className="text-lg font-black text-amber-700">{statValue(stats.pendingQA)}</p>
@@ -288,8 +288,8 @@ export default function AdminDashboard() {
               <p className="text-[10px] uppercase tracking-wide text-violet-700/70">Agents</p>
             </div>
             <div className="rounded-lg bg-orange-50 p-3">
-              <p className="text-lg font-black text-orange-700">{statValue(formatCurrency(stats.commissionsPaid))}</p>
-              <p className="text-[10px] uppercase tracking-wide text-orange-700/70">Commissions</p>
+              <p className="text-lg font-black text-orange-700">{statValue(formatCurrency(stats.activationLedgerPaid))}</p>
+              <p className="text-[10px] uppercase tracking-wide text-orange-700/70">Ledger Paid</p>
             </div>
           </div>
           <div className="mt-5 space-y-3">
@@ -324,7 +324,7 @@ export default function AdminDashboard() {
           <ActivityTile
             label="Marketing"
             value="Ambassador app launch lane"
-            detail="WhatsApp invite, registration, referral capture, and backend earnings table"
+            detail="Invited accounts, referral capture, policy activations, and ledger earnings"
           />
           <ActivityTile
             label="Collections"

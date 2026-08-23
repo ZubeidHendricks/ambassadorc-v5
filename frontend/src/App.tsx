@@ -2,13 +2,10 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import Layout from '@/components/layout/Layout'
 import ProtectedRoute from '@/components/ProtectedRoute'
 import Landing from '@/pages/Landing'
-import Register from '@/pages/Register'
 import Login from '@/pages/Login'
 import Dashboard from '@/pages/Dashboard'
 import SubmitReferrals from '@/pages/SubmitReferrals'
 import ReferralHistory from '@/pages/ReferralHistory'
-import SubmitLead from '@/pages/SubmitLead'
-import LeadHistory from '@/pages/LeadHistory'
 import Profile from '@/pages/Profile'
 import Leaderboard from '@/pages/Leaderboard'
 import Payments from '@/pages/Payments'
@@ -22,7 +19,6 @@ import PremiumChanges from '@/pages/admin/PremiumChanges'
 import Policies from '@/pages/admin/Policies'
 import Sales from '@/pages/admin/Sales'
 import QualityAssurance from '@/pages/admin/QualityAssurance'
-import Commissions from '@/pages/admin/Commissions'
 import Agents from '@/pages/admin/Agents'
 import AiAgents from '@/pages/admin/AiAgents'
 import Workflows from '@/pages/admin/Workflows'
@@ -48,7 +44,7 @@ export default function App() {
       <Routes>
         {/* Public routes */}
         <Route path="/" element={<Landing />} />
-        <Route path="/register" element={<Register />} />
+        <Route path="/register" element={<Navigate to="/login" replace />} />
         <Route path="/login" element={<Login />} />
 
         {/* Protected routes */}
@@ -80,7 +76,7 @@ export default function App() {
           path="/leads"
           element={
             <ProtectedRoute>
-              <SubmitLead />
+              <Navigate to="/referrals" replace />
             </ProtectedRoute>
           }
         />
@@ -88,7 +84,7 @@ export default function App() {
           path="/leads/history"
           element={
             <ProtectedRoute>
-              <LeadHistory />
+              <Navigate to="/referrals/history" replace />
             </ProtectedRoute>
           }
         />
@@ -145,8 +141,8 @@ export default function App() {
         <Route
           path="/admin/commissions"
           element={
-            <ProtectedRoute allowedRoles={['AGENT', 'QA_OFFICER', 'ADMIN']}>
-              <Commissions />
+            <ProtectedRoute allowedRoles={['ADMIN']}>
+              <Navigate to="/admin/ambassador-backend" replace />
             </ProtectedRoute>
           }
         />

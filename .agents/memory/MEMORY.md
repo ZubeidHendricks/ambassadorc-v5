@@ -2,3 +2,5 @@
 - [Playwright smoke tests vs live DB](e2e-test-data-coupling.md) — anchor smoke assertions on stable structure/fixtures, not volatile prod data or old UI.
 - [Stale static bundle on default domain](stale-static-bundle.md) — port 80 serves backend's committed build, not Vite dev; rebuild+sync backend/public or test on port 5000.
 - [Package firewall blocks](package-firewall-blocks.md) — shell-quote is blocked (all versions); deps pulling it (e.g. concurrently) break publish installs with 403; remove, don't repin.
+- [Policy-linked sale lifecycle](policy-linked-sale-lifecycle.md) — an active policy is the sole authority for activation earnings and linked-sale lifecycle changes.
+- [Retired remuneration surfaces](retired-remuneration-surfaces.md) — legacy payout records are admin-only read-only audit data; all active remuneration flows use the activation ledger.

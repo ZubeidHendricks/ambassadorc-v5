@@ -1,312 +1,145 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { AlertTriangle, Banknote, CheckCircle2, Download, Pencil, RefreshCw, Search, ShieldCheck, Users, X } from 'lucide-react'
 import {
-  authoriseAmbassadorPayment,
-  downloadAmbassadorFnbCsv,
-  generateAmbassadorPayments,
-  getAmbassadorOperations,
-  importAmbassadorPaidFile,
-  type AmbassadorOperationsRow,
-  type AmbassadorOperationsSummary,
+  downloadFnbExport, generateAmbassadorPayments, getAmbassadorOperations, markAmbassadorPaymentPaid,
+  updateAmbassadorFnbRecipientProfile, type AmbassadorOperationsRow, type AmbassadorOperationsSummary, type FnbRecipientProfile,
 } from '@/lib/api'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Banknote, CheckCircle2, Download, FileSpreadsheet, MessageSquare, RefreshCw, ShieldCheck, Upload, Users } from 'lucide-react'
 
-const currency = (value: number) => `R${Number(value || 0).toLocaleString('en-ZA', { minimumFractionDigits: 2 })}`
-const wholeCurrency = (value: number) => Number(value || 0).toLocaleString('en-ZA', { minimumFractionDigits: 0 })
-const formatSheetDate = (value: string) => {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return ''
-  return date.toLocaleDateString('en-ZA', { day: '2-digit', month: 'short', year: '2-digit' }).replace(/ /g, '-')
-}
-
-const emptySummary: AmbassadorOperationsSummary = {
-  referrals: 0,
-  memberSignups: 0,
-  sales: 0,
-  totalEarned: 0,
-  pendingPayment: 0,
-  amountDue: 0,
-}
+const money = (value?: number) => `R${Number(value || 0).toLocaleString('en-ZA', { minimumFractionDigits: 2 })}`
+const emptySummary: AmbassadorOperationsSummary = { referralsSubmitted: 0, activations: 0, activationEarnings: 0, bonus: 0, pendingAmount: 0, paidAmount: 0, totalPayment: 0, dataFee: 0, unmatchedActiveSales: 0 }
+const rowName = (row: AmbassadorOperationsRow) => `${row.name} ${row.surname}`.trim()
+const latestPayment = (row: AmbassadorOperationsRow) => row.payments[0]
 
 export default function AmbassadorBackend() {
   const [rows, setRows] = useState<AmbassadorOperationsRow[]>([])
   const [summary, setSummary] = useState<AmbassadorOperationsSummary>(emptySummary)
+  const [month, setMonth] = useState(new Date().toISOString().slice(0, 7))
+  const [query, setQuery] = useState('')
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set())
   const [loading, setLoading] = useState(true)
-  const [processing, setProcessing] = useState<string | null>(null)
-  const [message, setMessage] = useState<string | null>(null)
+  const [working, setWorking] = useState<string | null>(null)
+  const [notice, setNotice] = useState<{ text: string; error?: boolean } | null>(null)
+  const [editing, setEditing] = useState<AmbassadorOperationsRow | null>(null)
 
   async function load() {
     setLoading(true)
     try {
-      const data = await getAmbassadorOperations()
+      const data = await getAmbassadorOperations(month)
       setRows(data.rows)
       setSummary(data.summary)
-    } catch {
+      setSelectedIds(new Set())
+    } catch (error) {
       setRows([])
       setSummary(emptySummary)
-    } finally {
-      setLoading(false)
-    }
+      setNotice({ text: error instanceof Error ? error.message : 'Referral operations could not be loaded.', error: true })
+    } finally { setLoading(false) }
+  }
+  useEffect(() => { void load() }, [month])
+
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase()
+    return needle ? rows.filter((row) => `${rowName(row)} ${row.mobileNo}`.toLowerCase().includes(needle)) : rows
+  }, [query, rows])
+
+  async function run(action: string, task: () => Promise<void>, success: string) {
+    setWorking(action); setNotice(null)
+    try { await task(); setNotice({ text: success }); await load() }
+    catch (error) { setNotice({ text: error instanceof Error ? error.message : 'The operation could not be completed.', error: true }) }
+    finally { setWorking(null) }
   }
 
-  useEffect(() => {
-    load()
-  }, [])
-
-  async function handleGenerate() {
-    setProcessing('generate')
-    setMessage(null)
-    try {
-      const result = await generateAmbassadorPayments()
-      setMessage(`${result.payments.length} payment(s) generated for batch ${result.batchRef}`)
-      await load()
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Could not generate payments')
-    } finally {
-      setProcessing(null)
-    }
+  const exportableIds = filtered.filter((row) => row.recipientProfileComplete && row.pendingAmount > 0).map((row) => row.ambassadorId)
+  const selectedExportIds = exportableIds.filter((id) => selectedIds.has(id))
+  const totalUnpaidEligible = summary.totalPayment - summary.paidAmount
+  function toggle(id: number) { setSelectedIds((current) => { const next = new Set(current); next.has(id) ? next.delete(id) : next.add(id); return next }) }
+  function toggleEligible() { setSelectedIds((current) => selectedExportIds.length === exportableIds.length ? new Set() : new Set(exportableIds)) }
+  async function exportSelected() {
+    if (!selectedExportIds.length) { setNotice({ text: 'Select one or more recipient-complete ambassadors with pending payments before exporting FNB.', error: true }); return }
+    await run('export', async () => { await downloadFnbExport(selectedExportIds) }, 'FNB export downloaded.')
   }
-
-  async function handleAuthorise(id: number) {
-    setProcessing(`authorise-${id}`)
-    setMessage(null)
-    try {
-      await authoriseAmbassadorPayment(id)
-      setMessage('Payment authorised for FNB processing')
-      await load()
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Could not authorise payment')
-    } finally {
-      setProcessing(null)
-    }
-  }
-
-  async function handleImportPaid(id: number) {
-    setProcessing(`paid-${id}`)
-    setMessage(null)
-    try {
-      await importAmbassadorPaidFile(id)
-      setMessage('Paid file imported, table updated, and WhatsApp/SMS notice queued')
-      await load()
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Could not import paid file')
-    } finally {
-      setProcessing(null)
-    }
-  }
-
-  const pendingPayments = rows.filter((row) => row.latestPayment?.status === 'PENDING')
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-primary">Ambassador Backend</p>
-          <h1 className="mt-1 text-2xl font-bold text-gray-900">Activity, Earnings & FNB Payment Cycle</h1>
-          <p className="mt-1 max-w-3xl text-sm text-gray-500">
-            Recreates the workbook flow: referral leads and member signups feed the ambassador backend, CSV is exported for FNB, payments are authorised, paid files are imported, and ambassadors are notified.
-          </p>
+    <div className="mx-auto max-w-[1500px] space-y-5 px-4 py-7 sm:px-6 lg:px-8">
+      <section className="rounded-2xl bg-[#073C54] px-6 py-6 text-white shadow-[0_18px_45px_rgba(4,58,84,.16)]">
+        <div className="flex flex-col justify-between gap-5 xl:flex-row xl:items-end">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-[.18em] text-[#B9E4E8]">LifeSaver / referral operations</p>
+            <h1 className="mt-2 text-2xl font-bold tracking-tight">Activation reconciliation & ambassador payments</h1>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-white/70">Reconcile attributed policy activations, resolve recipient details, then create an FNB-ready payment run. R100 is earned only after a successful policy activation. The R1,000 bonus applies only after more than 10 activations in a month.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white" onClick={load} disabled={loading || !!working}><RefreshCw className="mr-2 h-4 w-4" />Refresh</Button>
+            <Button className="bg-[#E7A56F] text-[#18323C] hover:bg-[#f0b985]" onClick={() => run('generate', async () => { await generateAmbassadorPayments(month) }, 'Payment run generated from eligible referral activations.')} disabled={!!working || (summary.activations === 0 && totalUnpaidEligible <= 0)}><Banknote className="mr-2 h-4 w-4" />Generate payments</Button>
+            <Button className="bg-white text-[#073C54] hover:bg-[#E5F3F5]" onClick={exportSelected} disabled={!!working}><Download className="mr-2 h-4 w-4" />Export selected FNB</Button>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={load} disabled={loading || !!processing}>
-            <RefreshCw className="mr-2 h-4 w-4" />
-            Refresh
-          </Button>
-          <Button variant="secondary" onClick={handleGenerate} disabled={loading || !!processing || summary.amountDue <= 0}>
-            <Banknote className="mr-2 h-4 w-4" />
-            Generate Due Payments
-          </Button>
-          <Button onClick={downloadAmbassadorFnbCsv} disabled={pendingPayments.length === 0}>
-            <Download className="mr-2 h-4 w-4" />
-            Export FNB CSV
-          </Button>
-        </div>
+      </section>
+
+      {notice && <div className={`flex items-center justify-between rounded-xl border px-4 py-3 text-sm ${notice.error ? 'border-red-200 bg-red-50 text-red-700' : 'border-emerald-200 bg-emerald-50 text-emerald-800'}`}><span>{notice.text}</span><button onClick={() => setNotice(null)} aria-label="Dismiss notification"><X className="h-4 w-4" /></button></div>}
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <Metric label="Referrals submitted" value={summary.referralsSubmitted} icon={<Users className="h-4 w-4" />} />
+        <Metric label="Successful activations" value={summary.activations} icon={<ShieldCheck className="h-4 w-4" />} />
+        <Metric label="Activation earnings" value={money(summary.activationEarnings)} icon={<Banknote className="h-4 w-4" />} />
+        <Metric label="R5 data fees" value={money(summary.dataFee)} icon={<Banknote className="h-4 w-4" />} />
+        <Metric label="Unmatched active sales" value={summary.unmatchedActiveSales} icon={<AlertTriangle className="h-4 w-4" />} warning={summary.unmatchedActiveSales > 0} />
       </div>
 
-      {message && (
-        <div className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-700">
-          {message}
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-[#FEFEFB] shadow-sm">
+        <div className="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 md:flex-row md:items-center md:justify-between">
+          <div><h2 className="font-semibold text-slate-900">Monthly activation ledger</h2><p className="mt-0.5 text-xs text-slate-500">Operational figures update from reconciled policy records.</p></div>
+          <div className="flex flex-wrap gap-2">
+            <label className="flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-500"><span>Month</span><input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="bg-transparent font-medium text-slate-700 outline-none" /></label>
+            <label className="flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3"><Search className="h-3.5 w-3.5 text-slate-400" /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search ambassador" className="w-40 bg-transparent text-xs outline-none placeholder:text-slate-400" /></label>
+          </div>
         </div>
-      )}
-
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
-        <SummaryCard label="Referral Leads" value={summary.referrals} icon={<Users className="h-5 w-5" />} />
-        <SummaryCard label="Member Signups" value={summary.memberSignups} icon={<CheckCircle2 className="h-5 w-5" />} />
-        <SummaryCard label="Successful Sales" value={summary.sales} icon={<ShieldCheck className="h-5 w-5" />} />
-        <SummaryCard label="Total Earned" value={currency(summary.totalEarned)} icon={<Banknote className="h-5 w-5" />} />
-        <SummaryCard label="Pending FNB" value={currency(summary.pendingPayment)} icon={<FileSpreadsheet className="h-5 w-5" />} />
-        <SummaryCard label="Amount Due" value={currency(summary.amountDue)} icon={<Download className="h-5 w-5" />} />
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Workbook Flow Controls</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid gap-3 md:grid-cols-5">
-            {[
-              ['1', 'Backend table updates from referrals and member signups'],
-              ['2', 'CSV exported from due/pending payment rows'],
-              ['3', 'CSV imported into FNB enterprise banking'],
-              ['4', 'Authorised payments are imported as paid'],
-              ['5', 'Dashboard and ambassador notifications update'],
-            ].map(([step, label]) => (
-              <div key={step} className="rounded-xl border border-gray-200 bg-gray-50 p-4">
-                <div className="mb-2 flex h-7 w-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-white">{step}</div>
-                <p className="text-sm font-medium text-gray-700">{label}</p>
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card className="overflow-hidden">
-        <CardHeader>
-          <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-              <CardTitle>AMBASSADORS</CardTitle>
-              <p className="mt-1 text-xs text-gray-500">Spreadsheet-style backend table for referrals, sales value, payment export, FNB import, authorisation, paid-file import, table update, and final paid status.</p>
-            </div>
-            <Badge variant="secondary" className="w-fit rounded-md uppercase tracking-wide">Workbook View</Badge>
-          </div>
-        </CardHeader>
-        <CardContent className="overflow-x-auto px-0 pb-0">
-          <table className="min-w-[1280px] border-collapse text-center text-[12px]">
-              <thead>
-                <tr>
-                  <th colSpan={16} className="border border-gray-300 bg-white px-3 py-2 text-sm font-bold tracking-wide text-gray-900">AMBASSADORS</th>
+        <div className="overflow-x-auto">
+          <table className="min-w-[1260px] w-full text-left text-xs">
+            <thead className="bg-[#EFF6F6] text-[10px] font-bold uppercase tracking-[.1em] text-[#49727B]"><tr>
+              <th className="w-10 px-3 py-3"><input type="checkbox" checked={exportableIds.length > 0 && selectedExportIds.length === exportableIds.length} onChange={toggleEligible} aria-label="Select eligible export rows" /></th>
+              <th className="px-4 py-3">Ambassador</th><th className="px-3 py-3">Submitted</th><th className="px-3 py-3">Activations</th><th className="px-3 py-3">R100 earnings</th><th className="px-3 py-3">Monthly bonus</th><th className="px-3 py-3">Data fee</th><th className="px-3 py-3">Pending / paid</th><th className="px-3 py-3">Total payment</th><th className="px-3 py-3">Reconciliation</th><th className="px-3 py-3">FNB recipient</th><th className="px-3 py-3">Action</th>
+            </tr></thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading ? <SkeletonRows /> : filtered.length === 0 ? <tr><td colSpan={12} className="px-5 py-16 text-center text-slate-500">No referral activation records match this month and search.</td></tr> : filtered.map((row) => {
+                const profileIssues = !row.recipientProfileComplete || row.recipientProfileErrors.length > 0
+                const payment = latestPayment(row)
+                const paymentId = payment?.id
+                const exportable = row.recipientProfileComplete && row.pendingAmount > 0
+                return <tr key={row.ambassadorId} className="hover:bg-[#F7FBFA]">
+                  <td className="px-3 py-3"><input type="checkbox" checked={selectedIds.has(row.ambassadorId)} disabled={!exportable} onChange={() => toggle(row.ambassadorId)} aria-label={`Select ${rowName(row)} for FNB export`} /></td>
+                  <td className="px-4 py-3"><p className="font-semibold text-slate-800">{rowName(row)}</p><p className="mt-0.5 font-mono text-[10px] text-slate-500">{row.mobileNo}</p></td>
+                  <td className="px-3 py-3 font-medium text-slate-700">{row.referralsSubmitted}</td><td className="px-3 py-3 font-semibold text-[#075E80]">{row.activations}</td>
+                  <td className="px-3 py-3">{money(row.activationEarnings)}</td><td className="px-3 py-3">{money(row.bonus)}</td><td className="px-3 py-3 text-slate-500">{money(row.dataFee)}</td>
+                  <td className="px-3 py-3"><p className="font-medium text-[#9A561D]">{money(row.pendingAmount)}</p><p className="mt-0.5 text-[10px] text-slate-500">paid {money(row.paidAmount)}</p></td><td className="px-3 py-3 font-bold text-slate-800">{money(row.totalPayment)}</td>
+                  <td className="px-3 py-3">{row.unmatchedActiveSales ? <span className="inline-flex rounded-full bg-amber-100 px-2 py-1 font-semibold text-amber-800">{row.unmatchedActiveSales} unmatched</span> : <span className="inline-flex items-center gap-1 text-emerald-700"><CheckCircle2 className="h-3.5 w-3.5" />Matched</span>}</td>
+                  <td className="px-3 py-3">{profileIssues ? <div><span className="font-semibold text-red-700">Needs attention</span><p className="mt-0.5 max-w-36 truncate text-[10px] text-red-600">{row.recipientProfileErrors.join(', ') || 'Recipient details incomplete'}</p></div> : <span className="inline-flex items-center gap-1 text-emerald-700"><CheckCircle2 className="h-3.5 w-3.5" />Complete</span>}</td>
+                  <td className="px-3 py-3"><div className="flex gap-1"><button onClick={() => setEditing(row)} className="rounded-md p-1.5 text-[#075E80] hover:bg-[#E5F3F5]" title="Edit FNB recipient"><Pencil className="h-3.5 w-3.5" /></button>{paymentId && payment?.status === 'PENDING' && <button onClick={() => run(`paid-${paymentId}`, async () => { await markAmbassadorPaymentPaid(paymentId) }, `${rowName(row)} marked paid.`)} disabled={!!working} className="rounded-md bg-[#075E80] px-2 py-1 text-[10px] font-bold text-white disabled:opacity-50">{working === `paid-${paymentId}` ? 'Saving' : 'Mark paid'}</button>}</div></td>
                 </tr>
-                <tr className="bg-gray-50 text-[11px] font-semibold text-gray-700">
-                  <SheetHeader>Date Submitted</SheetHeader>
-                  <SheetHeader>Name</SheetHeader>
-                  <SheetHeader>Surname</SheetHeader>
-                  <SheetHeader>Referrals</SheetHeader>
-                  <SheetHeader>Confirmed Numbers</SheetHeader>
-                  <SheetHeader>Member Signup</SheetHeader>
-                  <SheetHeader>Sales</SheetHeader>
-                  <SheetHeader>Value Rands</SheetHeader>
-                  <SheetHeader>Bonus</SheetHeader>
-                  <SheetHeader>Total for payment</SheetHeader>
-                  <SheetHeader>CSV Export File</SheetHeader>
-                  <SheetHeader>Import CSV File to FNB</SheetHeader>
-                  <SheetHeader>Authorise Payment</SheetHeader>
-                  <SheetHeader>Export Paid File</SheetHeader>
-                  <SheetHeader>Update Table</SheetHeader>
-                  <SheetHeader>Paid</SheetHeader>
-                </tr>
-              </thead>
-              <tbody className="bg-white">
-                {loading ? (
-                  <tr>
-                    <SheetCell colSpan={16} className="h-32 text-gray-500">
-                      <div className="flex items-center justify-center gap-3">
-                        <div className="h-7 w-7 animate-spin rounded-full border-4 border-primary border-t-transparent" />
-                        Loading ambassador backend table
-                      </div>
-                    </SheetCell>
-                  </tr>
-                ) : rows.length === 0 ? (
-                  <tr>
-                    <SheetCell colSpan={16} className="h-32 text-gray-500">No ambassador activity found.</SheetCell>
-                  </tr>
-                ) : rows.map((row) => {
-                  const latest = row.latestPayment
-                  const pending = latest?.status === 'PENDING'
-                  const paid = row.paymentStatus === 'YES'
-                  const due = row.amountDue > 0
-                  return (
-                    <tr key={row.ambassadorId} className="hover:bg-blue-50/30">
-                      <SheetCell className="text-gray-700">{formatSheetDate(row.dateSubmitted)}</SheetCell>
-                      <SheetCell className="text-left font-medium text-gray-900">{row.name}</SheetCell>
-                      <SheetCell className="text-left font-medium text-gray-900">{row.surname}</SheetCell>
-                      <SheetCell>{row.referrals || ''}</SheetCell>
-                      <SheetCell className="font-semibold text-cyan-700">{row.confirmedNumbers || ''}</SheetCell>
-                      <SheetCell>{row.memberSignup || ''}</SheetCell>
-                      <SheetCell className="font-semibold text-cyan-700">{row.sales || ''}</SheetCell>
-                      <SheetCell className="text-right font-medium">{wholeCurrency(row.valueRands)}</SheetCell>
-                      <SheetCell className="text-right font-medium">{row.bonus > 0 ? wholeCurrency(row.bonus) : ''}</SheetCell>
-                      <SheetCell className="text-right font-semibold text-gray-900">{wholeCurrency(row.totalForPayment)}</SheetCell>
-                      <SheetCell>
-                        {due ? (
-                          <span className="inline-flex rounded bg-amber-100 px-2 py-1 text-[10px] font-bold uppercase text-amber-700">Due</span>
-                        ) : pending || paid ? (
-                          <CheckCircle2 className="mx-auto h-4 w-4 text-emerald-600" />
-                        ) : ''}
-                      </SheetCell>
-                      <SheetCell>
-                        {pending ? (
-                          <span className="inline-flex items-center gap-1 rounded bg-blue-50 px-2 py-1 text-[10px] font-semibold text-blue-700">
-                            <Upload className="h-3 w-3" />
-                            FNB
-                          </span>
-                        ) : ''}
-                      </SheetCell>
-                      <SheetCell>
-                        {pending && latest ? (
-                          <Button size="sm" variant="outline" className="h-7 px-2 text-[11px]" onClick={() => handleAuthorise(latest.id)} disabled={processing === `authorise-${latest.id}`}>
-                            Authorise
-                          </Button>
-                        ) : paid ? (
-                          <CheckCircle2 className="mx-auto h-4 w-4 text-emerald-600" />
-                        ) : ''}
-                      </SheetCell>
-                      <SheetCell>
-                        {pending && latest ? (
-                          <Button size="sm" className="h-7 px-2 text-[11px]" onClick={() => handleImportPaid(latest.id)} disabled={processing === `paid-${latest.id}`}>
-                            <MessageSquare className="mr-1 h-3 w-3" />
-                            Paid File
-                          </Button>
-                        ) : paid ? (
-                          <CheckCircle2 className="mx-auto h-4 w-4 text-emerald-600" />
-                        ) : ''}
-                      </SheetCell>
-                      <SheetCell>
-                        {paid ? (
-                          <CheckCircle2 className="mx-auto h-4 w-4 text-emerald-600" />
-                        ) : pending ? (
-                          <span className="text-[10px] font-semibold uppercase text-blue-600">Pending update</span>
-                        ) : due ? (
-                          <span className="text-[10px] font-semibold uppercase text-amber-600">Generate</span>
-                        ) : ''}
-                      </SheetCell>
-                      <SheetCell className={paid ? 'bg-lime-200 font-black text-gray-900' : pending ? 'bg-red-600 font-black text-white' : 'font-semibold text-gray-500'}>
-                        {paid ? 'YES' : pending ? 'PENDING' : row.paymentStatus === 'DUE' ? 'DUE' : ''}
-                      </SheetCell>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-        </CardContent>
-      </Card>
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+      {editing && <RecipientDialog row={editing} onClose={() => setEditing(null)} onSave={async (payload) => { await run(`profile-${editing.ambassadorId}`, async () => { await updateAmbassadorFnbRecipientProfile(editing.ambassadorId, payload) }, 'FNB recipient profile updated.'); setEditing(null) }} />}
     </div>
   )
 }
 
-function SheetHeader({ children }: { children: ReactNode }) {
-  return (
-    <th className="border border-gray-300 px-2 py-2 align-middle leading-tight">
-      {children}
-    </th>
-  )
-}
-
-function SheetCell({ children, className = '', colSpan }: { children: ReactNode; className?: string; colSpan?: number }) {
-  return (
-    <td colSpan={colSpan} className={`h-8 border border-gray-200 px-2 py-1 align-middle ${className}`}>
-      {children}
-    </td>
-  )
-}
-
-function SummaryCard({ label, value, icon }: { label: string; value: string | number; icon: ReactNode }) {
-  return (
-    <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-      <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">{icon}</div>
-      <p className="text-xl font-bold text-gray-900">{value}</p>
-      <p className="mt-1 text-xs font-medium uppercase tracking-wider text-gray-500">{label}</p>
-    </div>
-  )
+function Metric({ label, value, icon, warning }: { label: string; value: string | number; icon: ReactNode; warning?: boolean }) { return <div className="rounded-xl border border-slate-200 bg-[#FEFEFB] p-4"><div className={`mb-3 inline-flex rounded-lg p-2 ${warning ? 'bg-amber-100 text-amber-700' : 'bg-[#E5F3F5] text-[#075E80]'}`}>{icon}</div><p className="text-xl font-bold tracking-tight text-slate-900">{value}</p><p className="mt-1 text-[10px] font-bold uppercase tracking-[.1em] text-slate-500">{label}</p></div> }
+function SkeletonRows() { return <>{Array.from({ length: 5 }).map((_, i) => <tr key={i}>{Array.from({ length: 12 }).map((_, j) => <td key={j} className="px-3 py-4"><div className="h-3 animate-pulse rounded bg-slate-100" /></td>)}</tr>)}</> }
+function RecipientDialog({ row, onClose, onSave }: { row: AmbassadorOperationsRow; onClose: () => void; onSave: (payload: FnbRecipientProfile) => Promise<void> }) {
+  const [form, setForm] = useState<FnbRecipientProfile>(() => {
+    const profile = row.recipientProfile ?? {}
+    const dateInput = (value?: string) => value ? new Date(value).toISOString().slice(0, 10) : ''
+    return { ...profile, dateOfBirth: dateInput(profile.dateOfBirth), permitStartDate: dateInput(profile.permitStartDate), permitEndDate: dateInput(profile.permitEndDate) }
+  })
+  const [saving, setSaving] = useState(false)
+  const set = (key: keyof FnbRecipientProfile, value: string) => setForm((current) => ({ ...current, [key]: value }))
+  async function submit(e: FormEvent) { e.preventDefault(); setSaving(true); try { await onSave(form) } finally { setSaving(false) } }
+  const required = new Set<keyof FnbRecipientProfile>(['payWalletName', 'title', 'initials', 'idType', 'idNumber', 'countryOfIssue', 'nationality', 'dateOfBirth', 'streetAddress', 'suburb', 'areaCode', 'country', 'ethnicGroup', 'gender', 'documentationStatus', 'accessViaCellphone', 'accessViaCardAndPin', 'residencyStatus'])
+  const fields: [keyof FnbRecipientProfile, string, 'text' | 'date' | 'select', string[]?][] = [
+    ['payWalletName','Pay wallet name','text'], ['title','Title','select',['MR','MRS','MS','DR']], ['initials','Initials','text'], ['middleNames','Middle name(s)','text'], ['idType','Type of ID','select',['SOUTH AFRICAN ID','PASSPORT','ASYLUM SEEKER']], ['idNumber','ID / passport number','text'], ['countryOfIssue','Country of issue','text'], ['nationality','Nationality','text'], ['dateOfBirth','Date of birth','date'], ['homeTelephoneCode','Home telephone code','text'], ['homeTelephoneNumber','Home telephone number','text'], ['careOfBuilding','C/O building','text'], ['streetAddress','Street address / P.O. box','text'], ['suburb','Suburb','text'], ['areaCode','Area code','text'], ['country','Country','text'], ['ethnicGroup','Ethnic group','text'], ['gender','Gender','select',['MALE','FEMALE','OTHER']], ['documentationStatus','Documentation status','select',['ORIGINAL','COPY','PENDING']], ['accessViaCellphone','Access via cellphone','select',['YES']], ['accessViaCardAndPin','Access via card and PIN','select',['NO']], ['residencyStatus','Residency status','select',['SOUTH AFRICAN CITIZEN','PERMANENT RESIDENT','TEMPORARY RESIDENT']], ['permitStartDate','Permit start date','date'], ['permitEndDate','Permit end date','date'],
+  ]
+  return <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4"><form onSubmit={submit} className="max-h-[90dvh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-[#FEFEFB] p-6 shadow-2xl"><div className="flex items-start justify-between"><div><p className="text-[10px] font-bold uppercase tracking-[.15em] text-[#075E80]">FNB recipient profile</p><h3 className="mt-1 font-semibold text-slate-900">{rowName(row)}</h3><p className="mt-1 text-xs text-slate-500">Fields marked required are validated for FNB export. Permit dates are required for non-SA ID recipients.</p></div><button type="button" onClick={onClose} className="rounded p-1 text-slate-500 hover:bg-slate-100"><X className="h-5 w-5" /></button></div><div className="mt-5 grid gap-3 sm:grid-cols-2">{fields.map(([key,label,type,options]) => <label key={key} className={key === 'streetAddress' ? 'sm:col-span-2' : ''}><span className="mb-1 block text-xs font-medium text-slate-600">{label}{required.has(key) && <span className="ml-1 text-red-600">*</span>}</span>{type === 'select' ? <select required={required.has(key)} value={form[key] || ''} onChange={(e) => set(key, e.target.value)} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#1686A8]"><option value="">Select…</option>{options?.map((option) => <option key={option}>{option}</option>)}</select> : <input type={type} required={required.has(key)} value={form[key] || ''} onChange={(e) => set(key, e.target.value)} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#1686A8]" />}</label>)}</div><div className="mt-6 flex justify-end gap-2"><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save recipient'}</Button></div></form></div>
 }

@@ -8,7 +8,6 @@ import {
   FileText,
   ShoppingCart,
   CheckSquare,
-  Coins,
   UserCheck,
   Bot,
   GitBranch,
@@ -54,7 +53,6 @@ export const sections: NavSectionConfig[] = [
     items: [
       { to: '/dashboard', label: 'My Dashboard', icon: LayoutDashboard },
       { to: '/referrals/history', label: 'Referral History', icon: History },
-      { to: '/leads/history', label: 'Lead History', icon: History },
       { to: '/payments', label: 'My Payments', icon: Wallet },
       { to: '/leaderboard', label: 'Leaderboard', icon: Trophy },
     ],
@@ -75,7 +73,6 @@ export const sections: NavSectionConfig[] = [
       { to: '/admin', label: 'Marketing Overview', icon: LayoutDashboard, roles: ['QA_OFFICER'] },
       { to: '/admin/agents', label: 'Agent Management', icon: UserCheck, roles: ['ADMIN'] },
       { to: '/referrals', label: 'Submit Referrals', icon: Send, roles: ['AMBASSADOR', 'AGENT'] },
-      { to: '/leads', label: 'Submit Lead', icon: UserPlus, roles: ['AMBASSADOR', 'AGENT'] },
       { to: '/admin/ambassador-backend', label: 'Ambassador Backend', icon: Landmark, roles: ['ADMIN'] },
       { to: '/admin/leads', label: 'All Leads', icon: PhoneCall, roles: ['ADMIN', 'QA_OFFICER'] },
       { to: '/admin/lead-pipeline', label: 'Lead Pipeline', icon: Kanban, roles: ['ADMIN', 'QA_OFFICER'] },
@@ -90,7 +87,6 @@ export const sections: NavSectionConfig[] = [
     items: [
       { to: '/admin/clients', label: 'Client Records', icon: Users },
       { to: '/admin/sales', label: 'Sales Capture', icon: ShoppingCart },
-      { to: '/admin/commissions', label: 'Commissions', icon: Coins },
       { to: '/admin/qa', label: 'QA Validation', icon: CheckSquare, roles: ['QA_OFFICER', 'ADMIN'] },
       { to: '/admin/export-status', label: 'Export & Q-Link', icon: FileCheck2, roles: ['QA_OFFICER', 'ADMIN'] },
       { to: '/admin/policies', label: 'Policies', icon: Shield, roles: ['QA_OFFICER', 'ADMIN'] },

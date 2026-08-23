@@ -31,7 +31,7 @@ export default function Leaderboard() {
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Ambassador Leaderboard</h1>
           <p className="mt-1 text-sm text-gray-500">
-            Top performing ambassadors ranked by referrals and earnings.
+            Ranked by successful policy activations and activation-ledger earnings.
           </p>
         </div>
         <div className="inline-flex rounded-xl border border-gray-200 bg-white p-1 shadow-sm">
@@ -85,9 +85,9 @@ export default function Leaderboard() {
               <tr className="border-b border-gray-100 text-left">
                 <th className="px-6 py-3 text-xs font-semibold uppercase tracking-wider text-gray-400">Rank</th>
                 <th className="px-6 py-3 text-xs font-semibold uppercase tracking-wider text-gray-400">Ambassador</th>
-                <th className="px-6 py-3 text-xs font-semibold uppercase tracking-wider text-gray-400">Referrals</th>
-                <th className="px-6 py-3 text-xs font-semibold uppercase tracking-wider text-gray-400">Leads</th>
-                <th className="px-6 py-3 text-xs font-semibold uppercase tracking-wider text-gray-400">Earnings</th>
+                <th className="px-6 py-3 text-xs font-semibold uppercase tracking-wider text-gray-400">Referrals Submitted</th>
+                <th className="px-6 py-3 text-xs font-semibold uppercase tracking-wider text-gray-400">Successful Activations</th>
+                <th className="px-6 py-3 text-xs font-semibold uppercase tracking-wider text-gray-400">Ledger Earnings</th>
                 <th className="px-6 py-3 text-xs font-semibold uppercase tracking-wider text-gray-400">Tier</th>
                 <th className="px-6 py-3 text-xs font-semibold uppercase tracking-wider text-gray-400">Trend</th>
               </tr>
@@ -109,7 +109,7 @@ export default function Leaderboard() {
                     </div>
                   </td>
                   <td className="px-6 py-4 font-medium text-gray-700">{entry.referrals}</td>
-                  <td className="px-6 py-4 text-gray-700">{entry.leads}</td>
+                  <td className="px-6 py-4 text-gray-700">{entry.activations}</td>
                   <td className="px-6 py-4 font-mono text-sm text-gray-700">R{entry.earnings.toLocaleString()}</td>
                   <td className="px-6 py-4">
                     <TierBadge tier={entry.tier} />
@@ -151,11 +151,11 @@ function PodiumCard({ entry, isFirst = false }: { entry: LeaderboardEntry; isFir
       </div>
       <div className="grid grid-cols-2 gap-3 text-center">
         <div>
-          <p className="text-xs text-gray-400">Referrals</p>
-          <p className="text-lg font-bold text-gray-900">{entry.referrals}</p>
+          <p className="text-xs text-gray-400">Activations</p>
+          <p className="text-lg font-bold text-gray-900">{entry.activations}</p>
         </div>
         <div>
-          <p className="text-xs text-gray-400">Earnings</p>
+          <p className="text-xs text-gray-400">Ledger Earnings</p>
           <p className="text-lg font-bold text-gray-900">R{(entry.earnings / 1000).toFixed(1)}k</p>
         </div>
       </div>

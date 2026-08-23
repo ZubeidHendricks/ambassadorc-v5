@@ -1,4 +1,5 @@
 import prisma from "../lib/prisma";
+import { transitionLinkedPolicyStatus } from "../services/policy-activation";
 import type { AgentResult } from "./index";
 
 // ─── Configuration ──────────────────────────────────────────────────────────
@@ -129,10 +130,9 @@ export async function runDebitOrderReconciler(): Promise<AgentResult> {
 
           // Lapse the policy if it is still ACTIVE
           if (debitOrder.policy.status === "ACTIVE") {
-            await prisma.policy.update({
-              where: { id: debitOrder.policyId },
-              data: { status: "LAPSED" },
-            });
+            await prisma.$transaction((tx) =>
+              transitionLinkedPolicyStatus(tx, debitOrder.policyId, "LAPSED")
+            );
 
             lapsedPolicies++;
             actions.push(

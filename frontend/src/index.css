@@ -1,18 +1,18 @@
 @import "tailwindcss";
 
 @theme {
-  /* Primary - AmbassadorC Blue */
-  --color-primary: #0067C0;
-  --color-primary-light: #0AB3CC;
-  --color-primary-dark: #004E9A;
-  --color-primary-50: #EBF3FD;
-  --color-primary-100: #CCE0FA;
-  --color-primary-200: #99C2F5;
+  /* LifeSaver operational blue — calm, legible, South African financial-services tone */
+  --color-primary: #075E80;
+  --color-primary-light: #1686A8;
+  --color-primary-dark: #043A54;
+  --color-primary-50: #E5F3F5;
+  --color-primary-100: #C7E7EA;
+  --color-primary-200: #91D0D8;
 
   /* Secondary - Teal */
-  --color-secondary: #0AB3CC;
-  --color-secondary-light: #33C9DD;
-  --color-secondary-dark: #088EA3;
+  --color-secondary: #D6803B;
+  --color-secondary-light: #E8A56E;
+  --color-secondary-dark: #A95722;
 
   /* Ambassador Accent */
   --color-ambassador: #8264E3;

@@ -50,7 +50,6 @@ import { scheduleMidnightExport } from "./exports/engine";
 import { runLeadScorer } from "./agents/lead-scorer";
 import { runQaAutoChecker } from "./agents/qa-auto-checker";
 import { runSmsDispatcher } from "./agents/sms-dispatcher";
-import { runCommissionCalculator } from "./agents/commission-calculator";
 import { runDebitOrderReconciler } from "./agents/debit-order-reconciler";
 import { runWelcomePackSender } from "./agents/welcome-pack-sender";
 
@@ -201,12 +200,6 @@ orchestrator.register(
   "sms-dispatcher",
   "Processes queued SMS messages with rate limiting (10/sec) and delivery tracking",
   runSmsDispatcher
-);
-
-orchestrator.register(
-  "commission-calculator",
-  "Calculates commissions for sales, paid leads, and referral milestones",
-  runCommissionCalculator
 );
 
 orchestrator.register(

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getAmbassadorPayments, type AmbassadorPayment } from '@/lib/api'
+import { getAmbassadorPayments, type AmbassadorPayment, type AmbassadorPaymentSummary } from '@/lib/api'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Wallet, Clock, CheckCircle2, Inbox } from 'lucide-react'
@@ -8,6 +8,7 @@ const TYPE_LABELS: Record<AmbassadorPayment['type'], string> = {
   REFERRAL_BATCH: 'Referral Batch',
   MEMBER_SIGNUP_CONVERSION: 'Member Sign-Up',
   MANUAL: 'Manual Payment',
+  ACTIVATION_LEDGER: 'Policy Activation Earnings',
 }
 
 const STATUS_STYLES: Record<AmbassadorPayment['status'], string> = {
@@ -16,17 +17,27 @@ const STATUS_STYLES: Record<AmbassadorPayment['status'], string> = {
   CANCELLED: 'bg-red-100 text-red-700',
 }
 
+const EMPTY_SUMMARY: AmbassadorPaymentSummary = {
+  activations: 0,
+  activationEarnings: 0,
+  monthlyBonus: 0,
+  dataFee: 0,
+  totalPaid: 0,
+  totalPending: 0,
+  totalEarned: 0,
+}
+
 export default function Payments() {
   const [data, setData] = useState<{
     payments: AmbassadorPayment[]
-    summary: { totalPaid: number; totalPending: number }
+    summary: AmbassadorPaymentSummary
   } | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     getAmbassadorPayments()
       .then(setData)
-      .catch(() => setData({ payments: [], summary: { totalPaid: 0, totalPending: 0 } }))
+      .catch(() => setData({ payments: [], summary: EMPTY_SUMMARY }))
       .finally(() => setLoading(false))
   }, [])
 
@@ -38,7 +49,7 @@ export default function Payments() {
     )
   }
 
-  const { payments = [], summary = { totalPaid: 0, totalPending: 0 } } = data ?? {}
+  const { payments = [], summary = EMPTY_SUMMARY } = data ?? {}
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
@@ -60,7 +71,7 @@ export default function Payments() {
               <p className="text-2xl font-bold text-green-700">
                 R{summary.totalPaid.toLocaleString('en-ZA', { minimumFractionDigits: 2 })}
               </p>
-              <p className="text-sm text-gray-500">Total Paid Out</p>
+              <p className="text-sm text-gray-500">Activation Ledger Paid</p>
             </div>
           </CardContent>
         </Card>
@@ -74,7 +85,7 @@ export default function Payments() {
               <p className="text-2xl font-bold text-yellow-700">
                 R{summary.totalPending.toLocaleString('en-ZA', { minimumFractionDigits: 2 })}
               </p>
-              <p className="text-sm text-gray-500">Pending Payment</p>
+              <p className="text-sm text-gray-500">Activation Ledger Pending</p>
             </div>
           </CardContent>
         </Card>
@@ -86,9 +97,10 @@ export default function Payments() {
             </div>
             <div>
               <p className="text-2xl font-bold text-blue-700">
-                R{(summary.totalPaid + summary.totalPending).toLocaleString('en-ZA', { minimumFractionDigits: 2 })}
+                R{summary.totalEarned.toLocaleString('en-ZA', { minimumFractionDigits: 2 })}
               </p>
               <p className="text-sm text-gray-500">Total Earned</p>
+              <p className="text-xs text-gray-400">Activation earnings + monthly bonuses</p>
             </div>
           </CardContent>
         </Card>

@@ -57,6 +57,7 @@ enum AmbassadorPaymentType {
   REFERRAL_BATCH
   MEMBER_SIGNUP_CONVERSION
   MANUAL
+  ACTIVATION_LEDGER
 }
 
 enum NumberChangeStatus {
@@ -181,29 +182,29 @@ enum CommissionStatus {
 // ─── Existing Models (preserved) ────────────────────────────────────────────
 
 model Ambassador {
-  id           Int             @id @default(autoincrement())
-  firstName    String          @db.VarChar(100)
-  lastName     String          @db.VarChar(100)
-  mobileNo     String          @unique @db.VarChar(15)
-  passwordHash String          @db.VarChar(255)
-  email        String?         @db.VarChar(255)
+  id           Int      @id @default(autoincrement())
+  firstName    String   @db.VarChar(100)
+  lastName     String   @db.VarChar(100)
+  mobileNo     String   @unique @db.VarChar(15)
+  passwordHash String   @db.VarChar(255)
+  email        String?  @db.VarChar(255)
   province     Province
-  department   String          @db.VarChar(100)
-  shopSteward  String?         @db.VarChar(100)
-  union        String?         @db.VarChar(100)
-  town         String?         @db.VarChar(100)
-  location     String?         @db.VarChar(255)
-  acceptTerms  Boolean         @default(false)
-  isActive     Boolean         @default(true)
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
+  department   String   @db.VarChar(100)
+  shopSteward  String?  @db.VarChar(100)
+  union        String?  @db.VarChar(100)
+  town         String?  @db.VarChar(100)
+  location     String?  @db.VarChar(255)
+  acceptTerms  Boolean  @default(false)
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   // New fields for multi-role support (Agent, Admin, QA Officer)
-  role         AmbassadorRole  @default(AMBASSADOR)
-  tier         String?         @db.VarChar(50)
-  uniqueCode   String?         @unique @db.VarChar(50)
+  role               AmbassadorRole @default(AMBASSADOR)
+  tier               String?        @db.VarChar(50)
+  uniqueCode         String?        @unique @db.VarChar(50)
   assignedCampaignId Int?
-  dailyLeadQuota     Int        @default(10) // call-centre leads/day allocation (5/10/15/20)
+  dailyLeadQuota     Int            @default(10) // call-centre leads/day allocation (5/10/15/20)
 
   // Existing relations
   referralBatches      ReferralBatch[]
@@ -213,11 +214,15 @@ model Ambassador {
   ambassadorPayments   AmbassadorPayment[]
 
   // New relations
-  assignedCampaign     SalesCampaign?   @relation(fields: [assignedCampaignId], references: [id], onDelete: SetNull)
-  sales                Sale[]           @relation("AgentSales")
-  qualityChecks        QualityCheck[]   @relation("CheckerQualityChecks")
-  commissions          Commission[]
-  assignedLeads        Lead[]           @relation("AgentLeads")
+  assignedCampaign   SalesCampaign?           @relation(fields: [assignedCampaignId], references: [id], onDelete: SetNull)
+  sales              Sale[]                   @relation("AgentSales")
+  qualityChecks      QualityCheck[]           @relation("CheckerQualityChecks")
+  commissions        Commission[]
+  assignedLeads      Lead[]                   @relation("AgentLeads")
+  attributedSales    Sale[]                   @relation("AttributedAmbassadorSales")
+  activationEarnings ActivationEarning[]
+  activationBonuses  ActivationMonthlyBonus[]
+  recipientProfile   FnbRecipientProfile?
 
   @@index([mobileNo])
   @@index([province])
@@ -250,8 +255,11 @@ model Referral {
   status       ReferralStatus @default(PENDING)
   createdAt    DateTime       @default(now())
 
-  batch      ReferralBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
-  ambassador Ambassador    @relation(fields: [ambassadorId], references: [id], onDelete: Cascade)
+  batch              ReferralBatch       @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  ambassador         Ambassador          @relation(fields: [ambassadorId], references: [id], onDelete: Cascade)
+  lead               Lead?
+  sales              Sale[]
+  activationEarnings ActivationEarning[]
 
   @@index([batchId])
   @@index([ambassadorId])
@@ -277,14 +285,18 @@ model Lead {
 
   assignedAgentId Int?
   callOutcome     CallOutcome?
-  callNotes       String?    @db.VarChar(500)
+  callNotes       String?      @db.VarChar(500)
   dialledAt       DateTime?
   assignedAt      DateTime?
 
-  ambassador        Ambassador         @relation(fields: [ambassadorId], references: [id], onDelete: Cascade)
-  assignedAgent     Ambassador?        @relation("AgentLeads", fields: [assignedAgentId], references: [id])
-  ambassadorPayment AmbassadorPayment? @relation(fields: [ambassadorPaymentId], references: [id])
+  ambassador          Ambassador          @relation(fields: [ambassadorId], references: [id], onDelete: Cascade)
+  assignedAgent       Ambassador?         @relation("AgentLeads", fields: [assignedAgentId], references: [id])
+  ambassadorPayment   AmbassadorPayment?  @relation(fields: [ambassadorPaymentId], references: [id])
   ambassadorPaymentId Int?
+  referralId          Int?                @unique
+  referral            Referral?           @relation(fields: [referralId], references: [id], onDelete: SetNull)
+  sales               Sale[]
+  activationEarnings  ActivationEarning[]
 
   @@index([ambassadorId])
   @@index([status])
@@ -296,27 +308,68 @@ model Lead {
 }
 
 model AmbassadorPayment {
-  id           Int                      @id @default(autoincrement())
-  ambassadorId Int
-  amount       Decimal                  @db.Decimal(10, 2)
-  type         AmbassadorPaymentType
-  status       AmbassadorPaymentStatus  @default(PENDING)
-  reference    String?                  @db.VarChar(100)
-  batchRef     String?                  @db.VarChar(100)
-  periodStart  DateTime?
-  periodEnd    DateTime?
-  paidAt       DateTime?
-  notes        String?                  @db.VarChar(500)
-  createdAt    DateTime                 @default(now())
-  updatedAt    DateTime                 @updatedAt
+  id                    Int                     @id @default(autoincrement())
+  ambassadorId          Int
+  amount                Decimal                 @db.Decimal(10, 2)
+  type                  AmbassadorPaymentType
+  status                AmbassadorPaymentStatus @default(PENDING)
+  reference             String?                 @db.VarChar(100)
+  batchRef              String?                 @db.VarChar(100)
+  periodStart           DateTime?
+  periodEnd             DateTime?
+  paidAt                DateTime?
+  notes                 String?                 @db.VarChar(500)
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+  activationPeriodMonth DateTime?
 
-  ambassador Ambassador @relation(fields: [ambassadorId], references: [id], onDelete: Cascade)
-  leads      Lead[]
+  ambassador         Ambassador               @relation(fields: [ambassadorId], references: [id], onDelete: Cascade)
+  leads              Lead[]
+  activationEarnings ActivationEarning[]
+  activationBonuses  ActivationMonthlyBonus[]
 
+  @@unique([ambassadorId, activationPeriodMonth])
   @@index([ambassadorId])
   @@index([status])
   @@index([type])
   @@map("ambassador_payments")
+}
+
+/// FNB eWallet Pro recipient data is intentionally separate from the login
+/// profile. Missing mandatory KYC values remain null and block CSV export.
+model FnbRecipientProfile {
+  id                  Int       @id @default(autoincrement())
+  ambassadorId        Int       @unique
+  payWalletName       String?   @db.VarChar(100)
+  title               String?   @db.VarChar(20)
+  initials            String?   @db.VarChar(20)
+  middleNames         String?   @db.VarChar(200)
+  idType              String?   @db.VarChar(50)
+  idNumber            String?   @db.VarChar(50)
+  countryOfIssue      String?   @db.VarChar(100)
+  nationality         String?   @db.VarChar(100)
+  dateOfBirth         DateTime?
+  homeTelephoneCode   String?   @db.VarChar(10)
+  homeTelephoneNumber String?   @db.VarChar(30)
+  careOfBuilding      String?   @db.VarChar(200)
+  streetAddress       String?   @db.VarChar(255)
+  suburb              String?   @db.VarChar(100)
+  areaCode            String?   @db.VarChar(20)
+  country             String?   @db.VarChar(100)
+  ethnicGroup         String?   @db.VarChar(50)
+  gender              String?   @db.VarChar(30)
+  documentationStatus String?   @db.VarChar(50)
+  accessViaCellphone  String?   @db.VarChar(10)
+  accessViaCardAndPin String?   @db.VarChar(10)
+  residencyStatus     String?   @db.VarChar(50)
+  permitStartDate     DateTime?
+  permitEndDate       DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  ambassador Ambassador @relation(fields: [ambassadorId], references: [id], onDelete: Cascade)
+
+  @@map("fnb_recipient_profiles")
 }
 
 model NumberChangeRequest {
@@ -411,6 +464,7 @@ model Policy {
   id            Int          @id @default(autoincrement())
   clientId      Int
   productId     Int
+  saleId        Int?         @unique
   policyNumber  String       @unique @db.VarChar(50)
   status        PolicyStatus @default(PENDING)
   premiumAmount Decimal      @db.Decimal(10, 2)
@@ -419,8 +473,9 @@ model Policy {
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
 
-  client   Client  @relation(fields: [clientId], references: [id], onDelete: Restrict)
-  product  Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  client  Client  @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  sale    Sale?   @relation(fields: [saleId], references: [id], onDelete: SetNull)
 
   debitOrders    DebitOrder[]
   payments       Payment[]
@@ -438,13 +493,16 @@ model Policy {
 // ─── New Models: Sales & Pipeline ───────────────────────────────────────────
 
 model Sale {
-  id         Int        @id @default(autoincrement())
-  clientId   Int
-  productId  Int
-  agentId    Int
-  status     SaleStatus @default(NEW)
-  source     String?    @db.VarChar(100)
-  capturedBy String?    @db.VarChar(200)
+  id                     Int        @id @default(autoincrement())
+  clientId               Int
+  productId              Int
+  agentId                Int
+  status                 SaleStatus @default(NEW)
+  source                 String?    @db.VarChar(100)
+  capturedBy             String?    @db.VarChar(200)
+  leadId                 Int?
+  referralId             Int?
+  attributedAmbassadorId Int?
 
   // ── FoxPro Product Capture fields ────────────────────────────────
   foxStatus        String?   @db.VarChar(10) // legacy code, e.g. "T" (in QA Bay)
@@ -456,12 +514,17 @@ model Sale {
   department       String?   @db.VarChar(120)
   validationAgent  String?   @db.VarChar(200)
 
-  createdAt  DateTime   @default(now())
-  updatedAt  DateTime   @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  client  Client     @relation(fields: [clientId], references: [id], onDelete: Restrict)
-  product Product    @relation(fields: [productId], references: [id], onDelete: Restrict)
-  agent   Ambassador @relation("AgentSales", fields: [agentId], references: [id], onDelete: Restrict)
+  client               Client             @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  product              Product            @relation(fields: [productId], references: [id], onDelete: Restrict)
+  agent                Ambassador         @relation("AgentSales", fields: [agentId], references: [id], onDelete: Restrict)
+  lead                 Lead?              @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  referral             Referral?          @relation(fields: [referralId], references: [id], onDelete: SetNull)
+  attributedAmbassador Ambassador?        @relation("AttributedAmbassadorSales", fields: [attributedAmbassadorId], references: [id], onDelete: SetNull)
+  activationEarning    ActivationEarning?
+  policy               Policy?
 
   qualityChecks QualityCheck[]
   commissions   Commission[]
@@ -472,7 +535,52 @@ model Sale {
   @@index([agentId])
   @@index([status])
   @@index([createdAt])
+  @@index([leadId])
+  @@index([referralId])
+  @@index([attributedAmbassadorId, status])
   @@map("sales")
+}
+
+/// Sale ACTIVE is the activation trigger because Policy has no reliable Sale
+/// foreign key. One row per Sale makes reconciliation safe and idempotent.
+model ActivationEarning {
+  id           Int      @id @default(autoincrement())
+  saleId       Int      @unique
+  referralId   Int
+  leadId       Int?
+  ambassadorId Int
+  amount       Decimal  @default(100) @db.Decimal(10, 2)
+  dataFee      Decimal  @default(5) @db.Decimal(10, 2)
+  activatedAt  DateTime
+  periodMonth  DateTime
+  paymentId    Int?
+  createdAt    DateTime @default(now())
+
+  sale       Sale               @relation(fields: [saleId], references: [id], onDelete: Restrict)
+  referral   Referral           @relation(fields: [referralId], references: [id], onDelete: Restrict)
+  lead       Lead?              @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  ambassador Ambassador         @relation(fields: [ambassadorId], references: [id], onDelete: Restrict)
+  payment    AmbassadorPayment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@index([ambassadorId, periodMonth])
+  @@index([paymentId])
+  @@map("activation_earnings")
+}
+
+model ActivationMonthlyBonus {
+  id           Int      @id @default(autoincrement())
+  ambassadorId Int
+  periodMonth  DateTime
+  amount       Decimal  @default(1000) @db.Decimal(10, 2)
+  paymentId    Int?
+  createdAt    DateTime @default(now())
+
+  ambassador Ambassador         @relation(fields: [ambassadorId], references: [id], onDelete: Restrict)
+  payment    AmbassadorPayment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@unique([ambassadorId, periodMonth])
+  @@index([paymentId])
+  @@map("activation_monthly_bonuses")
 }
 
 model Dependant {
@@ -565,8 +673,8 @@ model WelcomePack {
   signedAt     DateTime?
   createdAt    DateTime          @default(now())
 
-  client  Client @relation(fields: [clientId], references: [id], onDelete: Restrict)
-  policy  Policy @relation(fields: [policyId], references: [id], onDelete: Restrict)
+  client Client @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  policy Policy @relation(fields: [policyId], references: [id], onDelete: Restrict)
 
   documentViews DocumentView[]
   eSignatures   ESignature[]
@@ -758,45 +866,45 @@ enum WorkflowTrigger {
 }
 
 model Workflow {
-  id          Int              @id @default(autoincrement())
+  id          Int                @id @default(autoincrement())
   name        String
   description String?
   trigger     WorkflowTrigger
-  isActive    Boolean          @default(true)
+  isActive    Boolean            @default(true)
   steps       WorkflowStep[]
   instances   WorkflowInstance[]
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
 
   @@map("workflows")
 }
 
 model WorkflowStep {
-  id          Int              @id @default(autoincrement())
-  workflowId  Int
-  workflow    Workflow          @relation(fields: [workflowId], references: [id], onDelete: Cascade)
-  order       Int
-  name        String
-  actionType  String           // SEND_SMS, SEND_EMAIL, RUN_AGENT, UPDATE_STATUS, WAIT, APPROVAL, WEBHOOK
-  config      Json             // action-specific config (template, recipient, delay, etc.)
-  instances   WorkflowStepInstance[]
-  createdAt   DateTime         @default(now())
+  id         Int                    @id @default(autoincrement())
+  workflowId Int
+  workflow   Workflow               @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  order      Int
+  name       String
+  actionType String // SEND_SMS, SEND_EMAIL, RUN_AGENT, UPDATE_STATUS, WAIT, APPROVAL, WEBHOOK
+  config     Json // action-specific config (template, recipient, delay, etc.)
+  instances  WorkflowStepInstance[]
+  createdAt  DateTime               @default(now())
 
   @@index([workflowId])
   @@map("workflow_steps")
 }
 
 model WorkflowInstance {
-  id          Int              @id @default(autoincrement())
+  id          Int                    @id @default(autoincrement())
   workflowId  Int
-  workflow    Workflow          @relation(fields: [workflowId], references: [id])
-  entityType  String           // Client, Sale, Policy, Ambassador
+  workflow    Workflow               @relation(fields: [workflowId], references: [id])
+  entityType  String // Client, Sale, Policy, Ambassador
   entityId    Int
-  status      WorkflowStatus   @default(ACTIVE)
-  currentStep Int              @default(0)
-  context     Json?            // runtime data passed between steps
+  status      WorkflowStatus         @default(ACTIVE)
+  currentStep Int                    @default(0)
+  context     Json? // runtime data passed between steps
   steps       WorkflowStepInstance[]
-  startedAt   DateTime         @default(now())
+  startedAt   DateTime               @default(now())
   completedAt DateTime?
   error       String?
 
@@ -843,7 +951,7 @@ model IntegrationConfig {
   name        String            @unique // QLINK, SAGEPAY, NETCASH, SMS_PORTAL, VICIDIALER, GUARDRISK, WATI
   displayName String
   baseUrl     String
-  credentials Json              // encrypted in production
+  credentials Json // encrypted in production
   settings    Json?
   status      IntegrationStatus @default(ACTIVE)
   lastSyncAt  DateTime?
@@ -905,10 +1013,10 @@ model FileExport {
   id          Int         @id @default(autoincrement())
   fileName    String
   filePath    String?
-  direction   String      // INBOUND, OUTBOUND
+  direction   String // INBOUND, OUTBOUND
   entryCount  Int         @default(0)
   description String?
-  importType  String?     // QLINK, SAGEPAY, GUARDRISK, PREMIUM_UPDATE
+  importType  String? // QLINK, SAGEPAY, GUARDRISK, PREMIUM_UPDATE
   status      BatchStatus @default(PENDING)
   createdAt   DateTime    @default(now())
   processedAt DateTime?
@@ -919,17 +1027,17 @@ model FileExport {
 }
 
 model PremiumUpdate {
-  id           Int      @id @default(autoincrement())
-  policyId     Int?
-  clientId     Int?
-  memberId     String?
-  updateType   String   // QUPD, MANUAL
-  oldPremium   Decimal  @db.Decimal(10, 2)
-  newPremium   Decimal  @db.Decimal(10, 2)
-  qlinkResult  String?
-  errorCode    String?
-  smsStatus    String?
-  createdAt    DateTime @default(now())
+  id          Int      @id @default(autoincrement())
+  policyId    Int?
+  clientId    Int?
+  memberId    String?
+  updateType  String // QUPD, MANUAL
+  oldPremium  Decimal  @db.Decimal(10, 2)
+  newPremium  Decimal  @db.Decimal(10, 2)
+  qlinkResult String?
+  errorCode   String?
+  smsStatus   String?
+  createdAt   DateTime @default(now())
 
   @@index([policyId])
   @@map("premium_updates")

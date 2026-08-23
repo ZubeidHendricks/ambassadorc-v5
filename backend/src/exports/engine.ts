@@ -102,10 +102,11 @@ export async function buildMidnightExport(): Promise<MidnightExportResult> {
       });
     }
 
-    // Advance the sales: Persal → 'u' (uploaded), debit order → 't1' (awaiting outcome)
+    // Advance only the external export marker. QA-approved is not an activation:
+    // an admin must explicitly confirm ACTIVE after the policy outcome is known.
     await prisma.sale.updateMany({
       where: { id: { in: rows.map((r) => r.id) } },
-      data: { foxStatus: method === "PERSAL" ? "u" : "t1", status: "ACTIVE" },
+      data: { foxStatus: method === "PERSAL" ? "u" : "t1" },
     });
 
     groups.push({ channel, collectionMethod: method, count: rows.length, fileExportId: fileExport.id, fileName, qlinkBatchId, csv });

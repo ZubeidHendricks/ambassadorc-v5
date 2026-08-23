@@ -173,6 +173,7 @@ export const updatePremiumTierSchema = z.object({
 export const createPolicySchema = z.object({
   clientId: z.number().int().positive("Client ID is required"),
   productId: z.number().int().positive("Product ID is required"),
+  saleId: z.number().int().positive().optional().nullable(),
   premiumAmount: positiveDecimal,
 });
 
@@ -224,6 +225,8 @@ export const createSaleSchema = z.object({
   clientId: z.number().int().positive("Client ID is required"),
   productId: z.number().int().positive("Product ID is required"),
   source: z.string().max(100).optional().nullable(),
+  leadId: z.number().int().positive().optional().nullable(),
+  referralId: z.number().int().positive().optional().nullable(),
 });
 
 // FoxPro Product Capture (Sales Agent capture → QA Bay)
@@ -240,6 +243,8 @@ export const captureSaleSchema = z
     premiumAmount: positiveDecimal.optional(),
     collectionMethod: z.enum(["DEBIT_ORDER", "PERSAL"]),
     source: z.string().max(100).optional().nullable(),
+    leadId: z.number().int().positive().optional().nullable(),
+    referralId: z.number().int().positive().optional().nullable(),
 
     // Client
     title: z.string().max(10).optional().nullable(),

@@ -115,7 +115,9 @@ export default function SubmitReferrals() {
             Submit Referrals
           </CardTitle>
           <CardDescription>
-            Add up to 10 referrals per batch. Earn R100 for every 10 referrals!
+            Add up to 10 referrals per batch. Submission itself does not earn a payment.
+            You earn R100 only after an attributed policy successfully activates, plus one
+            R1,000 monthly bonus at 11 or more successful activations.
           </CardDescription>
         </CardHeader>
         <form onSubmit={handleSubmit}>
