@@ -280,3 +280,17 @@ uri = "file://reports/ambassadorc-e2e-test-report.html"
 type = "text"
 title = "AmbassadorC End-to-End Test Report"
 description = "A consolidated, printable report showing what works, what was tested, screenshot evidence references, validation results, and remaining setup items."
+
+[[outputs]]
+id = "6bnKinwrxNLnFrK8hc4Uy"
+uri = "file://reports/AmbassadorC-User-Manual.pdf"
+type = "pdf"
+title = "AmbassadorC User Manual — PDF"
+description = "A 29-page illustrated user manual created from a Playwright walkthrough of Ambassador, Agent, QA Officer, and Administrator workflows."
+
+[[outputs]]
+id = "f46oc60dl_0lFl0EVp1FG"
+uri = "file://reports/ambassadorc-user-manual.html"
+type = "text"
+title = "AmbassadorC User Manual — Editable HTML"
+description = "The editable, printable source version of the illustrated AmbassadorC user manual."

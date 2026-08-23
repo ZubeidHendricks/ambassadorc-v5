@@ -1,0 +1,722 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AmbassadorC User Manual</title>
+  <style>
+    :root {
+      --navy: #07111f;
+      --blue: #075985;
+      --cyan: #0891b2;
+      --purple: #7c3aed;
+      --ink: #0f172a;
+      --muted: #475569;
+      --line: #dbe4ef;
+      --soft: #f1f5f9;
+      --green: #166534;
+      --green-bg: #dcfce7;
+      --amber: #92400e;
+      --amber-bg: #fef3c7;
+      --red: #991b1b;
+      --red-bg: #fee2e2;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: #eaf0f6;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.55;
+    }
+    main {
+      width: min(1120px, calc(100% - 30px));
+      margin: 24px auto;
+      background: white;
+      box-shadow: 0 24px 70px rgba(15, 23, 42, .12);
+    }
+    .cover {
+      min-height: 760px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 62px;
+      color: white;
+      background:
+        radial-gradient(circle at 80% 16%, rgba(124,58,237,.58), transparent 28%),
+        radial-gradient(circle at 18% 70%, rgba(8,145,178,.38), transparent 32%),
+        linear-gradient(145deg, #020617, #07111f 60%, #0c4a6e);
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+      font-weight: 800;
+      letter-spacing: .01em;
+    }
+    .brand-mark {
+      display: grid;
+      width: 42px;
+      height: 42px;
+      place-items: center;
+      border-radius: 10px;
+      color: white;
+      background: linear-gradient(135deg, #0369a1, #2563eb);
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,.22);
+      font-size: 24px;
+    }
+    .cover h1 {
+      max-width: 820px;
+      margin: 0 0 22px;
+      font-size: 68px;
+      line-height: .98;
+      letter-spacing: -.045em;
+    }
+    .cover .lead {
+      max-width: 760px;
+      color: #cbd5e1;
+      font-size: 22px;
+    }
+    .cover-meta {
+      display: flex;
+      justify-content: space-between;
+      gap: 20px;
+      padding-top: 26px;
+      border-top: 1px solid rgba(255,255,255,.18);
+      color: #cbd5e1;
+    }
+    section {
+      padding: 42px 54px;
+      border-top: 1px solid var(--line);
+    }
+    section.chapter { padding-top: 52px; }
+    h2 {
+      margin: 0 0 18px;
+      color: var(--navy);
+      font-size: 34px;
+      line-height: 1.1;
+      letter-spacing: -.025em;
+    }
+    h3 {
+      margin: 28px 0 10px;
+      color: var(--blue);
+      font-size: 22px;
+    }
+    h4 { margin: 20px 0 8px; font-size: 17px; }
+    p { margin: 8px 0 14px; }
+    .eyebrow {
+      margin-bottom: 10px;
+      color: var(--cyan);
+      font-size: 12px;
+      font-weight: 900;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+    }
+    .intro {
+      max-width: 860px;
+      color: var(--muted);
+      font-size: 18px;
+    }
+    .toc {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      padding: 0;
+      list-style: none;
+      counter-reset: toc;
+    }
+    .toc li {
+      counter-increment: toc;
+      padding: 15px 17px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--soft);
+    }
+    .toc li::before {
+      content: counter(toc, decimal-leading-zero);
+      margin-right: 10px;
+      color: var(--purple);
+      font-weight: 900;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .card {
+      padding: 18px 20px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: #fbfdff;
+    }
+    .card h3, .card h4 { margin-top: 0; }
+    .steps {
+      padding-left: 0;
+      list-style: none;
+      counter-reset: step;
+    }
+    .steps > li {
+      position: relative;
+      min-height: 42px;
+      margin: 0 0 12px;
+      padding: 10px 12px 10px 52px;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      background: #fbfdff;
+      counter-increment: step;
+    }
+    .steps > li::before {
+      content: counter(step);
+      position: absolute;
+      top: 8px;
+      left: 10px;
+      display: grid;
+      width: 30px;
+      height: 30px;
+      place-items: center;
+      border-radius: 50%;
+      color: white;
+      background: var(--blue);
+      font-weight: 800;
+    }
+    .callout {
+      margin: 18px 0;
+      padding: 16px 18px;
+      border-left: 4px solid var(--cyan);
+      border-radius: 0 10px 10px 0;
+      background: #ecfeff;
+    }
+    .callout.warning {
+      border-left-color: #d97706;
+      background: var(--amber-bg);
+    }
+    .callout.danger {
+      border-left-color: #dc2626;
+      background: var(--red-bg);
+    }
+    .screenshot {
+      margin: 24px 0 30px;
+      break-inside: avoid;
+    }
+    .screenshot img {
+      display: block;
+      width: 100%;
+      max-height: 650px;
+      object-fit: contain;
+      object-position: top center;
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      background: #0b1220;
+      box-shadow: 0 12px 28px rgba(15,23,42,.12);
+    }
+    .screenshot figcaption {
+      margin-top: 8px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    table {
+      width: 100%;
+      margin: 16px 0;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+    th, td {
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      text-align: left;
+      vertical-align: top;
+    }
+    th { background: #e7eef6; }
+    code {
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: #e2e8f0;
+      font-size: .93em;
+    }
+    .status {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 850;
+    }
+    .status.green { color: var(--green); background: var(--green-bg); }
+    .status.amber { color: var(--amber); background: var(--amber-bg); }
+    .status.red { color: var(--red); background: var(--red-bg); }
+    .muted { color: var(--muted); }
+    footer {
+      padding: 24px 54px;
+      color: var(--muted);
+      background: var(--soft);
+      border-top: 1px solid var(--line);
+      font-size: 13px;
+    }
+    @media (max-width: 760px) {
+      main { width: 100%; margin: 0; }
+      .cover, section, footer { padding-left: 22px; padding-right: 22px; }
+      .cover h1 { font-size: 48px; }
+      .grid, .toc { grid-template-columns: 1fr; }
+      table { display: block; overflow-x: auto; }
+    }
+    @media print {
+      body { background: white; }
+      main { width: 100%; margin: 0; box-shadow: none; }
+      .cover { min-height: 100vh; break-after: page; }
+      .chapter { break-before: page; }
+      .card, .callout, table, .steps > li { break-inside: avoid; }
+      .screenshot img { max-height: 610px; box-shadow: none; }
+      a { color: inherit; text-decoration: none; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header class="cover">
+    <div class="brand"><span class="brand-mark">A</span> AmbassadorC</div>
+    <div>
+      <div class="eyebrow">Referral operations platform</div>
+      <h1>User Manual</h1>
+      <p class="lead">A practical guide for Ambassadors, Agents, QA Officers, and Administrators—created from a Playwright walkthrough of the live application.</p>
+    </div>
+    <div class="cover-meta">
+      <span>Version 1.0</span>
+      <span>23 August 2026</span>
+      <span>Invitation-only access</span>
+    </div>
+  </header>
+
+  <section>
+    <div class="eyebrow">Start here</div>
+    <h2>About this manual</h2>
+    <p class="intro">This manual explains the screens and workflows visible to each user role. Your menu may contain fewer items depending on your permissions. All screenshots were captured from the running application with temporary test accounts; those accounts were removed after documentation.</p>
+    <ul class="toc">
+      <li>Signing in and navigation</li>
+      <li>Ambassador guide</li>
+      <li>Agent guide</li>
+      <li>QA Officer guide</li>
+      <li>Administrator guide</li>
+      <li>Referral and remuneration rules</li>
+      <li>Status reference</li>
+      <li>Troubleshooting</li>
+    </ul>
+    <div class="callout">
+      <strong>Important:</strong> AmbassadorC does not provide public registration. Accounts are created or invited by programme administrators.
+    </div>
+  </section>
+
+  <section class="chapter">
+    <div class="eyebrow">Chapter 1</div>
+    <h2>Signing in and navigating</h2>
+    <h3>Sign in</h3>
+    <ol class="steps">
+      <li>Open AmbassadorC and select <strong>Sign In</strong> or <strong>Ambassador sign in</strong>.</li>
+      <li>Enter the mobile number attached to your account.</li>
+      <li>Enter your password, then select <strong>Sign In</strong>.</li>
+      <li>The system opens the dashboard or work surface assigned to your role.</li>
+    </ol>
+    <figure class="screenshot">
+      <img src="user-manual-assets/public-login.jpg" alt="AmbassadorC invitation-only login page">
+      <figcaption>Sign-in page: mobile number and password are required. There is no public registration link.</figcaption>
+    </figure>
+    <div class="grid">
+      <div class="card">
+        <h3>Using the sidebar</h3>
+        <p>Select a menu item to open that workspace. The active menu item is highlighted. On smaller screens, use the menu control to open or close navigation.</p>
+      </div>
+      <div class="card">
+        <h3>Signing out</h3>
+        <p>Select <strong>Sign out</strong> at the bottom of the sidebar. Always sign out on shared devices.</p>
+      </div>
+    </div>
+    <h3>Role overview</h3>
+    <table>
+      <thead><tr><th>Role</th><th>Main responsibility</th><th>Typical workspaces</th></tr></thead>
+      <tbody>
+        <tr><td>Ambassador</td><td>Submit referrals and track activation-based earnings.</td><td>Dashboard, Submit Referrals, Referral History, Payments, Leaderboard</td></tr>
+        <tr><td>Agent</td><td>Work assigned leads and capture clients and sales.</td><td>My Dial List, Client Records, Sales Capture</td></tr>
+        <tr><td>QA Officer</td><td>Validate sales and manage repair/export readiness.</td><td>QA Validation, Export &amp; Q-Link, Policies, Documents</td></tr>
+        <tr><td>Administrator</td><td>Oversee operations, payments, reporting, products, workflows, and integrations.</td><td>Operations Center and all administrator workspaces</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="chapter">
+    <div class="eyebrow">Chapter 2</div>
+    <h2>Ambassador guide</h2>
+    <p class="intro">Ambassadors submit referral batches and monitor successful policy activations. Submitting a name does not create an earning; remuneration begins only after an explicitly attributed policy becomes active.</p>
+
+    <h3>Dashboard</h3>
+    <p>Use <strong>My Dashboard</strong> to see referral volume, successful activations, activation earnings, data fees, tier progress, and recent activity.</p>
+    <figure class="screenshot">
+      <img src="user-manual-assets/ambassador-dashboard.png" alt="Ambassador dashboard">
+      <figcaption>Ambassador dashboard showing tier progress and activation-ledger metrics.</figcaption>
+    </figure>
+
+    <h3>Submit a referral batch</h3>
+    <ol class="steps">
+      <li>Open <strong>Submit Referrals</strong>.</li>
+      <li>Enter a clear batch name that helps you identify the submission later.</li>
+      <li>Enter each referral’s name and contact number.</li>
+      <li>Add or remove rows until the batch is complete.</li>
+      <li>Review the details, then select the submission button once.</li>
+      <li>Wait for the success message before leaving the page.</li>
+    </ol>
+    <figure class="screenshot">
+      <img src="user-manual-assets/ambassador-referrals.png" alt="Ambassador referral submission form">
+      <figcaption>Submit Referrals: create one batch containing one or more referral entries.</figcaption>
+    </figure>
+    <div class="callout warning">
+      <strong>No payment on submission:</strong> A referral must be linked through the CRM to a sale and an active policy before it becomes an eligible activation.
+    </div>
+
+    <h3>Review referral history</h3>
+    <ol class="steps">
+      <li>Open <strong>Referral History</strong>.</li>
+      <li>Locate the batch by name or submission date.</li>
+      <li>Expand the batch to view individual referrals.</li>
+      <li>Review each referral’s status. A converted referral remains historically converted even if the policy later lapses.</li>
+    </ol>
+    <figure class="screenshot">
+      <img src="user-manual-assets/ambassador-history.png" alt="Ambassador referral history">
+      <figcaption>Referral History groups entries by batch and displays their current or historical conversion status.</figcaption>
+    </figure>
+
+    <h3>Payments and leaderboard</h3>
+    <div class="grid">
+      <div class="card">
+        <h4>My Payments</h4>
+        <p>Review activation earnings, monthly bonus values, data fees, pending payments, paid totals, and payment history.</p>
+      </div>
+      <div class="card">
+        <h4>Leaderboard</h4>
+        <p>Compare eligible activations and earnings using <strong>All Time</strong>, <strong>This Month</strong>, and <strong>This Week</strong> views.</p>
+      </div>
+    </div>
+    <figure class="screenshot">
+      <img src="user-manual-assets/ambassador-payments.png" alt="Ambassador payments page">
+      <figcaption>My Payments uses the active activation ledger; reversed remuneration is excluded from payable totals.</figcaption>
+    </figure>
+    <figure class="screenshot">
+      <img src="user-manual-assets/ambassador-leaderboard.png" alt="Ambassador leaderboard">
+      <figcaption>Leaderboard filters help compare current and historical performance periods.</figcaption>
+    </figure>
+  </section>
+
+  <section class="chapter">
+    <div class="eyebrow">Chapter 3</div>
+    <h2>Agent guide</h2>
+    <p class="intro">Agents work assigned CRM leads, maintain client records, and capture sales. Agent accounts also retain the Ambassador referral and earnings menu where enabled.</p>
+
+    <h3>Work the dial list</h3>
+    <ol class="steps">
+      <li>Open <strong>My Dial List</strong>.</li>
+      <li>Select <strong>Get Leads</strong> when lead allocation is available.</li>
+      <li>Use <strong>All</strong>, <strong>Pending</strong>, and <strong>Completed</strong> to filter assignments.</li>
+      <li>Open a lead and record the outcome accurately.</li>
+      <li>Complete the required next action before marking the item complete.</li>
+    </ol>
+    <figure class="screenshot">
+      <img src="user-manual-assets/agent-diallist.png" alt="Agent dial list">
+      <figcaption>My Dial List shows assigned work, overall progress, filters, and the Get Leads action.</figcaption>
+    </figure>
+    <div class="callout">
+      If the page says <strong>No leads assigned to you yet</strong>, use Get Leads if available or wait for administrator assignment.
+    </div>
+
+    <h3>Client records</h3>
+    <ol class="steps">
+      <li>Open <strong>Client Records</strong>.</li>
+      <li>Search for the client before creating a new record to avoid duplicates.</li>
+      <li>Open an existing client to verify identity and contact details.</li>
+      <li>Use the Add Client form only when no matching client exists.</li>
+    </ol>
+    <figure class="screenshot">
+      <img src="user-manual-assets/agent-clients.png" alt="Agent client records">
+      <figcaption>Client Records provides search, record review, and client creation controls.</figcaption>
+    </figure>
+
+    <h3>Capture a sale</h3>
+    <ol class="steps">
+      <li>Open <strong>Sales Capture</strong>.</li>
+      <li>Select the correct client and product.</li>
+      <li>Complete all required employment, collection, and product fields.</li>
+      <li>For Persal collections, complete the Persal number and department fields.</li>
+      <li>Review the validation checks. A sale remains <strong>Draft</strong> until required checks pass.</li>
+      <li>Submit the sale into the QA pipeline.</li>
+    </ol>
+    <figure class="screenshot">
+      <img src="user-manual-assets/agent-sales.png" alt="Agent sales capture">
+      <figcaption>Sales Capture displays product information, validation progress, and the current sale status.</figcaption>
+    </figure>
+  </section>
+
+  <section class="chapter">
+    <div class="eyebrow">Chapter 4</div>
+    <h2>QA Officer guide</h2>
+    <p class="intro">QA Officers validate submitted sales, separate passed work from repair or failed work, and monitor export, policy, and document readiness.</p>
+
+    <h3>QA mailbox</h3>
+    <ol class="steps">
+      <li>Open <strong>QA Validation</strong>.</li>
+      <li>Use the <strong>Pending</strong>, <strong>Passed</strong>, <strong>Repair</strong>, <strong>Failed</strong>, and <strong>All</strong> filters.</li>
+      <li>Open a pending item and compare the captured sale against supporting information.</li>
+      <li>Pass compliant work, return correctable work to Repair, or fail invalid work with a clear reason.</li>
+    </ol>
+    <figure class="screenshot">
+      <img src="user-manual-assets/qa-qa.png" alt="QA validation mailbox">
+      <figcaption>QA mailbox filters separate pending, passed, repair, and failed work.</figcaption>
+    </figure>
+
+    <h3>Review the pipeline and lead context</h3>
+    <p>Use <strong>All Leads</strong> and <strong>Lead Pipeline</strong> when you need the referral and CRM context behind a sale.</p>
+    <figure class="screenshot">
+      <img src="user-manual-assets/qa-pipeline.png" alt="QA lead pipeline">
+      <figcaption>The pipeline provides a stage-based view of CRM work.</figcaption>
+    </figure>
+
+    <h3>Export and Q-Link status</h3>
+    <ol class="steps">
+      <li>Open <strong>Export &amp; Q-Link</strong>.</li>
+      <li>Review the status and return reason for each row.</li>
+      <li>Use repair actions for rejected debit-order or export records.</li>
+      <li>Do not treat an export result as policy activation; the linked policy status controls activation.</li>
+    </ol>
+    <figure class="screenshot">
+      <img src="user-manual-assets/qa-export-status.png" alt="QA export and Q-Link status">
+      <figcaption>Export status rows display downstream outcomes and repair actions.</figcaption>
+    </figure>
+
+    <h3>Policies and documents</h3>
+    <p>Use <strong>Policies</strong> to review linked policy records. Use <strong>Document Delivery</strong> to review generated documents and available delivery actions.</p>
+    <figure class="screenshot">
+      <img src="user-manual-assets/qa-policies.png" alt="QA policies page">
+      <figcaption>Policies are the lifecycle authority for sale activation, lapse, and cancellation.</figcaption>
+    </figure>
+    <figure class="screenshot">
+      <img src="user-manual-assets/qa-documents.png" alt="QA document delivery page">
+      <figcaption>Document Delivery provides document-generation and delivery controls where integrations are available.</figcaption>
+    </figure>
+  </section>
+
+  <section class="chapter">
+    <div class="eyebrow">Chapter 5</div>
+    <h2>Administrator guide</h2>
+    <p class="intro">Administrators manage operations, users, products, payments, reporting, exports, automations, integrations, and data support tools.</p>
+
+    <h3>Operations Center</h3>
+    <p>Use the administrator home page for high-level operational metrics and shortcuts into the funnel.</p>
+    <figure class="screenshot">
+      <img src="user-manual-assets/admin-home.png" alt="Administrator operations center">
+      <figcaption>Operations Center provides a consolidated overview for administrators.</figcaption>
+    </figure>
+
+    <h3>Manage agents and assignments</h3>
+    <ol class="steps">
+      <li>Open <strong>Agent Management</strong>.</li>
+      <li>Search or filter users before making changes.</li>
+      <li>Review role, campaign, activity, leads, sales, and status.</li>
+      <li>Use the Admin Lead Dialler to monitor or support allocated lead work.</li>
+    </ol>
+    <figure class="screenshot">
+      <img src="user-manual-assets/admin-agents.png" alt="Administrator agent management">
+      <figcaption>Agent Management displays operational role and performance information.</figcaption>
+    </figure>
+
+    <h3>Monitor leads, clients, sales, and policies</h3>
+    <div class="grid">
+      <div class="card"><h4>All Leads</h4><p>Search and inspect CRM leads and attribution.</p></div>
+      <div class="card"><h4>Lead Pipeline</h4><p>Monitor lead progress by operational stage.</p></div>
+      <div class="card"><h4>Client Records</h4><p>Search, review, and create client records.</p></div>
+      <div class="card"><h4>Sales Capture</h4><p>Review or support sale capture and validation.</p></div>
+      <div class="card"><h4>Policies</h4><p>Manage the authoritative policy lifecycle.</p></div>
+      <div class="card"><h4>QA Validation</h4><p>Review QA queues and outcomes.</p></div>
+    </div>
+    <figure class="screenshot">
+      <img src="user-manual-assets/admin-pipeline.png" alt="Administrator lead pipeline">
+      <figcaption>Lead Pipeline shows the operational funnel across stages.</figcaption>
+    </figure>
+    <figure class="screenshot">
+      <img src="user-manual-assets/admin-clients.png" alt="Administrator client records">
+      <figcaption>Client Records supports search and visible Add Client creation.</figcaption>
+    </figure>
+    <figure class="screenshot">
+      <img src="user-manual-assets/admin-policies.png" alt="Administrator policy list">
+      <figcaption>Policy status is the authority for activation remuneration and linked-sale lifecycle changes.</figcaption>
+    </figure>
+
+    <h3>Ambassador Backend and payments</h3>
+    <ol class="steps">
+      <li>Open <strong>Ambassador Backend</strong>.</li>
+      <li>Select the correct SAST payment period.</li>
+      <li>Review activations, R100 earnings, monthly bonus, data fees, and recipient-profile readiness.</li>
+      <li>Run reconciliation when active, attributed policies are missing eligible ledger rows.</li>
+      <li>Generate due payments only after reviewing the period.</li>
+      <li>Resolve missing FNB recipient information before export.</li>
+      <li>Use <strong>Mark paid</strong> only after payment values and eligible rows have been checked.</li>
+    </ol>
+    <figure class="screenshot">
+      <img src="user-manual-assets/admin-backend.png" alt="Administrator Ambassador Backend">
+      <figcaption>Ambassador Backend is the operational payment and activation-ledger workspace.</figcaption>
+    </figure>
+    <div class="callout warning">
+      <strong>Late activation safeguard:</strong> If a new eligible activation arrives after payment generation, Mark paid is rejected. Regenerate the pending payment so all eligible rows are included.
+    </div>
+    <div class="callout danger">
+      <strong>Paid reversal safeguard:</strong> A lapse or cancellation that affects an already paid earning or monthly bonus requires manual review. Do not bypass this control with direct database changes.
+    </div>
+
+    <h3>Reports</h3>
+    <p>Use <strong>Operations Exports</strong> or <strong>Reports</strong> to download audit and operational workbooks. Activation-ledger reports include earned and reversed history, while active totals exclude reversed values.</p>
+    <figure class="screenshot">
+      <img src="user-manual-assets/admin-reports.png" alt="Administrator reports">
+      <figcaption>Reports and exports provide operational summaries and auditable ledger details.</figcaption>
+    </figure>
+
+    <h3>Products, premium updates, and communications</h3>
+    <ul>
+      <li><strong>Products:</strong> review and maintain available insurance products.</li>
+      <li><strong>Premium Updates:</strong> manage premium-change operations.</li>
+      <li><strong>SMS Center:</strong> review SMS messaging controls and history.</li>
+      <li><strong>Document Delivery:</strong> generate or send documents when the required gateway is connected.</li>
+    </ul>
+    <figure class="screenshot">
+      <img src="user-manual-assets/admin-products.png" alt="Administrator products">
+      <figcaption>Products controls the catalogue used during sales capture.</figcaption>
+    </figure>
+
+    <h3>Workflows, AI Agents, and integrations</h3>
+    <ol class="steps">
+      <li>Open <strong>Workflows</strong> to inspect available automated processes.</li>
+      <li>Open <strong>AI Agents</strong> to review registered operational agents.</li>
+      <li>Open <strong>Integrations</strong> to inspect configured external systems and connection status.</li>
+      <li>Avoid enabling external delivery until credentials and gateway readiness are confirmed.</li>
+    </ol>
+    <figure class="screenshot">
+      <img src="user-manual-assets/admin-workflows.png" alt="Administrator workflows">
+      <figcaption>Workflows lists the configured operational automations.</figcaption>
+    </figure>
+    <figure class="screenshot">
+      <img src="user-manual-assets/admin-integrations.png" alt="Administrator integrations">
+      <figcaption>Integrations shows configured services and their current connection state.</figcaption>
+    </figure>
+
+    <h3>SQL Console and FoxPro Sync</h3>
+    <p>The SQL Console is for controlled, read-only investigation. FoxPro Sync supports downstream or legacy data synchronization.</p>
+    <figure class="screenshot">
+      <img src="user-manual-assets/admin-sql.png" alt="Administrator read-only SQL Console">
+      <figcaption>SQL Console provides presets, schema, history, and a SELECT-only query editor.</figcaption>
+    </figure>
+    <figure class="screenshot">
+      <img src="user-manual-assets/admin-sync.png" alt="Administrator FoxPro Sync">
+      <figcaption>FoxPro Sync provides visibility into synchronization operations.</figcaption>
+    </figure>
+    <div class="callout danger">
+      The SQL Console permits read-only <code>SELECT</code> investigation. Do not use direct database writes to change policy, sale, referral, or payment states.
+    </div>
+  </section>
+
+  <section class="chapter">
+    <div class="eyebrow">Chapter 6</div>
+    <h2>Referral and remuneration rules</h2>
+    <table>
+      <thead><tr><th>Rule</th><th>How the system applies it</th></tr></thead>
+      <tbody>
+        <tr><td>Referral submission</td><td>Creates linked referral and CRM lead records. Submission itself earns R0.</td></tr>
+        <tr><td>Successful activation</td><td>An explicitly attributed linked policy in <code>ACTIVE</code> status creates one R100 earning.</td></tr>
+        <tr><td>Data fee</td><td>A separate R5 data-fee line is recorded per successful activation.</td></tr>
+        <tr><td>Monthly bonus</td><td>One R1,000 bonus is earned when the Ambassador reaches 11 or more eligible activations in the SAST month.</td></tr>
+        <tr><td>Lapse or cancellation</td><td>Unpaid remuneration becomes <code>REVERSED</code> and is removed from operational totals, but remains in the audit ledger.</td></tr>
+        <tr><td>Reactivation after lapse</td><td>The same unique earning row is restored; a duplicate is not created.</td></tr>
+        <tr><td>Historical conversion</td><td>A referral that produced a policy remains <code>CONVERTED</code> even after lapse or cancellation.</td></tr>
+        <tr><td>Paid reversal</td><td>Requires manual review.</td></tr>
+        <tr><td>FNB recipient export</td><td>Requires a complete recipient profile. Missing KYC data is never invented.</td></tr>
+      </tbody>
+    </table>
+    <h3>Lifecycle at a glance</h3>
+    <p><strong>Referral → Lead → Sale → Policy ACTIVE → Earning</strong></p>
+    <p class="muted">The linked policy is the authority. QA approval, export, or debit-order status alone does not create an activation earning.</p>
+  </section>
+
+  <section class="chapter">
+    <div class="eyebrow">Chapter 7</div>
+    <h2>Status reference</h2>
+    <h3>Referral statuses</h3>
+    <table>
+      <thead><tr><th>Status</th><th>Meaning</th></tr></thead>
+      <tbody>
+        <tr><td><span class="status amber">PENDING</span></td><td>Submitted and awaiting CRM progress.</td></tr>
+        <tr><td><span class="status amber">CONTACTED</span></td><td>Contact activity has taken place.</td></tr>
+        <tr><td><span class="status green">CONVERTED</span></td><td>The referral historically produced a linked sale/policy activation.</td></tr>
+        <tr><td><span class="status red">INVALID</span></td><td>The referral cannot proceed because its information or eligibility is invalid.</td></tr>
+      </tbody>
+    </table>
+    <h3>Activation-ledger statuses</h3>
+    <table>
+      <thead><tr><th>Status</th><th>Meaning</th></tr></thead>
+      <tbody>
+        <tr><td><span class="status green">EARNED</span></td><td>Eligible for operational totals and payment processing.</td></tr>
+        <tr><td><span class="status red">REVERSED</span></td><td>Retained for audit but excluded from current payable totals.</td></tr>
+      </tbody>
+    </table>
+    <h3>Payment statuses</h3>
+    <table>
+      <thead><tr><th>Status</th><th>Meaning</th></tr></thead>
+      <tbody>
+        <tr><td><span class="status amber">PENDING</span></td><td>Generated but not yet marked paid.</td></tr>
+        <tr><td><span class="status green">PAID</span></td><td>Payment has been approved as paid and is protected from automatic reversal.</td></tr>
+        <tr><td><span class="status red">CANCELLED</span></td><td>No eligible payable value remains.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="chapter">
+    <div class="eyebrow">Chapter 8</div>
+    <h2>Troubleshooting</h2>
+    <table>
+      <thead><tr><th>What you see</th><th>What it means</th><th>What to do</th></tr></thead>
+      <tbody>
+        <tr><td>Login remains on the sign-in page</td><td>The mobile number/password is incorrect or the account is not provisioned.</td><td>Check the number and password. Contact an administrator if an account is needed.</td></tr>
+        <tr><td>No leads assigned</td><td>The Agent queue is empty.</td><td>Select Get Leads if available or ask an administrator to review assignment.</td></tr>
+        <tr><td>Sale remains Draft</td><td>Required fields or validation checks are incomplete.</td><td>Complete every required field, including Persal fields where applicable.</td></tr>
+        <tr><td>QA mailbox is empty</td><td>No rows currently match the selected filter.</td><td>Try All or another filter; otherwise there is no QA work waiting.</td></tr>
+        <tr><td>Returned export row</td><td>The downstream service rejected the record.</td><td>Read the return reason and use the available repair action.</td></tr>
+        <tr><td>FNB recipient not ready</td><td>Required recipient-profile information is missing.</td><td>Complete and verify the recipient profile; do not guess KYC values.</td></tr>
+        <tr><td>Mark paid is rejected</td><td>Late activations or a ledger mismatch made the pending payment stale.</td><td>Run reconciliation and regenerate the pending payment.</td></tr>
+        <tr><td>Paid reversal blocked</td><td>The earning or bonus is already attached to a paid payment.</td><td>Escalate for manual financial review.</td></tr>
+        <tr><td>Document send unavailable</td><td>The required messaging gateway may not be connected.</td><td>Ask an administrator to confirm integration readiness.</td></tr>
+      </tbody>
+    </table>
+    <div class="callout">
+      When reporting a problem, include your role, the page name, the record identifier, the visible status, and the approximate time. Never send passwords or secret keys.
+    </div>
+  </section>
+
+  <section>
+    <h2>Quick checklist</h2>
+    <div class="grid">
+      <div class="card">
+        <h3>Ambassador</h3>
+        <ul><li>Submit accurate referrals.</li><li>Confirm the batch appears in history.</li><li>Track activations—not submissions—for earnings.</li></ul>
+      </div>
+      <div class="card">
+        <h3>Agent</h3>
+        <ul><li>Work assigned leads.</li><li>Check for existing clients.</li><li>Complete validation before submitting sales.</li></ul>
+      </div>
+      <div class="card">
+        <h3>QA Officer</h3>
+        <ul><li>Use the correct queue filter.</li><li>Record clear repair/fail reasons.</li><li>Do not equate export with activation.</li></ul>
+      </div>
+      <div class="card">
+        <h3>Administrator</h3>
+        <ul><li>Reconcile before generating payments.</li><li>Resolve recipient readiness.</li><li>Regenerate stale pending payments.</li><li>Escalate paid reversals.</li></ul>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    AmbassadorC User Manual · Version 1.0 · Generated from a Playwright walkthrough of the development application · 23 August 2026
+  </footer>
+</main>
+</body>
+</html>
