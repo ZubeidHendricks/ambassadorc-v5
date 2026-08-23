@@ -273,3 +273,10 @@ uri = "file://docs/smartbill-samples/InterimComms_Sample.pdf"
 type = "pdf"
 title = "Interim Communication Letter (sample)"
 description = "Branded ad-hoc client communication letter generated from the Documents page."
+
+[[outputs]]
+id = "BjZ5pQJl87ZiqIzOPyxjn"
+uri = "file://reports/ambassadorc-e2e-test-report.html"
+type = "text"
+title = "AmbassadorC End-to-End Test Report"
+description = "A consolidated, printable report showing what works, what was tested, screenshot evidence references, validation results, and remaining setup items."
