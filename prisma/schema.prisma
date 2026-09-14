@@ -1106,16 +1106,26 @@ model FeedbackImportRow {
 }
 
 model BankDetailRepair {
-  id               Int      @id @default(autoincrement())
-  saleId           Int
-  assignedToId     Int?
-  status           String   @default("OPEN") @db.VarChar(30)
-  reason           String?  @db.VarChar(1000)
-  sourceImportId   Int?
-  resolvedById     Int?
-  resolvedAt       DateTime?
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  id                    Int      @id @default(autoincrement())
+  saleId                Int
+  assignedToId          Int?
+  status                String   @default("OPEN") @db.VarChar(30)
+  reason                String?  @db.VarChar(1000)
+  sourceImportId        Int?
+  resolvedById          Int?
+  resolvedAt            DateTime?
+  callOutcome           String?  @db.VarChar(20)
+  callNotes             String?  @db.VarChar(1000)
+  nextCallAt            DateTime?
+  authorizationReference String? @db.VarChar(255)
+  customerAuthorized    Boolean  @default(false)
+  submittedById         Int?
+  submittedAt           DateTime?
+  qaReviewedById        Int?
+  qaReviewedAt          DateTime?
+  qaReason              String?  @db.VarChar(1000)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 
   sale         Sale              @relation(fields: [saleId], references: [id], onDelete: Cascade)
   bankDetails  SecureBankDetail?
@@ -1129,15 +1139,17 @@ model BankDetailRepair {
 /// Ciphertext only; account numbers are never returned by repair list/detail
 /// APIs or copied into audit metadata.
 model SecureBankDetail {
-  id              Int      @id @default(autoincrement())
-  repairId        Int      @unique
-  bankName        String   @db.VarChar(100)
-  accountLastFour String   @db.Char(4)
-  accountCiphertext String @db.Text
-  branchCodeCiphertext String @db.Text
-  accountType     String   @db.VarChar(30)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id                    Int      @id @default(autoincrement())
+  repairId              Int      @unique
+  bankName              String   @db.VarChar(100)
+  accountLastFour       String   @db.Char(4)
+  accountCiphertext     String   @db.Text
+  branchCodeCiphertext  String   @db.Text
+  accountType            String   @db.VarChar(30)
+  authorizationReference String? @db.VarChar(255)
+  customerAuthorized    Boolean  @default(false)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 
   repair BankDetailRepair @relation(fields: [repairId], references: [id], onDelete: Cascade)
 
@@ -1145,12 +1157,13 @@ model SecureBankDetail {
 }
 
 model BankDetailRepairEvent {
-  id          Int      @id @default(autoincrement())
-  repairId    Int
-  actorId     Int?
-  event       String   @db.VarChar(50)
-  reason      String?  @db.VarChar(1000)
-  createdAt   DateTime @default(now())
+  id                       Int      @id @default(autoincrement())
+  repairId                 Int
+  actorId                  Int?
+  event                    String   @db.VarChar(50)
+  reason                   String?  @db.VarChar(1000)
+  authorizationReference   String?  @db.VarChar(255)
+  createdAt                DateTime @default(now())
 
   repair BankDetailRepair @relation(fields: [repairId], references: [id], onDelete: Cascade)
 

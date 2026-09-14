@@ -2,7 +2,7 @@ import { Router, Response } from "express";
 import crypto from "crypto";
 import { parseString } from "fast-csv";
 import prisma from "../lib/prisma";
-import { encryptBankValue, getBankDetailsEncryptionKey } from "../lib/bank-crypto";
+import { decryptBankValue, encryptBankValue, getBankDetailsEncryptionKey } from "../lib/bank-crypto";
 import { authenticate, AuthRequest } from "../middleware/auth";
 
 const router = Router();
@@ -260,9 +260,14 @@ router.post("/commit", async (req: FeedbackRequest, res: Response) => {
       // applying feedback.  Sorting avoids deadlocks when two files overlap
       // on several sales, and serialises first-import races for the same sale.
       const saleIds = [...new Set(checked.rows.map((row) => row.saleId))].sort((a, b) => a - b);
+      const lockedSaleAgents = new Map<number, number>();
       for (const saleId of saleIds) {
-        const locked = await tx.$queryRawUnsafe<any[]>(`SELECT "id" FROM "sales" WHERE "id"=$1 FOR UPDATE`, saleId);
+        // Read the owner under the same row lock used for the import. The
+        // validation snapshot may be stale if an agent was reassigned after
+        // preview, so never use FeedbackRow.agentId for repair ownership.
+        const locked = await tx.$queryRawUnsafe<any[]>(`SELECT "id","agentId" FROM "sales" WHERE "id"=$1 FOR UPDATE`, saleId);
         if (!locked[0]) throw new Error(`Sale ${saleId} no longer exists.`);
+        lockedSaleAgents.set(saleId, Number(locked[0].agentId));
       }
       const existing = await tx.$queryRawUnsafe<any[]>(`SELECT "id", "rowCount", "committedAt" FROM "feedback_imports" WHERE "provider"=$1 AND "contentHash"=$2 FOR UPDATE`, provider, checked.hash);
       if (existing[0]) return { ...duplicateImportResponse(existing[0]), duplicate: true };
@@ -293,17 +298,60 @@ router.post("/commit", async (req: FeedbackRequest, res: Response) => {
         const effectiveReason = row.outcome === "FAILURE"
           ? row.reason || DEFAULT_FAILURE_REASON
           : row.reason || null;
+        const currentAgentId = lockedSaleAgents.get(row.saleId);
+        if (!Number.isSafeInteger(currentAgentId) || currentAgentId < 1) {
+          throw new Error(`Sale ${row.saleId} has no valid assigned agent.`);
+        }
         await tx.$executeRawUnsafe(`INSERT INTO "feedback_import_rows" ("feedbackImportId","rowNumber","saleId","policyNumber","outcome","externalReference","reason","feedbackAt","sequence") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, importId, row.rowNumber, row.saleId, row.policyNumber || null, row.outcome, row.externalReference || null, row.reason || null, row.feedbackAt, row.sequence);
         await tx.$executeRawUnsafe(`INSERT INTO "sale_export_masters" ("saleId","outcome","provider","externalReference","lastFeedbackAt","reason","feedbackImportId","feedbackSequence","readyForReexport") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false) ON CONFLICT ("saleId") DO UPDATE SET "outcome"=EXCLUDED."outcome","provider"=EXCLUDED."provider","externalReference"=EXCLUDED."externalReference","lastFeedbackAt"=EXCLUDED."lastFeedbackAt","reason"=EXCLUDED."reason","feedbackImportId"=EXCLUDED."feedbackImportId","feedbackSequence"=EXCLUDED."feedbackSequence","readyForReexport"=false,"updatedAt"=CURRENT_TIMESTAMP`, row.saleId, row.outcome, provider, row.externalReference || null, row.feedbackAt, effectiveReason, importId, row.sequence);
-        const active = await tx.$queryRawUnsafe<any[]>(`SELECT "id" FROM "bank_detail_repairs" WHERE "saleId"=$1 AND "status" IN ('OPEN','READY_FOR_REEXPORT','REEXPORTED') ORDER BY "updatedAt" DESC LIMIT 1 FOR UPDATE`, row.saleId);
+        const active = await tx.$queryRawUnsafe<any[]>(`SELECT "id" FROM "bank_detail_repairs" WHERE "saleId"=$1 AND "status" IN ('OPEN','QA_PENDING','READY_FOR_REEXPORT','REEXPORTED') ORDER BY "updatedAt" DESC FOR UPDATE`, row.saleId);
         if (row.outcome === "FAILURE") {
           let repairId = active[0]?.id;
-          if (repairId) await tx.$executeRawUnsafe(`UPDATE "bank_detail_repairs" SET "status"='OPEN',"reason"=$2,"sourceImportId"=$3,"resolvedAt"=NULL,"resolvedById"=NULL,"updatedAt"=CURRENT_TIMESTAMP WHERE "id"=$1`, repairId, effectiveReason, importId);
-          else { const r = await tx.$queryRawUnsafe<any[]>(`INSERT INTO "bank_detail_repairs" ("saleId","assignedToId","status","reason","sourceImportId") VALUES ($1,$2,'OPEN',$3,$4) RETURNING "id"`, row.saleId, row.agentId, effectiveReason, importId); repairId = r[0].id; }
-          await tx.$executeRawUnsafe(`INSERT INTO "bank_detail_repair_events" ("repairId","actorId","event","reason") VALUES ($1,$2,'FAILED_IMPORT',$3)`, repairId, req.feedbackAmbassador!.id, effectiveReason);
+          if (active.length) {
+            // A provider failure invalidates every in-progress submission for
+            // this sale.  Contact, authorization, and submission must be
+            // collected again rather than allowing an old READY row to export.
+            for (const repair of active) {
+              await tx.$executeRawUnsafe(
+                `UPDATE "bank_detail_repairs"
+                    SET "status"='OPEN',"assignedToId"=$2,"reason"=$3,"sourceImportId"=$4,
+                        "resolvedAt"=NULL,"resolvedById"=NULL,
+                        "callOutcome"=NULL,"callNotes"=NULL,"nextCallAt"=NULL,
+                        "authorizationReference"=NULL,"customerAuthorized"=false,
+                        "submittedById"=NULL,"submittedAt"=NULL,
+                        "qaReviewedById"=NULL,"qaReviewedAt"=NULL,"qaReason"=NULL,
+                        "updatedAt"=CURRENT_TIMESTAMP
+                  WHERE "id"=$1`,
+                repair.id,
+                currentAgentId,
+                effectiveReason,
+                importId,
+              );
+              await tx.$executeRawUnsafe(
+                `UPDATE "secure_bank_details"
+                    SET "authorizationReference"=NULL,"customerAuthorized"=false,"updatedAt"=CURRENT_TIMESTAMP
+                  WHERE "repairId"=$1`,
+                repair.id,
+              );
+              await tx.$executeRawUnsafe(
+                `INSERT INTO "bank_detail_repair_events" ("repairId","actorId","event","reason") VALUES ($1,$2,'FAILED_IMPORT',$3)`,
+                repair.id,
+                req.feedbackAmbassador!.id,
+                effectiveReason,
+              );
+            }
+          } else {
+            const r = await tx.$queryRawUnsafe<any[]>(`INSERT INTO "bank_detail_repairs" ("saleId","assignedToId","status","reason","sourceImportId") VALUES ($1,$2,'OPEN',$3,$4) RETURNING "id"`, row.saleId, currentAgentId, effectiveReason, importId);
+            repairId = r[0].id;
+            await tx.$executeRawUnsafe(`INSERT INTO "bank_detail_repair_events" ("repairId","actorId","event","reason") VALUES ($1,$2,'FAILED_IMPORT',$3)`, repairId, req.feedbackAmbassador!.id, effectiveReason);
+          }
         } else if (active[0]) {
-          await tx.$executeRawUnsafe(`UPDATE "bank_detail_repairs" SET "status"='CLOSED',"resolvedAt"=CURRENT_TIMESTAMP,"updatedAt"=CURRENT_TIMESTAMP WHERE "id"=$1`, active[0].id);
-          await tx.$executeRawUnsafe(`INSERT INTO "bank_detail_repair_events" ("repairId","actorId","event","reason") VALUES ($1,$2,'CLOSED_BY_SUCCESS',$3)`, active[0].id, req.feedbackAmbassador!.id, "Provider success feedback");
+          // Success closes every in-progress repair, including a stale
+          // submission left beside a newer ready/re-exported row.
+          for (const repair of active) {
+            await tx.$executeRawUnsafe(`UPDATE "bank_detail_repairs" SET "status"='CLOSED',"resolvedAt"=CURRENT_TIMESTAMP,"updatedAt"=CURRENT_TIMESTAMP WHERE "id"=$1`, repair.id);
+            await tx.$executeRawUnsafe(`INSERT INTO "bank_detail_repair_events" ("repairId","actorId","event","reason") VALUES ($1,$2,'CLOSED_BY_SUCCESS',$3)`, repair.id, req.feedbackAmbassador!.id, "Provider success feedback");
+          }
         }
       }
       const imported = { id: importId, rowCount: checked.rows.length, committedAt: created[0].committedAt, duplicate: false };
@@ -367,10 +415,10 @@ router.get("/master", async (req: FeedbackRequest, res: Response) => {
   conditions.push(`m."lastExportedAt" IS NOT NULL AND m."provider" IN ('NETCASH','QLINK')`);
   const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
   const sortColumn: Record<string, string> = { updatedAt: `COALESCE(m."lastFeedbackAt",s."updatedAt")`, lastFeedbackAt: `m."lastFeedbackAt"`, clientName: `c."lastName"`, outcome: `m."outcome"` };
-  const base = `FROM "sales" s JOIN "clients" c ON c."id"=s."clientId" LEFT JOIN "policies" p ON p."saleId"=s."id" LEFT JOIN "sale_export_masters" m ON m."saleId"=s."id"`;
+  const base = `FROM "sales" s JOIN "clients" c ON c."id"=s."clientId" LEFT JOIN "policies" p ON p."saleId"=s."id" LEFT JOIN "sale_export_masters" m ON m."saleId"=s."id" LEFT JOIN LATERAL (SELECT rr.* FROM "bank_detail_repairs" rr WHERE rr."saleId"=s."id" ORDER BY rr."updatedAt" DESC,rr."id" DESC LIMIT 1) r ON true`;
   const counts = await prisma.$queryRawUnsafe<any[]>(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE m."outcome"='SUCCESS')::int AS success, COUNT(*) FILTER (WHERE m."outcome"='FAILURE')::int AS failure, COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM "bank_detail_repairs" rr WHERE rr."saleId"=s."id" AND rr."status"='OPEN'))::int AS "openRepairs" ${base} ${where}`, ...values);
   const dataValues = [...values, limit, offset];
-  const records = await prisma.$queryRawUnsafe<any[]>(`SELECT s."id" AS "saleId", CONCAT(c."firstName",' ',c."lastName") AS "clientName",p."policyNumber",s."status" AS "saleStatus",m."outcome",m."provider",m."externalReference",m."lastFeedbackAt",m."reason",m."readyForReexport",COALESCE((SELECT r."status" FROM "bank_detail_repairs" r WHERE r."saleId"=s."id" ORDER BY r."updatedAt" DESC LIMIT 1),'') AS "repairStatus" ${base} ${where} ORDER BY ${sortColumn[sortBy]} ${direction} NULLS LAST LIMIT $${dataValues.length - 1} OFFSET $${dataValues.length}`, ...dataValues);
+   const records = await prisma.$queryRawUnsafe<any[]>(`SELECT s."id" AS "saleId", CONCAT(c."firstName",' ',c."lastName") AS "clientName",c."cellphone",p."policyNumber",s."status" AS "saleStatus",m."outcome",m."provider",m."externalReference",m."lastFeedbackAt",m."reason",m."readyForReexport",COALESCE(r."status",'') AS "repairStatus",r."callOutcome",r."callNotes",r."nextCallAt",r."authorizationReference",r."customerAuthorized",r."submittedById",r."submittedAt",r."qaReviewedById",r."qaReviewedAt",r."qaReason",CASE WHEN b."repairId" IS NULL THEN NULL ELSE json_build_object('bankName',b."bankName",'accountLastFour',CONCAT('••••',b."accountLastFour"),'accountType',b."accountType") END AS "bankDetails" ${base} LEFT JOIN "secure_bank_details" b ON b."repairId"=r."id" ${where} ORDER BY ${sortColumn[sortBy]} ${direction} NULLS LAST LIMIT $${dataValues.length - 1} OFFSET $${dataValues.length}`, ...dataValues);
   res.json({ success: true, data: { records, counts: counts[0] ?? { total: 0, success: 0, failure: 0, openRepairs: 0 }, pagination: { page, limit, total: Number(counts[0]?.total ?? 0), totalPages: Math.max(1, Math.ceil(Number(counts[0]?.total ?? 0) / limit)) } } });
 });
 
@@ -379,7 +427,12 @@ router.get("/master/:saleId", async (req: FeedbackRequest, res: Response) => {
   if (!/^\d+$/.test(req.params.saleId) || !Number.isSafeInteger(saleId) || saleId < 1) { res.status(400).json({ success: false, error: "Invalid sale ID." }); return; }
   const sale = await prisma.sale.findUnique({
     where: { id: saleId },
-    select: { agentId: true, exportMaster: { select: { provider: true, lastExportedAt: true } } },
+    select: {
+      agentId: true,
+      client: { select: { cellphone: true } },
+      policy: { select: { policyNumber: true } },
+      exportMaster: { select: { provider: true, lastExportedAt: true } },
+    },
   });
   if (!sale) { res.status(404).json({ success: false, error: "Sale not found." }); return; }
   if (!(isOperations(role) || (role === "AGENT" && sale.agentId === req.feedbackAmbassador!.id))) { res.status(403).json({ success: false, error: "You may only view your own assigned sale records." }); return; }
@@ -389,10 +442,19 @@ router.get("/master/:saleId", async (req: FeedbackRequest, res: Response) => {
   }
   const [feedback, repairs, events] = await Promise.all([
     prisma.$queryRawUnsafe<any[]>(`SELECT f."provider",r."outcome",r."externalReference",r."reason",r."feedbackAt",r."sequence",r."rowNumber",f."sourceName" FROM "feedback_import_rows" r JOIN "feedback_imports" f ON f."id"=r."feedbackImportId" WHERE r."saleId"=$1 ORDER BY r."feedbackAt" DESC,r."sequence" DESC`, saleId),
-    prisma.$queryRawUnsafe<any[]>(`SELECT r."id",r."status",r."reason",r."assignedToId",r."createdAt",r."updatedAt",b."bankName",b."accountLastFour",b."accountType" FROM "bank_detail_repairs" r LEFT JOIN "secure_bank_details" b ON b."repairId"=r."id" WHERE r."saleId"=$1 ORDER BY r."updatedAt" DESC`, saleId),
-    prisma.$queryRawUnsafe<any[]>(`SELECT e."repairId",e."actorId",e."event",e."reason" AS "eventReason",e."createdAt" AS "eventAt" FROM "bank_detail_repair_events" e JOIN "bank_detail_repairs" r ON r."id"=e."repairId" WHERE r."saleId"=$1 ORDER BY e."createdAt" DESC`, saleId),
+    prisma.$queryRawUnsafe<any[]>(`SELECT r."id",r."status",r."reason",r."assignedToId",r."createdAt",r."updatedAt",r."callOutcome",r."callNotes",r."nextCallAt",r."authorizationReference",r."customerAuthorized",r."submittedById",r."submittedAt",r."qaReviewedById",r."qaReviewedAt",r."qaReason",b."bankName",b."accountLastFour",b."accountType" FROM "bank_detail_repairs" r LEFT JOIN "secure_bank_details" b ON b."repairId"=r."id" WHERE r."saleId"=$1 ORDER BY r."updatedAt" DESC`, saleId),
+    prisma.$queryRawUnsafe<any[]>(`SELECT e."repairId",e."actorId",e."event",e."reason" AS "eventReason",e."authorizationReference",e."createdAt" AS "eventAt" FROM "bank_detail_repair_events" e JOIN "bank_detail_repairs" r ON r."id"=e."repairId" WHERE r."saleId"=$1 ORDER BY e."createdAt" DESC`, saleId),
   ]);
-  res.json({ success: true, data: { feedback, repairs: repairs.map((r) => ({ ...r, accountLastFour: r.accountLastFour ? `••••${r.accountLastFour}` : null })), events } });
+  res.json({
+    success: true,
+    data: {
+      cellphone: sale.client.cellphone,
+      policyNumber: sale.policy?.policyNumber ?? null,
+      feedback,
+      repairs: repairs.map((r) => ({ ...r, accountLastFour: r.accountLastFour ? `••••${r.accountLastFour}` : null })),
+      events,
+    },
+  });
 });
 
 export function canAccessRepair(repair: { assignedToId?: unknown; agentId?: unknown }, userId: number, role?: string): boolean {
@@ -448,24 +510,158 @@ router.get("/repairs", async (req: FeedbackRequest, res: Response) => {
   const agentParams: any[] = [];
   const agentClause = role === "AGENT" ? `AND r."assignedToId"=$1 AND s."agentId"=$1` : "";
   if (role === "AGENT") agentParams.push(req.feedbackAmbassador!.id);
-  const repairs = await prisma.$queryRawUnsafe<any[]>(`SELECT r."id",r."saleId",r."assignedToId",r."status",r."reason",r."createdAt",r."updatedAt",c."firstName",c."lastName",m."outcome",m."provider",m."externalReference",b."bankName",b."accountLastFour",b."accountType" FROM "bank_detail_repairs" r JOIN "sales" s ON s."id"=r."saleId" JOIN "clients" c ON c."id"=s."clientId" LEFT JOIN "sale_export_masters" m ON m."saleId"=s."id" LEFT JOIN "secure_bank_details" b ON b."repairId"=r."id" WHERE 1=1 ${agentClause} ORDER BY CASE WHEN r."status"='OPEN' THEN 0 ELSE 1 END,r."updatedAt" DESC`, ...agentParams);
-  res.json({ success: true, data: { repairs: repairs.map((r) => ({ ...r, bankDetails: r.bankName ? { bankName: r.bankName, accountLastFour: `••••${r.accountLastFour}`, accountType: r.accountType } : null })) } });
+  const repairs = await prisma.$queryRawUnsafe<any[]>(`SELECT r."id",r."saleId",r."assignedToId",r."status",r."reason",r."createdAt",r."updatedAt",r."callOutcome",r."callNotes",r."nextCallAt",r."authorizationReference",r."customerAuthorized",r."submittedById",r."submittedAt",r."qaReviewedById",r."qaReviewedAt",r."qaReason",c."firstName",c."lastName",c."cellphone",p."policyNumber",m."outcome",m."provider",m."externalReference",b."bankName",b."accountLastFour",b."accountType" FROM "bank_detail_repairs" r JOIN "sales" s ON s."id"=r."saleId" JOIN "clients" c ON c."id"=s."clientId" LEFT JOIN "policies" p ON p."saleId"=s."id" LEFT JOIN "sale_export_masters" m ON m."saleId"=s."id" LEFT JOIN "secure_bank_details" b ON b."repairId"=r."id" WHERE 1=1 ${agentClause} ORDER BY CASE WHEN r."status"='OPEN' THEN 0 ELSE 1 END,r."updatedAt" DESC`, ...agentParams);
+  const events = repairs.length ? await prisma.$queryRawUnsafe<any[]>(
+    `SELECT "id","repairId","actorId","event","reason","authorizationReference","createdAt"
+       FROM "bank_detail_repair_events" WHERE "repairId"=ANY($1::int[])
+       ORDER BY "createdAt" DESC,"id" DESC`,
+    repairs.map((repair) => repair.id),
+  ) : [];
+  res.json({ success: true, data: { repairs: repairs.map((r) => ({
+    ...r,
+    events: events.filter((event) => event.repairId === r.id),
+    bankDetails: r.bankName ? { bankName: r.bankName, accountLastFour: `••••${r.accountLastFour}`, accountType: r.accountType } : null,
+  })) } });
+});
+
+router.post("/repairs/:id/call-outcome", async (req: FeedbackRequest, res: Response) => {
+  const id = Number(req.params.id);
+  if (!/^\d+$/.test(req.params.id) || !Number.isSafeInteger(id) || id < 1) {
+    res.status(400).json({ success: false, error: "Invalid repair ID." });
+    return;
+  }
+  const outcome = text(req.body?.outcome, 20).toUpperCase();
+  const notes = text(req.body?.notes, 1000);
+  const nextCallValue = req.body?.nextCallAt;
+  if (!["CONTACTED", "CALL_BACK", "DECLINED", "WRONG_NUMBER"].includes(outcome)) {
+    res.status(400).json({ success: false, error: "Outcome must be CONTACTED, CALL_BACK, DECLINED, or WRONG_NUMBER." });
+    return;
+  }
+  if (!notes) {
+    res.status(400).json({ success: false, error: "Call notes are required." });
+    return;
+  }
+  let nextCallAt: Date | null = null;
+  if (nextCallValue !== undefined && nextCallValue !== null && String(nextCallValue).trim()) {
+    const timestamp = new Date(String(nextCallValue)).getTime();
+    if (!Number.isFinite(timestamp)) {
+      res.status(400).json({ success: false, error: "nextCallAt must be a valid datetime." });
+      return;
+    }
+    nextCallAt = new Date(timestamp);
+  }
+  if (outcome === "CALL_BACK" && (!nextCallAt || nextCallAt.getTime() <= Date.now())) {
+    res.status(400).json({ success: false, error: "CALL_BACK requires a future nextCallAt datetime." });
+    return;
+  }
+  if (outcome !== "CALL_BACK" && nextCallAt) {
+    res.status(400).json({ success: false, error: "nextCallAt is only valid for CALL_BACK." });
+    return;
+  }
+  try {
+    await prisma.$transaction(async (tx) => {
+      const repair = await lockRepairForMutation(tx, id, req.feedbackAmbassador!.id, req.feedbackAmbassador?.role, true, "record a call outcome");
+      // A new call outcome starts a new authorization evidence attempt.  The
+      // encrypted account may remain for operational comparison, but it can
+      // never be submitted without a new bank-save authorization reference.
+      await tx.$executeRawUnsafe(
+        `UPDATE "bank_detail_repairs"
+            SET "callOutcome"=$2,"callNotes"=$3,"nextCallAt"=$4,
+                "authorizationReference"=NULL,"customerAuthorized"=false,
+                "submittedById"=NULL,"submittedAt"=NULL,
+                "qaReviewedById"=NULL,"qaReviewedAt"=NULL,"qaReason"=NULL,
+                "resolvedById"=NULL,"resolvedAt"=NULL,
+                "updatedAt"=CURRENT_TIMESTAMP
+          WHERE "id"=$1 AND "status"='OPEN'`,
+        id,
+        outcome,
+        notes,
+        nextCallAt,
+      );
+      await tx.$executeRawUnsafe(
+        `UPDATE "secure_bank_details"
+            SET "authorizationReference"=NULL,"customerAuthorized"=false,"updatedAt"=CURRENT_TIMESTAMP
+          WHERE "repairId"=$1`,
+        id,
+      );
+      await tx.$executeRawUnsafe(
+        `INSERT INTO "bank_detail_repair_events" ("repairId","actorId","event","reason") VALUES ($1,$2,$3,$4)`,
+        id,
+        req.feedbackAmbassador!.id,
+        `CALL_OUTCOME_${outcome}`,
+        notes,
+      );
+      if (repair.status !== "OPEN") throw new RepairMutationError("Only open repairs can record a call outcome.", 409);
+    });
+    res.json({
+      success: true,
+      data: {
+        repairId: id,
+        status: "OPEN",
+        callOutcome: outcome,
+        callNotes: notes,
+        nextCallAt: nextCallAt?.toISOString() ?? null,
+        customerAuthorized: false,
+        authorizationReference: null,
+      },
+    });
+  } catch (error) {
+    if (error instanceof RepairMutationError) { res.status(error.statusCode).json({ success: false, error: error.message }); return; }
+    res.status(500).json({ success: false, error: "Call outcome could not be recorded." });
+  }
 });
 
 router.put("/repairs/:id/bank-details", async (req: FeedbackRequest, res: Response) => {
   const id = Number(req.params.id);
   if (!/^\d+$/.test(req.params.id) || !Number.isSafeInteger(id) || id < 1) { res.status(400).json({ success: false, error: "Invalid repair ID." }); return; }
   const bankName = text(req.body?.bankName, 100); const accountNumber = text(req.body?.accountNumber, 50).replace(/\s/g, ""); const branchCode = text(req.body?.branchCode, 20).replace(/\s/g, ""); const accountType = text(req.body?.accountType, 30);
+  const authorizationReference = text(req.body?.authorizationReference, 255);
+  const customerAuthorized = req.body?.customerAuthorized === true;
   if (bankName.length < 2 || !/^\d{6,20}$/.test(accountNumber) || !/^\d{6,10}$/.test(branchCode) || !["CHEQUE","SAVINGS","TRANSMISSION"].includes(accountType)) { res.status(400).json({ success: false, error: "Provide a bank name, 6–20 digit account number, 6–10 digit branch code, and supported account type." }); return; }
+  if (!authorizationReference || !customerAuthorized) {
+    res.status(400).json({ success: false, error: "Customer authorization and a call recording or mandate reference are required before saving bank details." });
+    return;
+  }
   try {
     await prisma.$transaction(async (tx) => {
-      await lockRepairForMutation(tx, id, req.feedbackAmbassador!.id, req.feedbackAmbassador?.role);
+      const repair = await lockRepairForMutation(tx, id, req.feedbackAmbassador!.id, req.feedbackAmbassador?.role);
+      if (repair.callOutcome !== "CONTACTED") {
+        throw new RepairMutationError("Bank details may only be captured after a CONTACTED call outcome.", 409);
+      }
       const k = getBankDetailsEncryptionKey();
       if (!k) throw new RepairMutationError("Bank-detail secure storage is not configured.", 503);
-      await tx.$executeRawUnsafe(`INSERT INTO "secure_bank_details" ("repairId","bankName","accountLastFour","accountCiphertext","branchCodeCiphertext","accountType") VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT ("repairId") DO UPDATE SET "bankName"=EXCLUDED."bankName","accountLastFour"=EXCLUDED."accountLastFour","accountCiphertext"=EXCLUDED."accountCiphertext","branchCodeCiphertext"=EXCLUDED."branchCodeCiphertext","accountType"=EXCLUDED."accountType","updatedAt"=CURRENT_TIMESTAMP`, id, bankName, accountNumber.slice(-4), encryptBankValue(accountNumber, k), encryptBankValue(branchCode, k), accountType);
-      await tx.$executeRawUnsafe(`INSERT INTO "bank_detail_repair_events" ("repairId","actorId","event") VALUES ($1,$2,'BANK_DETAILS_SAVED')`, id, req.feedbackAmbassador!.id);
+      await tx.$executeRawUnsafe(
+        `INSERT INTO "secure_bank_details" ("repairId","bankName","accountLastFour","accountCiphertext","branchCodeCiphertext","accountType","authorizationReference","customerAuthorized")
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+         ON CONFLICT ("repairId") DO UPDATE
+           SET "bankName"=EXCLUDED."bankName","accountLastFour"=EXCLUDED."accountLastFour",
+               "accountCiphertext"=EXCLUDED."accountCiphertext","branchCodeCiphertext"=EXCLUDED."branchCodeCiphertext",
+               "accountType"=EXCLUDED."accountType","authorizationReference"=EXCLUDED."authorizationReference",
+               "customerAuthorized"=EXCLUDED."customerAuthorized","updatedAt"=CURRENT_TIMESTAMP`,
+        id,
+        bankName,
+        accountNumber.slice(-4),
+        encryptBankValue(accountNumber, k),
+        encryptBankValue(branchCode, k),
+        accountType,
+        authorizationReference,
+        customerAuthorized,
+      );
+      await tx.$executeRawUnsafe(
+        `UPDATE "bank_detail_repairs"
+            SET "authorizationReference"=$2,"customerAuthorized"=true,"updatedAt"=CURRENT_TIMESTAMP
+          WHERE "id"=$1 AND "status"='OPEN'`,
+        id,
+        authorizationReference,
+      );
+      await tx.$executeRawUnsafe(
+        `INSERT INTO "bank_detail_repair_events" ("repairId","actorId","event","authorizationReference") VALUES ($1,$2,'BANK_DETAILS_SAVED',$3)`,
+        id,
+        req.feedbackAmbassador!.id,
+        authorizationReference,
+      );
     });
-    res.json({ success: true, data: { repairId: id, bankDetails: { bankName, accountLastFour: `••••${accountNumber.slice(-4)}`, accountType } } });
+    res.json({ success: true, data: { repairId: id, authorizationReference, customerAuthorized, bankDetails: { bankName, accountLastFour: `••••${accountNumber.slice(-4)}`, accountType } } });
   } catch (error) {
     if (error instanceof RepairMutationError) { res.status(error.statusCode).json({ success: false, error: error.message }); return; }
     res.status(500).json({ success: false, error: "Bank details could not be saved." });
@@ -477,24 +673,153 @@ router.post("/repairs/:id/resolve", async (req: FeedbackRequest, res: Response) 
   if (!/^\d+$/.test(req.params.id) || !Number.isSafeInteger(id) || id < 1) { res.status(400).json({ success: false, error: "Invalid repair ID." }); return; }
   const reason = text(req.body?.reason, 1000);
   if (!reason) { res.status(400).json({ success: false, error: "A resolution reason is required." }); return; }
-  if (req.body?.customerAuthorized !== true) { res.status(400).json({ success: false, error: "Confirm customer authorization for debit-order collection before resolving." }); return; }
   try {
     await prisma.$transaction(async (tx) => {
-      const repair = await lockRepairForMutation(tx, id, req.feedbackAmbassador!.id, req.feedbackAmbassador?.role, true, "resolve");
-      const details = await tx.$queryRawUnsafe<any[]>(`SELECT "id" FROM "secure_bank_details" WHERE "repairId"=$1 FOR UPDATE`, id);
+      const repair = await lockRepairForMutation(tx, id, req.feedbackAmbassador!.id, req.feedbackAmbassador?.role, true, "submit");
+      if (repair.callOutcome !== "CONTACTED") {
+        throw new RepairMutationError("A CONTACTED call outcome is required before submitting this repair for QA.", 409);
+      }
+      if (repair.customerAuthorized !== true || !text(repair.authorizationReference, 255)) {
+        throw new RepairMutationError("Customer authorization and its evidence reference are required before QA submission.", 409);
+      }
+      const details = await tx.$queryRawUnsafe<any[]>(`SELECT "id","accountCiphertext","branchCodeCiphertext","authorizationReference","customerAuthorized" FROM "secure_bank_details" WHERE "repairId"=$1 FOR UPDATE`, id);
       if (!details[0]) throw new RepairMutationError("Save valid bank details before resolving this repair.", 409);
-      await tx.$executeRawUnsafe(`UPDATE "bank_detail_repairs" SET "status"='READY_FOR_REEXPORT',"resolvedAt"=CURRENT_TIMESTAMP,"resolvedById"=$2,"updatedAt"=CURRENT_TIMESTAMP WHERE "id"=$1 AND "status"='OPEN'`, id, req.feedbackAmbassador!.id);
-      // Corrected bank details must travel through the debit-order/Netcash
-      // export path, even when the original sale was a Q-Link/PERSAL sale.
-      await tx.$executeRawUnsafe(`UPDATE "sales" SET "collectionMethod"='DEBIT_ORDER',"updatedAt"=CURRENT_TIMESTAMP WHERE "id"=$1`, repair.saleId);
-      await tx.$executeRawUnsafe(`INSERT INTO "sale_export_masters" ("saleId","readyForReexport") VALUES ($1,true) ON CONFLICT ("saleId") DO UPDATE SET "readyForReexport"=true,"updatedAt"=CURRENT_TIMESTAMP`, repair.saleId);
-      await tx.$executeRawUnsafe(`INSERT INTO "bank_detail_repair_events" ("repairId","actorId","event","reason") VALUES ($1,$2,'READY_FOR_REEXPORT',$3)`, id, req.feedbackAmbassador!.id, reason);
-      await tx.$executeRawUnsafe(`INSERT INTO "bank_detail_repair_events" ("repairId","actorId","event","reason") VALUES ($1,$2,'DEBIT_ORDER_AUTHORIZATION_CONFIRMED','Operator confirmed customer authorization for debit-order collection')`, id, req.feedbackAmbassador!.id);
+      if (details[0].customerAuthorized !== true || details[0].authorizationReference !== repair.authorizationReference) {
+        throw new RepairMutationError("Saved bank details are missing matching authorization evidence.", 409);
+      }
+      await tx.$executeRawUnsafe(
+        `UPDATE "bank_detail_repairs"
+            SET "status"='QA_PENDING',"submittedById"=$2,"submittedAt"=CURRENT_TIMESTAMP,
+                "resolvedAt"=NULL,"resolvedById"=NULL,"qaReviewedById"=NULL,
+                "qaReviewedAt"=NULL,"qaReason"=NULL,"updatedAt"=CURRENT_TIMESTAMP
+          WHERE "id"=$1 AND "status"='OPEN'`,
+        id,
+        req.feedbackAmbassador!.id,
+      );
+      await tx.$executeRawUnsafe(
+        `INSERT INTO "bank_detail_repair_events" ("repairId","actorId","event","reason","authorizationReference") VALUES ($1,$2,'SUBMITTED_FOR_QA',$3,$4)`,
+        id,
+        req.feedbackAmbassador!.id,
+        reason,
+        repair.authorizationReference,
+      );
     });
-    res.json({ success: true, data: { repairId: id, status: "READY_FOR_REEXPORT", collectionMethod: "DEBIT_ORDER", notice: "Corrected bank details will be included in the debit-order export." } });
+    res.json({ success: true, data: { repairId: id, status: "QA_PENDING", submittedById: req.feedbackAmbassador!.id, submittedAt: new Date().toISOString(), notice: "Repair submitted for QA review; it is not exportable until approved." } });
   } catch (error) {
     if (error instanceof RepairMutationError) { res.status(error.statusCode).json({ success: false, error: error.message }); return; }
-    res.status(500).json({ success: false, error: "Repair could not be marked ready." });
+    res.status(500).json({ success: false, error: "Repair could not be submitted for QA." });
+  }
+});
+
+router.post("/repairs/:id/qa", async (req: FeedbackRequest, res: Response) => {
+  const id = Number(req.params.id);
+  if (!/^\d+$/.test(req.params.id) || !Number.isSafeInteger(id) || id < 1) {
+    res.status(400).json({ success: false, error: "Invalid repair ID." });
+    return;
+  }
+  const decision = text(req.body?.decision, 20).toUpperCase();
+  const reason = text(req.body?.reason, 1000);
+  if (!["APPROVE", "RETURN"].includes(decision)) {
+    res.status(400).json({ success: false, error: "Decision must be APPROVE or RETURN." });
+    return;
+  }
+  if (decision === "RETURN" && !reason) {
+    res.status(400).json({ success: false, error: "A reason is required when returning a repair." });
+    return;
+  }
+  if (!isOperations(req.feedbackAmbassador?.role)) {
+    res.status(403).json({ success: false, error: "Only admin or QA users can review bank repairs." });
+    return;
+  }
+  try {
+    await prisma.$transaction(async (tx) => {
+      const repair = await lockRepairForMutation(tx, id, req.feedbackAmbassador!.id, req.feedbackAmbassador?.role, false, "review");
+      if (repair.status !== "QA_PENDING") {
+        throw new RepairMutationError("Only repairs submitted for QA can be reviewed.", 409);
+      }
+      const details = await tx.$queryRawUnsafe<any[]>(
+        `SELECT "id","bankName","accountLastFour","accountCiphertext","branchCodeCiphertext","accountType","authorizationReference","customerAuthorized"
+           FROM "secure_bank_details" WHERE "repairId"=$1 FOR UPDATE`,
+        id,
+      );
+      if (decision === "APPROVE") {
+        if (repair.callOutcome !== "CONTACTED" || repair.customerAuthorized !== true || !text(repair.authorizationReference, 255)) {
+          throw new RepairMutationError("Approval requires a CONTACTED call and explicit authorization evidence.", 409);
+        }
+        if (!details[0] || details[0].customerAuthorized !== true || details[0].authorizationReference !== repair.authorizationReference) {
+          throw new RepairMutationError("Approval requires saved bank details with matching authorization evidence.", 409);
+        }
+        const key = getBankDetailsEncryptionKey();
+        if (!key) throw new RepairMutationError("Bank-detail secure storage is not configured.", 503);
+        let accountNumber = "";
+        let branchCode = "";
+        try {
+          accountNumber = decryptBankValue(details[0].accountCiphertext, key);
+          branchCode = decryptBankValue(details[0].branchCodeCiphertext, key);
+        } catch {
+          throw new RepairMutationError("Saved bank details could not be verified.", 409);
+        }
+        if (!/^\d{6,20}$/.test(accountNumber) || !/^\d{6,10}$/.test(branchCode) || details[0].accountLastFour !== accountNumber.slice(-4)) {
+          throw new RepairMutationError("Saved bank details failed validation.", 409);
+        }
+        await tx.$executeRawUnsafe(
+          `UPDATE "bank_detail_repairs"
+              SET "status"='READY_FOR_REEXPORT',"resolvedById"=$2,"resolvedAt"=CURRENT_TIMESTAMP,
+                  "qaReviewedById"=$2,"qaReviewedAt"=CURRENT_TIMESTAMP,"qaReason"=$3,
+                  "updatedAt"=CURRENT_TIMESTAMP
+            WHERE "id"=$1 AND "status"='QA_PENDING'`,
+          id,
+          req.feedbackAmbassador!.id,
+          reason || null,
+        );
+        // Corrected details use the debit-order/Netcash path only after QA
+        // approval, never at submission time.
+        await tx.$executeRawUnsafe(`UPDATE "sales" SET "collectionMethod"='DEBIT_ORDER',"updatedAt"=CURRENT_TIMESTAMP WHERE "id"=$1`, repair.saleId);
+        await tx.$executeRawUnsafe(
+          `INSERT INTO "sale_export_masters" ("saleId","readyForReexport") VALUES ($1,true)
+           ON CONFLICT ("saleId") DO UPDATE SET "readyForReexport"=true,"updatedAt"=CURRENT_TIMESTAMP`,
+          repair.saleId,
+        );
+        await tx.$executeRawUnsafe(
+          `INSERT INTO "bank_detail_repair_events" ("repairId","actorId","event","reason","authorizationReference") VALUES ($1,$2,'QA_APPROVED',$3,$4)`,
+          id,
+          req.feedbackAmbassador!.id,
+          reason || "Repair approved for corrected export",
+          repair.authorizationReference,
+        );
+      } else {
+        await tx.$executeRawUnsafe(
+          `UPDATE "bank_detail_repairs"
+              SET "status"='OPEN',"qaReviewedById"=$2,"qaReviewedAt"=CURRENT_TIMESTAMP,
+                  "qaReason"=$3,"resolvedById"=NULL,"resolvedAt"=NULL,
+                  "submittedById"=NULL,"submittedAt"=NULL,"updatedAt"=CURRENT_TIMESTAMP
+            WHERE "id"=$1 AND "status"='QA_PENDING'`,
+          id,
+          req.feedbackAmbassador!.id,
+          reason,
+        );
+        await tx.$executeRawUnsafe(
+          `UPDATE "sale_export_masters" SET "readyForReexport"=false,"updatedAt"=CURRENT_TIMESTAMP WHERE "saleId"=$1`,
+          repair.saleId,
+        );
+        await tx.$executeRawUnsafe(`INSERT INTO "bank_detail_repair_events" ("repairId","actorId","event","reason") VALUES ($1,$2,'QA_RETURNED',$3)`, id, req.feedbackAmbassador!.id, reason);
+      }
+    });
+    res.json({
+      success: true,
+      data: {
+        repairId: id,
+        decision,
+        status: decision === "APPROVE" ? "READY_FOR_REEXPORT" : "OPEN",
+        qaReviewedById: req.feedbackAmbassador!.id,
+        qaReviewedAt: new Date().toISOString(),
+        qaReason: reason || null,
+        ...(decision === "APPROVE" ? { collectionMethod: "DEBIT_ORDER", readyForReexport: true } : { readyForReexport: false }),
+      },
+    });
+  } catch (error) {
+    if (error instanceof RepairMutationError) { res.status(error.statusCode).json({ success: false, error: error.message }); return; }
+    res.status(500).json({ success: false, error: "Repair QA review could not be saved." });
   }
 });
 

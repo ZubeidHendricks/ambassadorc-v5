@@ -115,14 +115,39 @@ export async function buildMidnightExport(): Promise<MidnightExportResult> {
             SELECT 1 FROM "quality_checks" q
              WHERE q."saleId"=s."id" AND q."status"='PASSED'
           )
-          AND (
-            s."foxStatus" IS NULL
-            OR s."foxStatus" NOT IN ('u','t1')
-            OR EXISTS (
-              SELECT 1 FROM "sale_export_masters" m
-               WHERE m."saleId"=s."id" AND m."readyForReexport"=true
-            )
-          )
+           AND (
+             (
+               NOT EXISTS (
+                 SELECT 1 FROM "sale_export_masters" m
+                  WHERE m."saleId"=s."id" AND m."readyForReexport"=true
+               )
+               AND NOT EXISTS (
+                 SELECT 1 FROM "bank_detail_repairs" r
+                  WHERE r."saleId"=s."id"
+                    AND r."status" IN ('OPEN','QA_PENDING','READY_FOR_REEXPORT','REEXPORTED')
+               )
+               AND (s."foxStatus" IS NULL OR s."foxStatus" NOT IN ('u','t1'))
+             )
+             OR EXISTS (
+               SELECT 1
+                 FROM "sale_export_masters" m
+                WHERE m."saleId"=s."id"
+                  AND m."readyForReexport"=true
+                  AND EXISTS (
+                    SELECT 1
+                      FROM (
+                        SELECT r."status",r."qaReviewedById",r."qaReviewedAt"
+                          FROM "bank_detail_repairs" r
+                         WHERE r."saleId"=s."id"
+                         ORDER BY r."updatedAt" DESC,r."id" DESC
+                         LIMIT 1
+                      ) latest
+                     WHERE latest."status"='READY_FOR_REEXPORT'
+                       AND latest."qaReviewedById" IS NOT NULL
+                       AND latest."qaReviewedAt" IS NOT NULL
+                  )
+             )
+           )
         ORDER BY s."id"
         FOR UPDATE OF s SKIP LOCKED`,
     );
@@ -159,9 +184,23 @@ export async function buildMidnightExport(): Promise<MidnightExportResult> {
     // Only a master explicitly marked for re-export may contribute decrypted
     // bank data. Ordinary first exports never read or expose account numbers.
     const reexportMasters = await tx.$queryRawUnsafe<Array<{ saleId: number }>>(
-      `SELECT "saleId"
-         FROM "sale_export_masters"
-        WHERE "saleId"=ANY($1::int[]) AND "readyForReexport"=true`,
+      `SELECT m."saleId"
+         FROM "sale_export_masters" m
+        WHERE m."saleId"=ANY($1::int[])
+          AND m."readyForReexport"=true
+          AND EXISTS (
+            SELECT 1
+              FROM (
+                SELECT r."status",r."qaReviewedById",r."qaReviewedAt"
+                  FROM "bank_detail_repairs" r
+                 WHERE r."saleId"=m."saleId"
+                 ORDER BY r."updatedAt" DESC,r."id" DESC
+                 LIMIT 1
+              ) latest
+             WHERE latest."status"='READY_FOR_REEXPORT'
+               AND latest."qaReviewedById" IS NOT NULL
+               AND latest."qaReviewedAt" IS NOT NULL
+          )`,
       saleIds,
     );
     const reexportIds = reexportMasters.map((row) => Number(row.saleId));
@@ -171,6 +210,12 @@ export async function buildMidnightExport(): Promise<MidnightExportResult> {
              FROM "bank_detail_repairs" r
              JOIN "secure_bank_details" b ON b."repairId"=r."id"
             WHERE r."saleId"=ANY($1::int[]) AND r."status"='READY_FOR_REEXPORT'
+              AND r."qaReviewedById" IS NOT NULL AND r."qaReviewedAt" IS NOT NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM "bank_detail_repairs" newer
+                 WHERE newer."saleId"=r."saleId"
+                   AND (newer."updatedAt",newer."id") > (r."updatedAt",r."id")
+              )
             ORDER BY r."saleId",r."updatedAt" DESC
             FOR UPDATE OF r,b`,
           reexportIds,

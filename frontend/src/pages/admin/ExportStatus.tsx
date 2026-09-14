@@ -9,6 +9,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { useAuth } from '@/context/AuthContext'
 import {
   commitExportFeedback,
   downloadExportFile,
@@ -19,6 +20,8 @@ import {
   getExportMasterDetail,
   getFeedbackImports,
   previewExportFeedback,
+  recordRepairCallOutcome,
+  reviewBankRepairQa,
   resolveBankRepair,
   runMidnightExport,
   saveRepairBankDetails,
@@ -30,10 +33,15 @@ import {
   type FeedbackPreviewRow,
   type FeedbackProvider,
   type RepairBankDetailsPayload,
+  type RepairCallOutcome,
+  type RepairQaDecision,
 } from '@/lib/api'
 
 type AccountType = RepairBankDetailsPayload['accountType']
-type BankForm = Omit<RepairBankDetailsPayload, 'accountType'> & { accountType: AccountType }
+type BankForm = Omit<RepairBankDetailsPayload, 'accountType' | 'customerAuthorized' | 'authorizationReference'> & {
+  accountType: AccountType
+  authorizationReference: string
+}
 type Notice = { type: 'success' | 'error' | 'info'; message: string }
 type Action = 'preview' | 'commit' | 'export' | null
 
@@ -42,6 +50,7 @@ const emptyBank: BankForm = {
   accountNumber: '',
   branchCode: '',
   accountType: 'CHEQUE',
+  authorizationReference: '',
 }
 
 const emptyMaster: ExportMasterResult = {
@@ -69,8 +78,24 @@ function isOpenRepair(status: string) {
   return status.toUpperCase() === 'OPEN'
 }
 
+function localDateTime(value?: string | null) {
+  if (!value) return ''
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return ''
+  const offset = parsed.getTimezoneOffset() * 60000
+  return new Date(parsed.getTime() - offset).toISOString().slice(0, 16)
+}
+
+function callbackDue(value?: string | null) {
+  if (!value) return false
+  const time = new Date(value).getTime()
+  return Number.isFinite(time) && time <= Date.now()
+}
+
 function waitingRepairMessage(status: string) {
   switch (status.toUpperCase()) {
+    case 'QA_PENDING':
+      return 'Submitted to QA. Bank details are locked until a QA officer approves or returns this repair.'
     case 'READY_FOR_REEXPORT':
       return 'Bank details are saved. This repair is waiting for the next generated Netcash file and provider feedback.'
     case 'REEXPORTED':
@@ -118,6 +143,8 @@ function NoticeBanner({ notice, onDismiss }: { notice: Notice; onDismiss: () => 
 }
 
 export default function ExportStatus() {
+  const { user } = useAuth()
+  const isQaReviewer = user?.role === 'ADMIN' || user?.role === 'QA_OFFICER'
   const [provider, setProvider] = useState<FeedbackProvider>('NETCASH')
   const [content, setContent] = useState('')
   const [sourceName, setSourceName] = useState('')
@@ -146,6 +173,11 @@ export default function ExportStatus() {
   const [bank, setBank] = useState<BankForm>(emptyBank)
   const [resolution, setResolution] = useState('')
   const [customerAuthorizationConfirmed, setCustomerAuthorizationConfirmed] = useState(false)
+  const [authorizationReference, setAuthorizationReference] = useState('')
+  const [callOutcome, setCallOutcome] = useState<RepairCallOutcome | ''>('')
+  const [callNotes, setCallNotes] = useState('')
+  const [nextCallAt, setNextCallAt] = useState('')
+  const [callSaving, setCallSaving] = useState<number | null>(null)
   const [bankSaving, setBankSaving] = useState<number | null>(null)
   const [resolving, setResolving] = useState<number | null>(null)
   const [downloadingFile, setDownloadingFile] = useState<number | null>(null)
@@ -246,10 +278,16 @@ export default function ExportStatus() {
     setDetail(null)
     setDetailLoading(true)
     try {
-      setDetail(await getExportMasterDetail(saleId))
+      const loaded = await getExportMasterDetail(saleId)
+      const currentRepair = loaded.repairs[0]
+      setDetail(loaded)
       setBank(emptyBank)
       setResolution('')
-      setCustomerAuthorizationConfirmed(false)
+      setAuthorizationReference(currentRepair?.authorizationReference || '')
+      setCustomerAuthorizationConfirmed(currentRepair?.customerAuthorized === true)
+      setCallOutcome(currentRepair?.callOutcome || '')
+      setCallNotes(currentRepair?.callNotes || '')
+      setNextCallAt(localDateTime(currentRepair?.nextCallAt))
     } catch (error) {
       setNotice({ type: 'error', message: errorMessage(error, 'Could not load the sale audit.') })
     } finally {
@@ -258,6 +296,14 @@ export default function ExportStatus() {
   }
 
   async function saveBank(repair: BankRepair, detailRepairId?: number) {
+    if (!isOpenRepair(repair.status) || callOutcome !== 'CONTACTED') {
+      setNotice({ type: 'error', message: 'Record a CONTACTED call outcome before capturing bank details.' })
+      return
+    }
+    if (!customerAuthorizationConfirmed || !authorizationReference.trim()) {
+      setNotice({ type: 'error', message: 'Record clear customer consent and a call recording or mandate reference before saving bank details.' })
+      return
+    }
     const validationError = bankValidationError(bank)
     if (validationError) {
       setNotice({ type: 'error', message: validationError })
@@ -270,6 +316,8 @@ export default function ExportStatus() {
       accountNumber: bank.accountNumber.replace(/\s/g, ''),
       branchCode: bank.branchCode.replace(/\s/g, ''),
       accountType: bank.accountType,
+      customerAuthorized: true,
+      authorizationReference: authorizationReference.trim(),
     }
     try {
       await saveRepairBankDetails(repair.id, payload)
@@ -305,17 +353,64 @@ export default function ExportStatus() {
     await refresh().catch(() => undefined)
   }
 
+  async function recordOutcome(repair: BankRepair) {
+    if (!isOpenRepair(repair.status)) {
+      setNotice({ type: 'error', message: 'Call outcomes can only be recorded while a repair is OPEN.' })
+      return
+    }
+    if (!callOutcome) {
+      setNotice({ type: 'error', message: 'Choose a call outcome.' })
+      return
+    }
+    if (!callNotes.trim()) {
+      setNotice({ type: 'error', message: 'Enter call notes before saving the call outcome.' })
+      return
+    }
+    const callback = callOutcome === 'CALL_BACK' && nextCallAt ? new Date(nextCallAt) : null
+    if (callOutcome === 'CALL_BACK' && (!callback || Number.isNaN(callback.getTime()) || callback.getTime() <= Date.now())) {
+      setNotice({ type: 'error', message: 'Choose a future date and time for a callback.' })
+      return
+    }
+    setCallSaving(repair.id)
+    setNotice(null)
+    try {
+      await recordRepairCallOutcome(repair.id, {
+        outcome: callOutcome,
+        notes: callNotes.trim() || undefined,
+        nextCallAt: callback ? callback.toISOString() : undefined,
+      })
+      setAuthorizationReference('')
+      setCustomerAuthorizationConfirmed(false)
+      setBank((current) => ({ ...current, accountNumber: '', branchCode: '' }))
+      setNotice({ type: 'success', message: `Call outcome saved for repair ${repair.id}.` })
+    } catch (error) {
+      setNotice({ type: 'error', message: errorMessage(error, 'Call outcome could not be saved.') })
+      return
+    } finally {
+      setCallSaving(null)
+    }
+    await refresh().catch(() => undefined)
+  }
+
   async function resolve(repair: BankRepair) {
     const reason = resolution.trim()
     if (!reason) {
-      setNotice({ type: 'error', message: 'Enter a resolution reason before marking this repair ready.' })
+      setNotice({ type: 'error', message: 'Enter a submission reason before sending this repair to QA.' })
+      return
+    }
+    if (callOutcome !== 'CONTACTED') {
+      setNotice({ type: 'error', message: 'Only CONTACTED calls can be submitted with bank details.' })
       return
     }
     if (!customerAuthorizationConfirmed) {
       setNotice({
         type: 'error',
-        message: 'Confirm that the customer authorised debit-order collection before marking this repair ready.',
+        message: 'Confirm clear customer authorization before submitting this repair to QA.',
       })
+      return
+    }
+    if (!authorizationReference.trim()) {
+      setNotice({ type: 'error', message: 'Enter the call recording or mandate reference used to evidence customer authorization.' })
       return
     }
     setResolving(repair.id)
@@ -324,14 +419,43 @@ export default function ExportStatus() {
       await resolveBankRepair(repair.id, reason, customerAuthorizationConfirmed)
       setNotice({
         type: 'success',
-        message: `Repair ${repair.id} is ready for the next generated call file. No provider file was sent.`,
+        message: `Repair ${repair.id} was submitted to QA. It is not ready for re-export until QA approves it.`,
       })
       setDetail(null)
       setBank(emptyBank)
       setResolution('')
       setCustomerAuthorizationConfirmed(false)
+      setAuthorizationReference('')
+      setCallOutcome('')
+      setCallNotes('')
+      setNextCallAt('')
     } catch (error) {
-      setNotice({ type: 'error', message: errorMessage(error, 'Repair could not be marked ready.') })
+      setNotice({ type: 'error', message: errorMessage(error, 'Repair could not be submitted to QA.') })
+      return
+    } finally {
+      setResolving(null)
+    }
+    await refresh().catch(() => undefined)
+  }
+
+  async function review(repairId: number, decision: RepairQaDecision, reason: string) {
+    if (!isQaReviewer || !reason.trim()) {
+      setNotice({ type: 'error', message: 'A QA reason is required.' })
+      return
+    }
+    setResolving(repairId)
+    setNotice(null)
+    try {
+      await reviewBankRepairQa(repairId, decision, reason.trim())
+      setNotice({
+        type: 'success',
+        message: decision === 'APPROVE'
+          ? `Repair ${repairId} approved by QA and ready for re-export.`
+          : `Repair ${repairId} returned to OPEN for agent correction.`,
+      })
+      setDetail(null)
+    } catch (error) {
+      setNotice({ type: 'error', message: errorMessage(error, 'QA decision could not be saved.') })
       return
     } finally {
       setResolving(null)
@@ -379,8 +503,8 @@ export default function ExportStatus() {
     }
   }
 
-  const openRepairs = repairs.filter((repair) => repair.status !== 'CLOSED')
-  const isBusy = action !== null || refreshing || bankSaving !== null || resolving !== null
+  const openRepairs = repairs
+  const isBusy = action !== null || refreshing || bankSaving !== null || callSaving !== null || resolving !== null
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
@@ -622,6 +746,25 @@ export default function ExportStatus() {
               <Count label="Provider failure" value={master.counts.failure} />
               <Count label="Open repairs" value={master.counts.openRepairs} />
             </div>
+            <div className="mt-2 grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
+              <Count label="QA pending" value={master.records.filter((record) => record.repairStatus === 'QA_PENDING').length} />
+              <Count label="Callbacks due" value={master.records.filter((record) => callbackDue(record.nextCallAt)).length} />
+              <Count label="Ready for re-export" value={master.records.filter((record) => record.repairStatus === 'READY_FOR_REEXPORT').length} />
+              <Count label="Re-exported" value={master.records.filter((record) => record.repairStatus === 'REEXPORTED').length} />
+            </div>
+            {master.records.some((record) => record.repairStatus === 'QA_PENDING') && (
+              <button
+                type="button"
+                className="mt-3 w-full rounded border border-violet-300 bg-violet-50 p-3 text-left text-sm text-violet-950 hover:bg-violet-100"
+                onClick={() => {
+                  setPage(1)
+                  setRepairFilter('QA_PENDING')
+                }}
+              >
+                <b>QA_PENDING requires review.</b> Select this notice to show submitted repairs awaiting an
+                ADMIN or QA officer decision. Agents cannot approve repairs.
+              </button>
+            )}
             <div className="mt-4 flex flex-wrap items-end gap-2">
               <div>
                 <label htmlFor="master-search" className="block text-xs font-medium text-gray-700">
@@ -672,7 +815,10 @@ export default function ExportStatus() {
                 >
                   <option value="">All repairs</option>
                   <option value="OPEN">Open repairs</option>
+                  <option value="QA_PENDING">QA pending</option>
                   <option value="READY">Ready for next generated file</option>
+                  <option value="REEXPORTED">Re-exported</option>
+                  <option value="CLOSED">Closed</option>
                 </select>
               </div>
               <div>
@@ -699,6 +845,7 @@ export default function ExportStatus() {
                     <th scope="col" className="p-2">Sale / client</th>
                     <th scope="col">Policy</th>
                     <th scope="col">Outcome</th>
+                    <th scope="col">Call / callback</th>
                     <th scope="col">Provider reference</th>
                     <th scope="col">Feedback</th>
                     <th scope="col">Repair</th>
@@ -708,9 +855,20 @@ export default function ExportStatus() {
                 <tbody>
                   {master.records.map((record) => (
                     <tr key={record.saleId} className="border-b">
-                      <td className="p-2">#{record.saleId} {record.clientName}</td>
+                      <td className="p-2">
+                        <div>#{record.saleId} {record.clientName}</div>
+                        <div className="text-xs text-gray-500">{record.cellphone || 'No cellphone'}</div>
+                      </td>
                       <td>{record.policyNumber || '—'}</td>
                       <td>{record.outcome || 'PENDING'}</td>
+                      <td>
+                        {record.callOutcome || '—'}
+                        {record.nextCallAt && (
+                          <div className={callbackDue(record.nextCallAt) ? 'font-semibold text-red-700' : 'text-blue-700'}>
+                            {new Date(record.nextCallAt).toLocaleString()}
+                          </div>
+                        )}
+                      </td>
                       <td>{record.provider || '—'} {record.externalReference || ''}</td>
                       <td>{record.reason || '—'}</td>
                       <td>{record.repairStatus || (record.readyForReexport ? 'READY_FOR_REEXPORT' : '—')}</td>
@@ -729,7 +887,7 @@ export default function ExportStatus() {
                   ))}
                   {!master.records.length && (
                     <tr>
-                      <td colSpan={7} className="p-5 text-center text-sm text-gray-500">
+                      <td colSpan={8} className="p-5 text-center text-sm text-gray-500">
                         No records match these filters.
                       </td>
                     </tr>
@@ -764,14 +922,16 @@ export default function ExportStatus() {
             <h2 className="font-semibold">3. Bank-detail repair queue</h2>
             <p className="text-sm text-gray-600">
               A provider failure creates a repair for the sale’s call-centre agent. Only OPEN repairs can
-              be edited or resolved. READY_FOR_REEXPORT and REEXPORTED repairs are shown while they await
-              the next batch or provider feedback; provider success closes a repair.
+              be edited or submitted to QA. QA_PENDING repairs are locked until an ADMIN or QA officer
+              approves or returns them. READY_FOR_REEXPORT and REEXPORTED repairs await the next batch or
+              provider feedback; provider success closes a repair.
             </p>
             <div className="mt-3 space-y-2">
               {openRepairs.map((repair) => (
                 <div key={repair.id} className="rounded border p-3">
                   <b>#{repair.saleId} {repair.firstName} {repair.lastName}</b> — {repair.status}
                   {repair.reason && ` · ${repair.reason}`}
+                  {repair.qaReason && <p className="mt-1 text-sm text-amber-900">QA reason: {repair.qaReason}</p>}
                   {repair.collectionMethod && (
                     <span className="ml-2 text-xs text-gray-600">
                       Collection: {repair.collectionMethod === 'PERSAL' ? 'Q-Link / Persal' : repair.collectionMethod}
@@ -797,7 +957,7 @@ export default function ExportStatus() {
                   </Button>
                 </div>
               ))}
-              {!openRepairs.length && <p className="text-sm text-gray-500">No open bank-detail repairs.</p>}
+              {!openRepairs.length && <p className="text-sm text-gray-500">No bank-detail repairs.</p>}
             </div>
           </section>
 
@@ -869,6 +1029,10 @@ export default function ExportStatus() {
                   setBank(emptyBank)
                   setResolution('')
                   setCustomerAuthorizationConfirmed(false)
+                  setAuthorizationReference('')
+                  setCallOutcome('')
+                  setCallNotes('')
+                  setNextCallAt('')
                 }}
                 aria-label="Close sale feedback audit"
               >
@@ -896,6 +1060,19 @@ export default function ExportStatus() {
                 reason: repair.reason,
                 firstName: '',
                 lastName: '',
+                cellphone: repair.cellphone,
+                policyNumber: repair.policyNumber || detail.policyNumber,
+                callOutcome: repair.callOutcome,
+                callNotes: repair.callNotes,
+                nextCallAt: repair.nextCallAt,
+                callHistory: repair.callHistory,
+                authorizationReference: repair.authorizationReference,
+                customerAuthorized: repair.customerAuthorized,
+                submittedById: repair.submittedById,
+                submittedAt: repair.submittedAt,
+                qaReviewedById: repair.qaReviewedById,
+                qaReviewedAt: repair.qaReviewedAt,
+                qaReason: repair.qaReason,
               }
               const editable = isOpenRepair(repair.status)
               const saving = bankSaving === repair.id
@@ -903,7 +1080,46 @@ export default function ExportStatus() {
               return (
                 <div key={repair.id} className="mt-4 rounded border p-3">
                   <h3 className="font-semibold">Repair #{repair.id}: {repair.status}</h3>
+                  <div className="mt-2 grid gap-1 text-sm text-gray-700 sm:grid-cols-2">
+                    <p><b>Cellphone:</b> {repair.cellphone || detail.cellphone || 'Not available'}</p>
+                    <p><b>Policy:</b> {repair.policyNumber || detail.policyNumber || 'Not available'}</p>
+                  </div>
                   <p className="text-sm">{repair.reason || 'Provider requires bank-detail repair.'}</p>
+                  {repair.callOutcome && (
+                    <p className="mt-1 text-sm text-blue-700">
+                      Latest call: <b>{repair.callOutcome}</b>{repair.callNotes ? ` — ${repair.callNotes}` : ''}
+                    </p>
+                  )}
+                  {repair.nextCallAt && (
+                    <p className={`mt-1 text-sm ${callbackDue(repair.nextCallAt) ? 'font-semibold text-red-700' : 'text-blue-700'}`}>
+                      Next callback: {new Date(repair.nextCallAt).toLocaleString()}
+                      {callbackDue(repair.nextCallAt) ? ' (due)' : ''}
+                    </p>
+                  )}
+                  {repair.submittedAt && (
+                    <p className="mt-1 text-xs text-gray-600">Submitted to QA: {new Date(repair.submittedAt).toLocaleString()}</p>
+                  )}
+                  {repair.qaReviewedAt && (
+                    <p className="mt-1 text-xs text-gray-600">QA reviewed: {new Date(repair.qaReviewedAt).toLocaleString()}</p>
+                  )}
+                  {repair.qaReason && (
+                    <p className="mt-2 rounded border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900">
+                      QA reason: {repair.qaReason}
+                    </p>
+                  )}
+                  {repair.callHistory && repair.callHistory.length > 0 && (
+                    <details className="mt-2 rounded border p-2 text-xs">
+                      <summary className="cursor-pointer font-semibold">Call outcome history ({repair.callHistory.length})</summary>
+                      <ul className="mt-2 space-y-1">
+                        {repair.callHistory.map((entry, index) => (
+                          <li key={`${entry.createdAt || index}-${entry.outcome}`}>
+                            {entry.outcome} · {entry.notes || 'No notes'} · {entry.createdAt ? new Date(entry.createdAt).toLocaleString() : 'Unknown time'}
+                            {entry.nextCallAt ? ` · callback ${new Date(entry.nextCallAt).toLocaleString()}` : ''}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
                   {repair.collectionMethod && (
                     <p className="mt-1 text-xs text-gray-600">
                       Collection method: {repair.collectionMethod === 'PERSAL' ? 'Q-Link / Persal' : repair.collectionMethod}
@@ -916,9 +1132,18 @@ export default function ExportStatus() {
                     </p>
                   )}
                   {!editable && (
-                    <p className="mt-2 rounded bg-amber-50 p-2 text-sm text-amber-900" role="status">
-                      {waitingRepairMessage(repair.status)}
-                    </p>
+                    <>
+                      <p className="mt-2 rounded bg-amber-50 p-2 text-sm text-amber-900" role="status">
+                        {waitingRepairMessage(repair.status)}
+                      </p>
+                      {isQaReviewer && repair.status === 'QA_PENDING' && (
+                        <QaDecisionPanel
+                          repairId={repair.id}
+                          busy={resolvingRepair}
+                          onSubmit={(decision, reason) => void review(repair.id, decision, reason)}
+                        />
+                      )}
+                    </>
                   )}
                   {repair.events.length > 0 && (
                     <div className="mt-3">
@@ -928,6 +1153,7 @@ export default function ExportStatus() {
                           <li key={`${event.event}-${event.eventAt || event.createdAt || index}`}>
                             {event.event}
                             {event.reason ? ` — ${event.reason}` : ''}
+                            {event.authorizationReference ? ` — Authorization: ${event.authorizationReference}` : ''}
                             {(event.eventAt || event.createdAt) && ` · ${new Date(event.eventAt || event.createdAt || '').toLocaleString()}`}
                           </li>
                         ))}
@@ -936,6 +1162,66 @@ export default function ExportStatus() {
                   )}
                   {editable && (
                     <>
+                      <div className="mt-3 rounded border border-blue-200 bg-blue-50 p-3">
+                        <h4 className="font-semibold text-blue-950">1. Record the customer call</h4>
+                        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                          <div>
+                            <label htmlFor={`detail-call-outcome-${repair.id}`} className="block text-sm font-medium text-gray-700">
+                              Call outcome
+                            </label>
+                            <select
+                              id={`detail-call-outcome-${repair.id}`}
+                              className="mt-1 w-full rounded border p-2"
+                              value={callOutcome}
+                              onChange={(event) => {
+                                const outcome = event.target.value as RepairCallOutcome | ''
+                                setCallOutcome(outcome)
+                                if (outcome !== 'CALL_BACK') setNextCallAt('')
+                              }}
+                              disabled={isBusy}
+                            >
+                              <option value="">Choose an outcome</option>
+                              <option value="CONTACTED">CONTACTED — customer reached</option>
+                              <option value="CALL_BACK">CALL_BACK — schedule another call</option>
+                              <option value="DECLINED">DECLINED</option>
+                              <option value="WRONG_NUMBER">WRONG_NUMBER</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label htmlFor={`detail-next-call-${repair.id}`} className="block text-sm font-medium text-gray-700">
+                              Next callback (required for CALL_BACK)
+                            </label>
+                            <input
+                              id={`detail-next-call-${repair.id}`}
+                              type="datetime-local"
+                              className="mt-1 w-full rounded border p-2"
+                              value={nextCallAt}
+                              onChange={(event) => setNextCallAt(event.target.value)}
+                              disabled={isBusy || callOutcome !== 'CALL_BACK'}
+                            />
+                          </div>
+                        </div>
+                        <label htmlFor={`detail-call-notes-${repair.id}`} className="mt-2 block text-sm font-medium text-gray-700">
+                          Call notes
+                        </label>
+                        <textarea
+                          id={`detail-call-notes-${repair.id}`}
+                          className="mt-1 min-h-16 w-full rounded border p-2"
+                          value={callNotes}
+                          onChange={(event) => setCallNotes(event.target.value)}
+                          disabled={isBusy}
+                        />
+                        <Button className="mt-2" variant="outline" onClick={() => void recordOutcome(repairRecord)} disabled={isBusy || !callOutcome || !callNotes.trim()}>
+                          {callSaving === repair.id && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+                          {callSaving === repair.id ? 'Saving call…' : 'Save call outcome'}
+                        </Button>
+                      </div>
+                      {callOutcome !== 'CONTACTED' ? (
+                        <p className="mt-3 rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                          Bank details stay locked until the first call outcome is CONTACTED.
+                        </p>
+                      ) : (
+                      <>
                       <div className="mt-3 grid gap-2 sm:grid-cols-2">
                         <div>
                           <label htmlFor={`detail-bank-name-${repair.id}`} className="block text-sm font-medium text-gray-700">
@@ -998,11 +1284,31 @@ export default function ExportStatus() {
                         Account numbers must be 6–20 digits and branch codes 6–10 digits. Values are encrypted
                         for secure storage; only a masked account suffix remains visible after saving.
                       </p>
+                      <label htmlFor={`detail-authorization-${repair.id}`} className="mt-2 block text-sm font-medium text-gray-700">
+                        Authorization reference (call recording or mandate reference)
+                      </label>
+                      <input
+                        id={`detail-authorization-${repair.id}`}
+                        className="mt-1 w-full rounded border p-2"
+                        value={authorizationReference}
+                        onChange={(event) => setAuthorizationReference(event.target.value)}
+                        disabled={isBusy}
+                      />
+                      <label className="mt-2 flex items-start gap-2 text-sm text-gray-700">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5"
+                          checked={customerAuthorizationConfirmed}
+                          onChange={(event) => setCustomerAuthorizationConfirmed(event.target.checked)}
+                          disabled={isBusy}
+                        />
+                        <span>I clearly confirmed the customer authorises debit-order collection and recorded that consent.</span>
+                      </label>
                       <Button
                         className="mt-2"
                         variant="outline"
                         onClick={() => void saveBank(repairRecord, repair.id)}
-                        disabled={saving || resolvingRepair || refreshing}
+                        disabled={saving || resolvingRepair || refreshing || !customerAuthorizationConfirmed || !authorizationReference.trim()}
                       >
                         {saving && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
                         {saving ? 'Saving…' : 'Save bank details (masked after save)'}
@@ -1012,17 +1318,17 @@ export default function ExportStatus() {
                           id={`detail-resolution-help-${repair.id}`}
                           className="rounded border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900"
                         >
-                          Resolution switches collection to debit order (Netcash), including failed Q-Link /
-                          Persal sales. Confirm customer authorization before continuing.
+                           Submit this repair to QA. Only QA approval can move it to READY_FOR_REEXPORT
+                           and switch collection to debit order (Netcash).
                         </p>
                         <label htmlFor={`detail-resolution-${repair.id}`} className="mt-3 block text-sm font-medium text-gray-700">
-                          Resolution reason
+                           Submission reason
                         </label>
                         <textarea
                           id={`detail-resolution-${repair.id}`}
                           aria-describedby={`detail-resolution-help-${repair.id}`}
                           className="mt-1 min-h-16 w-full rounded border p-2"
-                          placeholder="Explain why this repair is ready"
+                           placeholder="Explain what was corrected and why it is ready for QA"
                           value={resolution}
                           onChange={(event) => setResolution(event.target.value)}
                         />
@@ -1033,17 +1339,19 @@ export default function ExportStatus() {
                             checked={customerAuthorizationConfirmed}
                             onChange={(event) => setCustomerAuthorizationConfirmed(event.target.checked)}
                           />
-                          <span>I confirm the customer has authorised debit-order collection.</span>
+                           <span>I confirm the customer has clearly authorised debit-order collection.</span>
                         </label>
                         <Button
                           className="mt-2"
                           onClick={() => void resolve(repairRecord)}
-                          disabled={saving || resolvingRepair || refreshing || !customerAuthorizationConfirmed}
+                           disabled={saving || resolvingRepair || refreshing || !customerAuthorizationConfirmed || !authorizationReference.trim() || !repair.bankDetails && !repair.accountLastFour}
                         >
                           {resolvingRepair && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                          {resolvingRepair ? 'Preparing Netcash re-export…' : 'Ready for Netcash re-export'}
+                           {resolvingRepair ? 'Submitting to QA…' : 'Submit to QA'}
                         </Button>
                       </div>
+                      </>
+                      )}
                     </>
                   )}
                 </div>
@@ -1061,6 +1369,42 @@ function Count({ label, value }: { label: string; value: number | undefined }) {
     <div className="rounded bg-gray-50 p-3">
       <div className="text-xl font-bold">{Number(value || 0).toLocaleString()}</div>
       <div className="text-xs text-gray-600">{label}</div>
+    </div>
+  )
+}
+
+function QaDecisionPanel({
+  repairId,
+  busy,
+  onSubmit,
+}: {
+  repairId: number
+  busy: boolean
+  onSubmit: (decision: RepairQaDecision, reason: string) => void
+}) {
+  const [reason, setReason] = useState('')
+  return (
+    <div className="mt-3 rounded border border-violet-200 bg-violet-50 p-3">
+      <h4 className="font-semibold text-violet-950">QA decision</h4>
+      <label htmlFor={`detail-qa-reason-${repairId}`} className="mt-2 block text-sm font-medium text-gray-700">
+        QA reason (required)
+      </label>
+      <textarea
+        id={`detail-qa-reason-${repairId}`}
+        className="mt-1 min-h-16 w-full rounded border p-2"
+        value={reason}
+        onChange={(event) => setReason(event.target.value)}
+        disabled={busy}
+        placeholder="Explain the approval or correction required"
+      />
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button onClick={() => onSubmit('APPROVE', reason)} disabled={busy || !reason.trim()}>
+          {busy ? 'Saving…' : 'Approve for re-export'}
+        </Button>
+        <Button variant="outline" onClick={() => onSubmit('RETURN', reason)} disabled={busy || !reason.trim()}>
+          Return to agent
+        </Button>
+      </div>
     </div>
   )
 }

@@ -1211,19 +1211,50 @@ export async function downloadExportFile(id: number, fileName = `export-${id}.cs
 }
 
 export type FeedbackProvider = 'NETCASH' | 'QLINK'
+export type RepairCallOutcome = 'CONTACTED' | 'CALL_BACK' | 'DECLINED' | 'WRONG_NUMBER'
+export type RepairStatus = 'OPEN' | 'QA_PENDING' | 'READY_FOR_REEXPORT' | 'REEXPORTED' | 'CLOSED'
+export type RepairQaDecision = 'APPROVE' | 'RETURN'
 export interface FeedbackPreviewRow { rowNumber: number; saleId: number; policyNumber?: string; outcome: 'SUCCESS' | 'FAILURE'; externalReference?: string; reason?: string; feedbackAt: string; sequence: number }
 export interface BankRepair {
   id: number
   saleId: number
   assignedToId: number | null
-  status: string
+  status: RepairStatus | string
   reason: string | null
   firstName: string
   lastName: string
+  cellphone?: string | null
+  policyNumber?: string | null
   provider?: string
   outcome?: string
   collectionMethod?: 'DEBIT_ORDER' | 'PERSAL' | string | null
   bankDetails?: { bankName: string; accountLastFour: string; accountType: string } | null
+  callOutcome?: RepairCallOutcome | null
+  callNotes?: string | null
+  nextCallAt?: string | null
+  callHistory?: RepairCallHistoryEntry[]
+  authorizationReference?: string | null
+  customerAuthorized?: boolean
+  submittedById?: number | null
+  submittedAt?: string | null
+  qaReviewedById?: number | null
+  qaReviewedAt?: string | null
+  qaReason?: string | null
+  qaHistory?: RepairQaHistoryEntry[]
+  events?: ExportMasterRepairEvent[]
+}
+export interface RepairCallHistoryEntry {
+  outcome: RepairCallOutcome
+  notes?: string | null
+  nextCallAt?: string | null
+  actorId?: number | null
+  createdAt?: string | null
+}
+export interface RepairQaHistoryEntry {
+  decision: RepairQaDecision
+  reason: string
+  actorId?: number | null
+  createdAt?: string | null
 }
 export interface FeedbackImport {
   id: number
@@ -1237,6 +1268,7 @@ export interface FeedbackImport {
 export interface ExportMasterRecord {
   saleId: number
   clientName: string
+  cellphone?: string | null
   policyNumber?: string | null
   saleStatus?: string | null
   outcome?: string | null
@@ -1246,6 +1278,16 @@ export interface ExportMasterRecord {
   reason?: string | null
   readyForReexport?: boolean
   repairStatus?: string | null
+  callOutcome?: RepairCallOutcome | null
+  callNotes?: string | null
+  nextCallAt?: string | null
+  authorizationReference?: string | null
+  customerAuthorized?: boolean
+  submittedById?: number | null
+  submittedAt?: string | null
+  qaReviewedById?: number | null
+  qaReviewedAt?: string | null
+  qaReason?: string | null
 }
 export interface ExportMasterResult {
   records: ExportMasterRecord[]
@@ -1264,14 +1306,31 @@ export interface ExportMasterFeedbackAudit {
 }
 export interface ExportMasterRepair {
   id: number
-  status: string
+  status: RepairStatus | string
   reason: string | null
   assignedToId: number | null
+  saleId?: number
+  firstName?: string | null
+  lastName?: string | null
+  cellphone?: string | null
+  policyNumber?: string | null
   collectionMethod?: 'DEBIT_ORDER' | 'PERSAL' | string | null
   bankName?: string | null
   accountLastFour?: string | null
   accountType?: string | null
   bankDetails?: { bankName: string; accountLastFour: string; accountType: string } | null
+  callOutcome?: RepairCallOutcome | null
+  callNotes?: string | null
+  nextCallAt?: string | null
+  callHistory?: RepairCallHistoryEntry[]
+  authorizationReference?: string | null
+  customerAuthorized?: boolean
+  submittedById?: number | null
+  submittedAt?: string | null
+  qaReviewedById?: number | null
+  qaReviewedAt?: string | null
+  qaReason?: string | null
+  qaHistory?: RepairQaHistoryEntry[]
   events: ExportMasterRepairEvent[]
   /** Legacy flattened event fields accepted while older deployments roll forward. */
   event?: string | null
@@ -1279,6 +1338,7 @@ export interface ExportMasterRepair {
   eventAt?: string | null
 }
 export interface ExportMasterRepairEvent {
+  authorizationReference?: string | null
   id?: number
   actorId?: number | null
   event: string
@@ -1288,8 +1348,12 @@ export interface ExportMasterRepairEvent {
 }
 export interface ExportMasterDetail {
   saleId: number
+  cellphone?: string | null
+  policyNumber?: string | null
+  clientName?: string | null
   feedback: ExportMasterFeedbackAudit[]
   repairs: ExportMasterRepair[]
+  events?: Array<ExportMasterRepairEvent & { repairId?: number }>
 }
 
 export async function previewExportFeedback(provider: FeedbackProvider, content: string) {
@@ -1329,7 +1393,18 @@ export async function getExportMasterDetail(saleId: number): Promise<ExportMaste
     }
     return unique
   }, [])
-  return { ...res.data!, saleId: res.data!.saleId ?? saleId, repairs }
+  const events = (res.data!.events ?? []).map((event) => ({
+    ...event,
+    reason: event.reason ?? (event as ExportMasterRepairEvent & { eventReason?: string | null }).eventReason,
+  }))
+  const repairsWithEvents = repairs.map((repair) => ({
+    ...repair,
+    events: [
+      ...repair.events,
+      ...events.filter((event) => event.repairId === repair.id),
+    ],
+  }))
+  return { ...res.data!, saleId: res.data!.saleId ?? saleId, repairs: repairsWithEvents, events }
 }
 export async function getBankRepairs(): Promise<BankRepair[]> {
   const res = await request<{ repairs: BankRepair[] }>('/export-feedback/repairs')
@@ -1338,6 +1413,8 @@ export async function getBankRepairs(): Promise<BankRepair[]> {
 export interface RepairBankDetailsResponse {
   repairId: number
   bankDetails: { bankName: string; accountLastFour: string; accountType: string }
+  customerAuthorized?: boolean
+  authorizationReference?: string
 }
 
 export interface RepairBankDetailsPayload {
@@ -1345,10 +1422,23 @@ export interface RepairBankDetailsPayload {
   accountNumber: string
   branchCode: string
   accountType: 'CHEQUE' | 'SAVINGS' | 'TRANSMISSION'
+  customerAuthorized: true
+  authorizationReference: string
 }
 
 export async function saveRepairBankDetails(id: number, data: RepairBankDetailsPayload): Promise<RepairBankDetailsResponse> {
   const res = await request<RepairBankDetailsResponse>(`/export-feedback/repairs/${id}/bank-details`, { method: 'PUT', body: JSON.stringify(data) })
+  return res.data!
+}
+export async function recordRepairCallOutcome(id: number, payload: {
+  outcome: RepairCallOutcome
+  notes?: string
+  nextCallAt?: string
+}) {
+  const res = await request<BankRepair>(`/export-feedback/repairs/${id}/call-outcome`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
   return res.data!
 }
 export async function resolveBankRepair(id: number, reason: string, customerAuthorized: boolean) {
@@ -1358,6 +1448,16 @@ export async function resolveBankRepair(id: number, reason: string, customerAuth
   })
   return res.data!
 }
+/** The legacy resolve route now records a QA submission; it never makes a repair ready. */
+export const submitRepairToQa = resolveBankRepair
+export async function reviewBankRepairQa(id: number, decision: RepairQaDecision, reason: string) {
+  const res = await request<BankRepair>(`/export-feedback/repairs/${id}/qa`, {
+    method: 'POST',
+    body: JSON.stringify({ decision, reason }),
+  })
+  return res.data!
+}
+export const reviewRepairQa = reviewBankRepairQa
 export async function downloadFeedbackTemplate(provider: FeedbackProvider) {
   const token = getToken()
   const response = await fetch(`${API_BASE}/export-feedback/template?provider=${provider}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })

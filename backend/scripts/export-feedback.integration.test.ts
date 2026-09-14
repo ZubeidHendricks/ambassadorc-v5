@@ -295,7 +295,7 @@ async function main() {
     });
 
     const saleDefinitions = [
-      { label: "atomic", saleStatus: "QA_PENDING" as const, collectionMethod: "DEBIT_ORDER" },
+      { label: "atomic", saleStatus: "QA_PENDING" as const, collectionMethod: "PERSAL" },
       { label: "concurrency", saleStatus: "QA_PENDING" as const, collectionMethod: "DEBIT_ORDER" },
       { label: "export", saleStatus: "QA_APPROVED" as const, collectionMethod: "DEBIT_ORDER" },
     ];
@@ -455,6 +455,9 @@ async function main() {
     assert.equal(atomicMasterAfterInvalid.lastFeedbackAt, null);
     assert.equal(await prisma.bankDetailRepair.count({ where: { saleId: atomicSale.id } }), 0);
 
+    // Preview captured agentOne, then the sale is reassigned before commit.
+    // Commit must use the owner read under its sale row lock.
+    await prisma.sale.update({ where: { id: atomicSale.id }, data: { agentId: agentTwo.id } });
     const failureCommit = expectSuccess(
       await request(baseUrl, "POST", "/api/export-feedback/commit", adminToken, {
         provider: "NETCASH",
@@ -467,14 +470,31 @@ async function main() {
     assert.equal(failureCommit.data.duplicate, false);
     assert.equal(failureCommit.data.rowCount, 1);
     importIds.push(Number(failureCommit.data.id));
-    const atomicRepair = await prisma.bankDetailRepair.findFirstOrThrow({ where: { saleId: atomicSale.id, status: "OPEN" } });
+    let atomicRepair = await prisma.bankDetailRepair.findFirstOrThrow({ where: { saleId: atomicSale.id, status: "OPEN" } });
+    assert.equal(atomicRepair.assignedToId, agentTwo.id);
+
+    // A later provider failure must move the existing repair to the current
+    // owner as well, rather than retaining the first import's assignee.
+    await prisma.sale.update({ where: { id: atomicSale.id }, data: { agentId: agentOne.id } });
+    const reassignedFailureCsv = feedbackCsv(atomicSale.id, "FAILURE", dateAfter(fixtureExportedAt, 120), 2, "Reassigned owner rejection", "reassigned-ref");
+    const reassignedFailure = expectSuccess(
+      await request(baseUrl, "POST", "/api/export-feedback/commit", adminToken, {
+        provider: "NETCASH",
+        content: reassignedFailureCsv,
+        confirmed: true,
+        sourceName: `${sourcePrefix}-reassigned-failure`,
+      }),
+      201,
+    );
+    importIds.push(Number(reassignedFailure.data.id));
+    atomicRepair = await prisma.bankDetailRepair.findFirstOrThrow({ where: { saleId: atomicSale.id, status: "OPEN" } });
     assert.equal(atomicRepair.assignedToId, agentOne.id);
 
     const ownMaster = expectSuccess(
       await request(baseUrl, "GET", `/api/export-feedback/master/${atomicSale.id}`, ownAgentToken),
       200,
     );
-    assert.equal(ownMaster.data.feedback.length, 1);
+    assert.equal(ownMaster.data.feedback.length, 2);
     expectJson(
       await request(baseUrl, "GET", `/api/export-feedback/master/${atomicSale.id}`, otherAgentToken),
       403,
@@ -484,22 +504,60 @@ async function main() {
     const otherRepairs = expectSuccess(await request(baseUrl, "GET", "/api/export-feedback/repairs", otherAgentToken), 200);
     assert.equal(otherRepairs.data.repairs.some((repair: JsonRecord) => repair.id === atomicRepair.id), false);
 
+    const callback = expectSuccess(
+      await request(baseUrl, "POST", `/api/export-feedback/repairs/${atomicRepair.id}/call-outcome`, ownAgentToken, {
+        outcome: "CALL_BACK",
+        notes: "Customer asked for a callback",
+        nextCallAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      }),
+      200,
+    );
+    assert.equal(callback.data.callOutcome, "CALL_BACK");
+    const declined = expectSuccess(
+      await request(baseUrl, "POST", `/api/export-feedback/repairs/${atomicRepair.id}/call-outcome`, ownAgentToken, {
+        outcome: "DECLINED",
+        notes: "Customer declined the debit-order mandate",
+      }),
+      200,
+    );
+    assert.equal(declined.data.customerAuthorized, false);
     const otherSave = expectJson(
       await request(baseUrl, "PUT", `/api/export-feedback/repairs/${atomicRepair.id}/bank-details`, otherAgentToken, {
         bankName: "Regression Bank",
         accountNumber: TEST_ACCOUNT_NUMBER,
         branchCode: TEST_BRANCH_CODE,
         accountType: "CHEQUE",
+        customerAuthorized: true,
+        authorizationReference: "test-recording-declined",
       }),
       403,
     );
     assert.match(String(otherSave.error), /assigned/i);
+    await expectSuccess(
+      await request(baseUrl, "POST", `/api/export-feedback/repairs/${atomicRepair.id}/call-outcome`, ownAgentToken, {
+        outcome: "CONTACTED",
+        notes: "Customer confirmed corrected debit-order details",
+      }),
+      200,
+    );
+    const missingAuthorization = expectJson(
+      await request(baseUrl, "PUT", `/api/export-feedback/repairs/${atomicRepair.id}/bank-details`, ownAgentToken, {
+        bankName: "Regression Bank",
+        accountNumber: TEST_ACCOUNT_NUMBER,
+        branchCode: TEST_BRANCH_CODE,
+        accountType: "CHEQUE",
+      }),
+      400,
+    );
+    assert.match(String(missingAuthorization.error), /authorization/i);
     const savedBank = expectSuccess(
       await request(baseUrl, "PUT", `/api/export-feedback/repairs/${atomicRepair.id}/bank-details`, ownAgentToken, {
         bankName: "Regression Bank",
         accountNumber: TEST_ACCOUNT_NUMBER,
         branchCode: TEST_BRANCH_CODE,
         accountType: "CHEQUE",
+        customerAuthorized: true,
+        authorizationReference: "test-recording-atomic-1",
       }),
       200,
     );
@@ -513,12 +571,86 @@ async function main() {
     const ready = expectSuccess(
       await request(baseUrl, "POST", `/api/export-feedback/repairs/${atomicRepair.id}/resolve`, ownAgentToken, {
         reason: "Corrected details verified for regression test",
-        customerAuthorized: true,
       }),
       200,
     );
-    assert.equal(ready.data.status, "READY_FOR_REEXPORT");
-    const successCsv = feedbackCsv(atomicSale.id, "SUCCESS", dateAfter(fixtureExportedAt, 240), 2, "", "success-ref");
+    assert.equal(ready.data.status, "QA_PENDING");
+    assert.equal((await prisma.sale.findUniqueOrThrow({ where: { id: atomicSale.id } })).collectionMethod, "PERSAL");
+    assert.equal((await prisma.saleExportMaster.findUniqueOrThrow({ where: { saleId: atomicSale.id } })).readyForReexport, false);
+    const agentQaForbidden = expectJson(
+      await request(baseUrl, "POST", `/api/export-feedback/repairs/${atomicRepair.id}/qa`, ownAgentToken, {
+        decision: "APPROVE",
+        reason: "Agent must not approve",
+      }),
+      403,
+    );
+    assert.match(String(agentQaForbidden.error), /admin or QA/i);
+    const returned = expectSuccess(
+      await request(baseUrl, "POST", `/api/export-feedback/repairs/${atomicRepair.id}/qa`, adminToken, {
+        decision: "RETURN",
+        reason: "QA requires clearer authorization evidence",
+      }),
+      200,
+    );
+    assert.equal(returned.data.status, "OPEN");
+    assert.equal((await prisma.saleExportMaster.findUniqueOrThrow({ where: { saleId: atomicSale.id } })).readyForReexport, false);
+    const resubmitted = expectSuccess(
+      await request(baseUrl, "POST", `/api/export-feedback/repairs/${atomicRepair.id}/resolve`, ownAgentToken, {
+        reason: "Authorization evidence reviewed and resubmitted",
+      }),
+      200,
+    );
+    assert.equal(resubmitted.data.status, "QA_PENDING");
+    const approved = expectSuccess(
+      await request(baseUrl, "POST", `/api/export-feedback/repairs/${atomicRepair.id}/qa`, adminToken, {
+        decision: "APPROVE",
+        reason: "QA approved corrected details",
+      }),
+      200,
+    );
+    assert.equal(approved.data.status, "READY_FOR_REEXPORT");
+    assert.equal((await prisma.sale.findUniqueOrThrow({ where: { id: atomicSale.id } })).collectionMethod, "DEBIT_ORDER");
+    const eventDetail = expectSuccess(
+      await request(baseUrl, "GET", `/api/export-feedback/master/${atomicSale.id}`, adminToken),
+      200,
+    );
+    const authorizationEvents = (eventDetail.data.events as JsonRecord[]).filter((event) =>
+      ["BANK_DETAILS_SAVED", "SUBMITTED_FOR_QA", "QA_APPROVED"].includes(String(event.event)),
+    );
+    assert.ok(authorizationEvents.length >= 3);
+    for (const event of authorizationEvents) assert.equal(event.authorizationReference, "test-recording-atomic-1");
+
+    // Provider failure clears mutable repair authorization/contact fields, but
+    // immutable event snapshots must preserve the evidence provenance.
+    const failureAfterQaCsv = feedbackCsv(atomicSale.id, "FAILURE", dateAfter(fixtureExportedAt, 300), 3, "Post-QA provider rejection", "post-qa-failure-ref");
+    const failureAfterQa = expectSuccess(
+      await request(baseUrl, "POST", "/api/export-feedback/commit", adminToken, {
+        provider: "NETCASH",
+        content: failureAfterQaCsv,
+        confirmed: true,
+        sourceName: `${sourcePrefix}-post-qa-failure`,
+      }),
+      201,
+    );
+    importIds.push(Number(failureAfterQa.data.id));
+    const reopenedAfterQaFailure = (await prisma.$queryRawUnsafe<Array<{ status: string; callOutcome: string | null; customerAuthorized: boolean; authorizationReference: string | null }>>(
+      `SELECT "status","callOutcome","customerAuthorized","authorizationReference" FROM "bank_detail_repairs" WHERE "id"=$1`,
+      atomicRepair.id,
+    ))[0];
+    assert.ok(reopenedAfterQaFailure);
+    assert.equal(reopenedAfterQaFailure.status, "OPEN");
+    assert.equal(reopenedAfterQaFailure.callOutcome, null);
+    assert.equal(reopenedAfterQaFailure.customerAuthorized, false);
+    assert.equal(reopenedAfterQaFailure.authorizationReference, null);
+    const preservedEvents = await prisma.$queryRawUnsafe<Array<{ event: string; authorizationReference: string | null }>>(
+      `SELECT "event","authorizationReference" FROM "bank_detail_repair_events" WHERE "repairId"=$1 ORDER BY "createdAt"`,
+      atomicRepair.id,
+    );
+    for (const eventName of ["BANK_DETAILS_SAVED", "SUBMITTED_FOR_QA", "QA_APPROVED"]) {
+      assert.equal(preservedEvents.find((event) => event.event === eventName)?.authorizationReference, "test-recording-atomic-1");
+    }
+
+    const successCsv = feedbackCsv(atomicSale.id, "SUCCESS", dateAfter(fixtureExportedAt, 360), 4, "", "success-ref");
     const successCommit = expectSuccess(
       await request(baseUrl, "POST", "/api/export-feedback/commit", adminToken, {
         provider: "NETCASH",
@@ -616,18 +748,43 @@ async function main() {
     importIds.push(Number(exportFailure.data.id));
     const exportRepair = await prisma.bankDetailRepair.findFirstOrThrow({ where: { saleId: exportSale.id, status: "OPEN" } });
     await expectSuccess(
+      await request(baseUrl, "POST", `/api/export-feedback/repairs/${exportRepair.id}/call-outcome`, ownAgentToken, {
+        outcome: "CONTACTED",
+        notes: "Customer authorized corrected debit-order mandate",
+      }),
+      200,
+    );
+    await expectSuccess(
       await request(baseUrl, "PUT", `/api/export-feedback/repairs/${exportRepair.id}/bank-details`, ownAgentToken, {
         bankName: "Regression Bank",
         accountNumber: TEST_ACCOUNT_NUMBER,
         branchCode: TEST_BRANCH_CODE,
         accountType: "CHEQUE",
+        customerAuthorized: true,
+        authorizationReference: "test-recording-export-1",
       }),
       200,
     );
-    await expectSuccess(
+    const exportRepairSubmission = await expectSuccess(
       await request(baseUrl, "POST", `/api/export-feedback/repairs/${exportRepair.id}/resolve`, ownAgentToken, {
         reason: "Corrected details ready for isolated re-export",
-        customerAuthorized: true,
+      }),
+      200,
+    );
+    assert.equal(exportRepairSubmission.data.status, "QA_PENDING");
+    // A stale FoxPro marker must not let a QA-pending repair take the
+    // ordinary/first-export branch. Only a QA-approved READY repair may
+    // unlock corrected export.
+    await prisma.sale.update({ where: { id: exportSale.id }, data: { foxStatus: "t" } });
+    const blockedWhileQaPending = await withIsolatedExport(prisma, [exportSale.id], async () => expectSuccess(
+      await request(baseUrl, "POST", "/api/sales/export/run", adminToken),
+      200,
+    ));
+    assert.equal(blockedWhileQaPending.data.totalExported, 0);
+    await expectSuccess(
+      await request(baseUrl, "POST", `/api/export-feedback/repairs/${exportRepair.id}/qa`, adminToken, {
+        decision: "APPROVE",
+        reason: "QA approved corrected details for export",
       }),
       200,
     );
