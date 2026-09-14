@@ -4,6 +4,7 @@ interface ApiResponse<T = unknown> {
   success: boolean
   data?: T
   error?: string
+  details?: string | string[]
 }
 
 function getToken(): string | null {
@@ -40,7 +41,8 @@ async function request<T>(
   const json: ApiResponse<T> = await res.json()
 
   if (!res.ok || !json.success) {
-    throw new Error(json.error || `Request failed with status ${res.status}`)
+    const details = Array.isArray(json.details) ? json.details.join(' ') : json.details
+    throw new Error([json.error, details].filter(Boolean).join(' ') || `Request failed with status ${res.status}`)
   }
 
   return json
@@ -1188,6 +1190,181 @@ export interface ExportFile {
 export async function getExportFiles(): Promise<ExportFile[]> {
   const res = await request<{ files: ExportFile[] }>('/sales/export/files')
   return res.data!.files
+}
+export async function downloadExportFile(id: number, fileName = `export-${id}.csv`) {
+  const token = getToken()
+  const response = await fetch(`${API_BASE}/sales/export/files/${id}/download`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+  if (!response.ok) {
+    let message = 'Could not download the private export file.'
+    try {
+      const json = await response.json()
+      const details = Array.isArray(json?.details) ? json.details.join(' ') : json?.details
+      message = [json?.error, details].filter(Boolean).join(' ') || message
+    } catch {
+      // The download endpoint may return a non-JSON error body.
+    }
+    throw new Error(message)
+  }
+  const blob = await response.blob(); const url = URL.createObjectURL(blob); const a = document.createElement('a')
+  a.href = url; a.download = fileName; document.body.appendChild(a); a.click(); a.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export type FeedbackProvider = 'NETCASH' | 'QLINK'
+export interface FeedbackPreviewRow { rowNumber: number; saleId: number; policyNumber?: string; outcome: 'SUCCESS' | 'FAILURE'; externalReference?: string; reason?: string; feedbackAt: string; sequence: number }
+export interface BankRepair {
+  id: number
+  saleId: number
+  assignedToId: number | null
+  status: string
+  reason: string | null
+  firstName: string
+  lastName: string
+  provider?: string
+  outcome?: string
+  collectionMethod?: 'DEBIT_ORDER' | 'PERSAL' | string | null
+  bankDetails?: { bankName: string; accountLastFour: string; accountType: string } | null
+}
+export interface FeedbackImport {
+  id: number
+  provider: FeedbackProvider
+  contentHash: string
+  sourceName?: string | null
+  rowCount: number
+  importedBy?: number
+  committedAt: string
+}
+export interface ExportMasterRecord {
+  saleId: number
+  clientName: string
+  policyNumber?: string | null
+  saleStatus?: string | null
+  outcome?: string | null
+  provider?: string | null
+  externalReference?: string | null
+  lastFeedbackAt?: string | null
+  reason?: string | null
+  readyForReexport?: boolean
+  repairStatus?: string | null
+}
+export interface ExportMasterResult {
+  records: ExportMasterRecord[]
+  counts: { total: number; success: number; failure: number; openRepairs: number }
+  pagination: { page: number; limit: number; total: number; totalPages: number }
+}
+export interface ExportMasterFeedbackAudit {
+  provider: FeedbackProvider
+  outcome: 'SUCCESS' | 'FAILURE'
+  externalReference?: string | null
+  reason?: string | null
+  feedbackAt: string
+  sequence: number
+  rowNumber?: number
+  sourceName?: string | null
+}
+export interface ExportMasterRepair {
+  id: number
+  status: string
+  reason: string | null
+  assignedToId: number | null
+  collectionMethod?: 'DEBIT_ORDER' | 'PERSAL' | string | null
+  bankName?: string | null
+  accountLastFour?: string | null
+  accountType?: string | null
+  bankDetails?: { bankName: string; accountLastFour: string; accountType: string } | null
+  events: ExportMasterRepairEvent[]
+  /** Legacy flattened event fields accepted while older deployments roll forward. */
+  event?: string | null
+  eventReason?: string | null
+  eventAt?: string | null
+}
+export interface ExportMasterRepairEvent {
+  id?: number
+  actorId?: number | null
+  event: string
+  reason?: string | null
+  eventAt?: string | null
+  createdAt?: string | null
+}
+export interface ExportMasterDetail {
+  saleId: number
+  feedback: ExportMasterFeedbackAudit[]
+  repairs: ExportMasterRepair[]
+}
+
+export async function previewExportFeedback(provider: FeedbackProvider, content: string) {
+  const res = await request<{ provider: FeedbackProvider; contentHash: string; valid: boolean; errors: string[]; rows: FeedbackPreviewRow[]; supportedHeaders: string[] }>('/export-feedback/preview', { method: 'POST', body: JSON.stringify({ provider, content }) })
+  return res.data!
+}
+export async function commitExportFeedback(provider: FeedbackProvider, content: string, sourceName?: string) {
+  const res = await request<{ id: number; duplicate: boolean; rowCount: number; committedAt: string }>('/export-feedback/commit', { method: 'POST', body: JSON.stringify({ provider, content, sourceName, confirmed: true }) })
+  return res.data!
+}
+export async function getFeedbackImports(): Promise<FeedbackImport[]> {
+  const res = await request<{ imports: FeedbackImport[] }>('/export-feedback/imports')
+  return res.data!.imports
+}
+export async function getExportMaster(filters: { search?: string; outcome?: string; provider?: string; repair?: string; page?: number; limit?: number; sortBy?: string; direction?: string } = {}): Promise<ExportMasterResult> {
+  const params = new URLSearchParams()
+  Object.entries(filters).forEach(([key, value]) => { if (value !== undefined && value !== '') params.set(key, String(value)) })
+  const res = await request<ExportMasterResult>(`/export-feedback/master?${params}`)
+  return res.data!
+}
+export async function getExportMasterDetail(saleId: number): Promise<ExportMasterDetail> {
+  const res = await request<ExportMasterDetail>(`/export-feedback/master/${saleId}`)
+  // The endpoint keys the response by URL and may omit saleId; normalize it for callers.
+  // Older responses also repeated repairs once per event, so coalesce those rows while
+  // accepting the current unique-repair-with-events response.
+  const repairs = (res.data!.repairs ?? []).reduce<ExportMasterRepair[]>((unique, repair) => {
+    const eventRows = Array.isArray(repair.events)
+      ? repair.events
+      : repair.event
+        ? [{ event: repair.event, reason: repair.eventReason, eventAt: repair.eventAt }]
+        : []
+    const existing = unique.find((item) => item.id === repair.id)
+    if (existing) {
+      existing.events = [...existing.events, ...eventRows]
+    } else {
+      unique.push({ ...repair, events: eventRows })
+    }
+    return unique
+  }, [])
+  return { ...res.data!, saleId: res.data!.saleId ?? saleId, repairs }
+}
+export async function getBankRepairs(): Promise<BankRepair[]> {
+  const res = await request<{ repairs: BankRepair[] }>('/export-feedback/repairs')
+  return res.data!.repairs
+}
+export interface RepairBankDetailsResponse {
+  repairId: number
+  bankDetails: { bankName: string; accountLastFour: string; accountType: string }
+}
+
+export interface RepairBankDetailsPayload {
+  bankName: string
+  accountNumber: string
+  branchCode: string
+  accountType: 'CHEQUE' | 'SAVINGS' | 'TRANSMISSION'
+}
+
+export async function saveRepairBankDetails(id: number, data: RepairBankDetailsPayload): Promise<RepairBankDetailsResponse> {
+  const res = await request<RepairBankDetailsResponse>(`/export-feedback/repairs/${id}/bank-details`, { method: 'PUT', body: JSON.stringify(data) })
+  return res.data!
+}
+export async function resolveBankRepair(id: number, reason: string, customerAuthorized: boolean) {
+  const res = await request<any>(`/export-feedback/repairs/${id}/resolve`, {
+    method: 'POST',
+    body: JSON.stringify({ reason, customerAuthorized }),
+  })
+  return res.data!
+}
+export async function downloadFeedbackTemplate(provider: FeedbackProvider) {
+  const token = getToken()
+  const response = await fetch(`${API_BASE}/export-feedback/template?provider=${provider}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+  if (!response.ok) throw new Error('Could not download the feedback template.')
+  const blob = await response.blob(); const url = URL.createObjectURL(blob); const a = document.createElement('a')
+  a.href = url; a.download = `${provider.toLowerCase()}_feedback_template.csv`; document.body.appendChild(a); a.click(); a.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 // ─── Quality Assurance ─────────────────────────────────────────────

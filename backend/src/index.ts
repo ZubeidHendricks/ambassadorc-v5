@@ -44,6 +44,7 @@ import leaderboardRoutes from "./routes/leaderboard";
 import reportsRoutes from "./routes/reports";
 import ambassadorPaymentRoutes from "./routes/ambassador-payments";
 import webhookRoutes from "./routes/webhooks";
+import exportFeedbackRoutes from "./routes/export-feedback";
 import { seedIntegrationConfigs } from "./integrations/index";
 import { scheduleDailySync } from "./sync/engine";
 import { scheduleMidnightExport } from "./exports/engine";
@@ -102,6 +103,9 @@ app.use("/api/auth", authLimiter);
 
 // ─── Body Parser ────────────────────────────────────────────────────────────
 
+// Feedback CSVs are carried inside JSON; allow escaping overhead without
+// raising the limit on every API. The router caps decoded CSV content at 1 MB.
+app.use("/api/export-feedback", express.json({ limit: "2mb" }));
 app.use(express.json({ limit: "10kb" }));
 app.use(express.urlencoded({ extended: true, limit: "10kb" }));
 
@@ -144,6 +148,7 @@ app.use("/api/leaderboard", leaderboardRoutes);
 app.use("/api/reports", reportsRoutes);
 app.use("/api/ambassador-payments", ambassadorPaymentRoutes);
 app.use("/api/webhooks", webhookRoutes);
+app.use("/api/export-feedback", exportFeedbackRoutes);
 
 // ─── Serve Static Frontend (Production) ────────────────────────────────────
 
@@ -168,11 +173,17 @@ if (fs.existsSync(publicDir)) {
 // ─── Global Error Handler ───────────────────────────────────────────────────
 
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
-  console.error("Unhandled error:", err);
+  // Parser/database errors can carry request bodies or query values. Never
+  // log the error object for bank-detail/feedback requests.
+  if (_req.path.startsWith("/api/export-feedback")) {
+    console.error("Feedback request failed", { name: err.name, status: (err as any).statusCode || 500 });
+  } else {
+    console.error("Unhandled error:", err);
+  }
 
   const statusCode = (err as any).statusCode || 500;
   const message =
-    process.env.NODE_ENV === "production"
+    process.env.NODE_ENV === "production" || _req.path.startsWith("/api/export-feedback")
       ? "An unexpected error occurred."
       : err.message;
 

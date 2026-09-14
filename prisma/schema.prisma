@@ -534,6 +534,8 @@ model Sale {
   qualityChecks QualityCheck[]
   commissions   Commission[]
   dependants    Dependant[]
+  exportMaster  SaleExportMaster?
+  bankRepairs   BankDetailRepair[]
 
   @@index([clientId])
   @@index([productId])
@@ -1033,10 +1035,140 @@ model FileExport {
   status      BatchStatus @default(PENDING)
   createdAt   DateTime    @default(now())
   processedAt DateTime?
+  content     ExportFileContent?
 
   @@index([importType])
   @@index([status])
   @@map("file_exports")
+}
+
+/// Native operational record for provider processing. It deliberately does not
+/// change SaleStatus or PolicyStatus: provider acceptance is not activation.
+model SaleExportMaster {
+  saleId            Int      @id
+  outcome           String?  @db.VarChar(20)
+  provider          String?  @db.VarChar(20)
+  externalReference String?  @db.VarChar(150)
+  lastFeedbackAt    DateTime?
+  reason            String?  @db.VarChar(1000)
+  feedbackImportId  Int?
+  feedbackSequence  Int      @default(0)
+  readyForReexport  Boolean  @default(false)
+  lastExportedAt    DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  sale           Sale                   @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  feedbackImport FeedbackImport?        @relation(fields: [feedbackImportId], references: [id], onDelete: SetNull)
+
+  @@index([outcome])
+  @@index([provider])
+  @@index([readyForReexport])
+  @@map("sale_export_masters")
+}
+
+model FeedbackImport {
+  id          Int      @id @default(autoincrement())
+  provider    String   @db.VarChar(20)
+  contentHash String   @db.Char(64)
+  sourceName  String?  @db.VarChar(255)
+  rowCount    Int
+  importedBy  Int
+  committedAt DateTime @default(now())
+
+  masters SaleExportMaster[]
+  rows    FeedbackImportRow[]
+
+  @@unique([provider, contentHash])
+  @@index([provider, committedAt])
+  @@map("feedback_imports")
+}
+
+model FeedbackImportRow {
+  id                Int      @id @default(autoincrement())
+  feedbackImportId  Int
+  rowNumber         Int
+  saleId            Int
+  policyNumber      String?  @db.VarChar(50)
+  outcome           String   @db.VarChar(20)
+  externalReference String?  @db.VarChar(150)
+  reason            String?  @db.VarChar(1000)
+  feedbackAt        DateTime
+  sequence          Int      @default(0)
+  applied           Boolean  @default(true)
+  createdAt         DateTime @default(now())
+
+  feedbackImport FeedbackImport @relation(fields: [feedbackImportId], references: [id], onDelete: Cascade)
+
+  @@index([saleId, feedbackAt])
+  @@index([feedbackImportId])
+  @@map("feedback_import_rows")
+}
+
+model BankDetailRepair {
+  id               Int      @id @default(autoincrement())
+  saleId           Int
+  assignedToId     Int?
+  status           String   @default("OPEN") @db.VarChar(30)
+  reason           String?  @db.VarChar(1000)
+  sourceImportId   Int?
+  resolvedById     Int?
+  resolvedAt       DateTime?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  sale         Sale              @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  bankDetails  SecureBankDetail?
+  events       BankDetailRepairEvent[]
+
+  @@index([saleId, status])
+  @@index([assignedToId, status])
+  @@map("bank_detail_repairs")
+}
+
+/// Ciphertext only; account numbers are never returned by repair list/detail
+/// APIs or copied into audit metadata.
+model SecureBankDetail {
+  id              Int      @id @default(autoincrement())
+  repairId        Int      @unique
+  bankName        String   @db.VarChar(100)
+  accountLastFour String   @db.Char(4)
+  accountCiphertext String @db.Text
+  branchCodeCiphertext String @db.Text
+  accountType     String   @db.VarChar(30)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  repair BankDetailRepair @relation(fields: [repairId], references: [id], onDelete: Cascade)
+
+  @@map("secure_bank_details")
+}
+
+model BankDetailRepairEvent {
+  id          Int      @id @default(autoincrement())
+  repairId    Int
+  actorId     Int?
+  event       String   @db.VarChar(50)
+  reason      String?  @db.VarChar(1000)
+  createdAt   DateTime @default(now())
+
+  repair BankDetailRepair @relation(fields: [repairId], references: [id], onDelete: Cascade)
+
+  @@index([repairId, createdAt])
+  @@map("bank_detail_repair_events")
+}
+
+/// Private payload for generated call files. Downloads are authenticated and
+/// role checked; this table is intentionally not web-served.
+model ExportFileContent {
+  fileExportId Int      @id
+  content      String   @db.Text
+  contentHash  String   @db.Char(64)
+  createdAt    DateTime @default(now())
+
+  fileExport FileExport @relation(fields: [fileExportId], references: [id], onDelete: Cascade)
+
+  @@map("export_file_contents")
 }
 
 model PremiumUpdate {

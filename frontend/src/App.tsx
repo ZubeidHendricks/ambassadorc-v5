@@ -34,6 +34,7 @@ import ExportStatus from '@/pages/admin/ExportStatus'
 import AmbassadorBackend from '@/pages/admin/AmbassadorBackend'
 import DiallerManagement from '@/pages/admin/DiallerManagement'
 import AgentDialler from '@/pages/admin/AgentDialler'
+import RepairQueue from '@/pages/admin/RepairQueue'
 import LeadPipeline from '@/pages/admin/LeadPipeline'
 import LeadsAll from '@/pages/admin/LeadsAll'
 import LeadDetail from '@/pages/admin/LeadDetail'
@@ -309,6 +310,14 @@ export default function App() {
           element={
             <ProtectedRoute allowedRoles={['AGENT', 'ADMIN']}>
               <AgentDialler />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/my-repairs"
+          element={
+            <ProtectedRoute allowedRoles={['AGENT', 'ADMIN', 'QA_OFFICER']}>
+              <RepairQueue />
             </ProtectedRoute>
           }
         />

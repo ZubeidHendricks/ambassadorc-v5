@@ -1,4 +1,5 @@
 import { Router, Response } from "express";
+import crypto from "crypto";
 import prisma from "../lib/prisma";
 import {
   createSaleSchema,
@@ -18,6 +19,11 @@ import {
   FoxProStatusGroup,
   foxProStatusLabel,
 } from "../lib/foxproStatus";
+import {
+  decryptExportContent,
+  getBankDetailsEncryptionKey,
+  isEncryptedExportContent,
+} from "../lib/bank-crypto";
 
 const router = Router();
 
@@ -507,6 +513,59 @@ router.get("/export/files", async (req: AuthRequest, res: Response) => {
   } catch (error) {
     console.error("List export files error:", error);
     res.status(500).json({ success: false, error: "An unexpected error occurred." });
+  }
+});
+
+// Generated call files are private operational data, not static/public files.
+router.get("/export/files/:id/download", async (req: AuthRequest, res: Response) => {
+  if (!(await canViewOperations(req.ambassador!.id))) {
+    res.status(403).json({ success: false, error: "Only operations users can download export files." });
+    return;
+  }
+  const rawId = req.params.id;
+  const id = Number(rawId);
+  if (!/^\d+$/.test(rawId) || !Number.isSafeInteger(id) || id < 1) {
+    res.status(400).json({ success: false, error: "Invalid export file ID." });
+    return;
+  }
+  try {
+    const rows = await prisma.$queryRawUnsafe<any[]>(
+      `SELECT f."fileName", c."content", c."contentHash"
+         FROM "file_exports" f
+         JOIN "export_file_contents" c ON c."fileExportId"=f."id"
+        WHERE f."id"=$1 AND f."direction"='OUTBOUND' AND f."status"='COMPLETED'`,
+      id
+    );
+    if (!rows[0]) { res.status(404).json({ success: false, error: "Export content was not retained for this file." }); return; }
+    const storedContent = String(rows[0].content);
+    let content: string;
+    if (isEncryptedExportContent(storedContent)) {
+      const key = getBankDetailsEncryptionKey();
+      if (!key) {
+        res.status(503).json({ success: false, error: "Export content encryption is not configured." });
+        return;
+      }
+      try {
+        content = decryptExportContent(storedContent, key);
+      } catch {
+        res.status(409).json({ success: false, error: "Export content failed its integrity check." });
+        return;
+      }
+    } else {
+      content = storedContent;
+    }
+    const actualHash = crypto.createHash("sha256").update(content, "utf8").digest("hex");
+    if (actualHash !== String(rows[0].contentHash)) {
+      res.status(409).json({ success: false, error: "Export content failed its integrity check." });
+      return;
+    }
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Content-Disposition", `attachment; filename="${String(rows[0].fileName).replace(/[^a-zA-Z0-9._-]/g, "_")}"`);
+    res.send(content);
+  } catch (error) {
+    console.error("Download export file error:", error);
+    res.status(500).json({ success: false, error: "Unable to download export file." });
   }
 });
 

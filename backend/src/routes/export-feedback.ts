@@ -1,0 +1,501 @@
+import { Router, Response } from "express";
+import crypto from "crypto";
+import { parseString } from "fast-csv";
+import prisma from "../lib/prisma";
+import { encryptBankValue, getBankDetailsEncryptionKey } from "../lib/bank-crypto";
+import { authenticate, AuthRequest } from "../middleware/auth";
+
+const router = Router();
+router.use(authenticate);
+type FeedbackRequest = AuthRequest & {
+  feedbackAmbassador?: { id: number; role?: string; isActive: boolean };
+};
+
+router.use(async (req: AuthRequest, res: Response, next) => {
+  try {
+    const id = req.ambassador?.id;
+    if (!Number.isSafeInteger(id) || id < 1) {
+      res.status(401).json({ success: false, error: "Authentication required." });
+      return;
+    }
+    const ambassador = await prisma.ambassador.findUnique({
+      where: { id },
+      select: { id: true, role: true, isActive: true },
+    });
+    if (!ambassador?.isActive) {
+      res.status(401).json({ success: false, error: "Your account is inactive or no longer exists." });
+      return;
+    }
+    (req as FeedbackRequest).feedbackAmbassador = ambassador;
+    next();
+  } catch {
+    res.status(503).json({ success: false, error: "Unable to verify your account." });
+  }
+});
+
+type Provider = "NETCASH" | "QLINK";
+export type FeedbackRow = { rowNumber: number; saleId: number; policyNumber?: string; outcome: "SUCCESS" | "FAILURE"; externalReference?: string; reason?: string; feedbackAt: Date; sequence: number; agentId: number };
+type SaleLookup = { id: number; agentId: number };
+type PolicyLookup = { saleId: number | null };
+type ExportLookup = { provider: string | null; lastExportedAt: Date | null };
+export type FeedbackLookups = {
+  saleById: (id: number) => Promise<SaleLookup | null>;
+  policyByNumber: (policyNumber: string) => Promise<PolicyLookup | null>;
+  exportBySaleId: (saleId: number) => Promise<ExportLookup | null>;
+};
+const DEFAULT_FAILURE_REASON = "Provider rejected; review bank details";
+
+export function isOperations(role?: string) { return role === "ADMIN" || role === "QA_OFFICER"; }
+function text(value: unknown, max = 1000) { return typeof value === "string" ? value.trim().slice(0, max) : ""; }
+function normalizeHeader(value: string) { return value.replace(/^\uFEFF/, "").toLowerCase().replace(/[\s_-]/g, ""); }
+
+/**
+ * fast-csv is already installed through ExcelJS.  Keep parsing in one place so
+ * imports and regression tests use the same RFC 4180 implementation.  In
+ * particular, this handles quoted commas, escaped quotes, CRLF and newlines
+ * inside quoted fields; the old line-oriented parser did not.
+ */
+export function parseCsv(content: string): Promise<string[][]> {
+  return new Promise((resolve, reject) => {
+    const rows: string[][] = [];
+    const parser = parseString(content, {
+      headers: false,
+      ignoreEmpty: true,
+      trim: false,
+    });
+    parser
+      .on("error", reject)
+      .on("data", (row: string[]) => rows.push(row))
+      .on("end", () => resolve(rows));
+  });
+}
+
+export function parseFeedbackDate(value: string): Date | null {
+  const raw = value.trim();
+  if (!raw) return null;
+  const timestamp = Date.parse(raw);
+  if (!Number.isFinite(timestamp)) return null;
+
+  // Date.parse normalises impossible ISO dates (for example 2026-02-31) to a
+  // different day.  Reject those rather than silently changing provider
+  // feedback history.
+  const datePart = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/);
+  if (datePart) {
+    const year = Number(datePart[1]);
+    const month = Number(datePart[2]);
+    const day = Number(datePart[3]);
+    const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    if (month < 1 || month > 12 || day < 1 || day > daysInMonth) return null;
+  }
+
+  const date = new Date(timestamp);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function isFeedbackNewer(feedbackAt: Date, sequence: number, previousAt: Date | null, previousSequence: number): boolean {
+  if (!previousAt) return true;
+  return feedbackAt.getTime() > previousAt.getTime()
+    || (feedbackAt.getTime() === previousAt.getTime() && sequence > previousSequence);
+}
+
+function positiveIntegerQuery(value: unknown, name: string, fallback: number): { value?: number; error?: string } {
+  if (value === undefined) return { value: fallback };
+  if (typeof value !== "string" || !/^\d+$/.test(value)) return { error: `${name} must be a positive integer.` };
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) return { error: `${name} must be a positive integer.` };
+  return { value: parsed };
+}
+
+export async function validate(
+  _provider: Provider,
+  content: string,
+  lookups: FeedbackLookups = {
+    saleById: (id) => prisma.sale.findUnique({ where: { id }, select: { id: true, agentId: true } }),
+    policyByNumber: (policyNumber) => prisma.policy.findUnique({ where: { policyNumber }, select: { saleId: true } }),
+    exportBySaleId: (saleId) => prisma.saleExportMaster.findUnique({ where: { saleId }, select: { provider: true, lastExportedAt: true } }),
+  },
+): Promise<{ rows: FeedbackRow[]; errors: string[]; hash: string }> {
+  const hash = crypto.createHash("sha256").update(content, "utf8").digest("hex");
+  const errors: string[] = [];
+  if (Buffer.byteLength(content, "utf8") > 1024 * 1024) return { rows: [], errors: ["CSV exceeds the 1 MB limit."], hash };
+  let parsed: string[][];
+  try { parsed = await parseCsv(content); } catch (e) { return { rows: [], errors: [e instanceof Error ? e.message : "Malformed CSV."], hash }; }
+  if (parsed.length < 2) return { rows: [], errors: ["CSV needs a header and at least one data row."], hash };
+  const headers = parsed[0].map(normalizeHeader);
+  const index = (aliases: string[]) => headers.findIndex((h) => aliases.includes(h));
+  const sale = index(["saleid"]); const policy = index(["policynumber"]); const outcome = index(["status", "outcome"]);
+  const reference = index(["externalreference", "reference"]); const reason = index(["reason", "failure_reason", "failurereason"]);
+  const feedbackAt = index(["feedbackdate", "feedbackat", "date"]); const sequence = index(["sequence", "attempt"]);
+  if (sale < 0 && policy < 0) errors.push("Header requires saleId or policyNumber.");
+  if (outcome < 0) errors.push("Header requires status (SUCCESS or FAILURE).");
+  if (feedbackAt < 0) errors.push("Header requires feedbackDate.");
+  const duplicateHeader = headers.find((header, i) => header && headers.indexOf(header) !== i);
+  if (duplicateHeader) errors.push(`Header contains duplicate column "${duplicateHeader}".`);
+  if (errors.length) return { rows: [], errors, hash };
+  const rows: FeedbackRow[] = []; const seen = new Map<number, string>();
+  const sales = new Map<number, SaleLookup | null>();
+  const policies = new Map<string, PolicyLookup | null>();
+  const exports = new Map<number, ExportLookup | null>();
+  const findSale = async (id: number) => {
+    if (!sales.has(id)) sales.set(id, await lookups.saleById(id));
+    return sales.get(id) ?? null;
+  };
+  const findPolicy = async (policyNumber: string) => {
+    if (!policies.has(policyNumber)) policies.set(policyNumber, await lookups.policyByNumber(policyNumber));
+    return policies.get(policyNumber) ?? null;
+  };
+  const findExport = async (saleId: number) => {
+    if (!exports.has(saleId)) exports.set(saleId, await lookups.exportBySaleId(saleId));
+    return exports.get(saleId) ?? null;
+  };
+  for (let i = 1; i < parsed.length; i++) {
+    const r = parsed[i];
+    if (r.length !== headers.length) {
+      errors.push(`Row ${i + 1}: expected ${headers.length} columns but found ${r.length}.`);
+      continue;
+    }
+    const saleValue = sale >= 0 ? text(r[sale], 30) : ""; const policyValue = policy >= 0 ? text(r[policy], 50) : "";
+    const hasSaleId = Boolean(saleValue);
+    let saleId = saleValue ? Number(saleValue) : NaN;
+    let found: SaleLookup | null = null;
+    if (saleValue && (!/^\d+$/.test(saleValue) || !Number.isSafeInteger(saleId) || saleId < 1)) errors.push(`Row ${i + 1}: saleId must be a positive integer.`);
+    if (!saleValue && !policyValue) errors.push(`Row ${i + 1}: saleId or policyNumber is required.`);
+    if (saleValue && /^\d+$/.test(saleValue) && Number.isSafeInteger(saleId) && saleId > 0) {
+      found = await findSale(saleId);
+      if (!found) errors.push(`Row ${i + 1}: saleId ${saleId} is unknown.`);
+    }
+    if (policyValue) {
+      const p = await findPolicy(policyValue);
+      if (!p?.saleId) errors.push(`Row ${i + 1}: policyNumber is unknown or not linked to a sale.`);
+      else {
+        const policySale = await findSale(p.saleId);
+        if (found && found.id !== p.saleId) errors.push(`Row ${i + 1}: saleId and policyNumber identify different sales.`);
+        else if (!hasSaleId) { saleId = p.saleId; found = policySale; }
+        else if (!policySale) errors.push(`Row ${i + 1}: policyNumber is not linked to an existing sale.`);
+      }
+    }
+    const status = text(r[outcome], 20).toUpperCase();
+    if (status !== "SUCCESS" && status !== "FAILURE") errors.push(`Row ${i + 1}: status must be SUCCESS or FAILURE.`);
+    const dateValue = text(r[feedbackAt], 80);
+    const date = parseFeedbackDate(dateValue);
+    if (!dateValue) errors.push(`Row ${i + 1}: feedbackDate is required.`);
+    else if (!date) errors.push(`Row ${i + 1}: feedbackDate is invalid.`);
+    const seqValue = sequence >= 0 ? text(r[sequence], 20) : ""; const seq = seqValue ? Number(seqValue) : 0;
+    if (!Number.isInteger(seq) || seq < 0) errors.push(`Row ${i + 1}: sequence must be a non-negative integer.`);
+    if (found) {
+      const exported = await findExport(found.id);
+      if (!exported?.lastExportedAt) errors.push(`Row ${i + 1}: saleId ${found.id} has no completed provider export.`);
+      else if (exported.provider !== _provider) errors.push(`Row ${i + 1}: feedback provider does not match the sale's export provider.`);
+      else {
+        const exportedAt = exported.lastExportedAt instanceof Date ? exported.lastExportedAt.getTime() : new Date(exported.lastExportedAt).getTime();
+        if (date && Number.isFinite(exportedAt) && date.getTime() < exportedAt) errors.push(`Row ${i + 1}: feedbackDate cannot be earlier than the sale's export time.`);
+      }
+    }
+    if (found && date && (status === "SUCCESS" || status === "FAILURE")) {
+      const fingerprint = `${status}|${text(r[reference], 150)}|${date.toISOString()}|${seq}`;
+      const prior = seen.get(found.id); if (prior && prior !== fingerprint) errors.push(`Row ${i + 1}: conflicting duplicate result for saleId ${found.id}.`);
+      seen.set(found.id, fingerprint);
+      rows.push({ rowNumber: i + 1, saleId: found.id, policyNumber: policyValue || undefined, outcome: status as "SUCCESS" | "FAILURE", externalReference: reference >= 0 ? text(r[reference], 150) || undefined : undefined, reason: reason >= 0 ? text(r[reason], 1000) || undefined : undefined, feedbackAt: date, sequence: seq, agentId: found.agentId });
+    }
+  }
+  return { rows, errors, hash };
+}
+
+class FeedbackConflictError extends Error {
+  readonly statusCode = 409;
+}
+
+function isUniqueConstraintError(error: unknown): boolean {
+  const candidate = error as { code?: string; meta?: { code?: string }; message?: string } | null;
+  return candidate?.code === "P2002"
+    || candidate?.meta?.code === "23505"
+    || candidate?.message?.includes("duplicate key") === true;
+}
+
+function duplicateImportResponse(existing: any) {
+  return {
+    id: existing.id,
+    duplicate: true,
+    rowCount: existing.rowCount,
+    committedAt: existing.committedAt,
+  };
+}
+
+router.get("/template", (req: FeedbackRequest, res: Response) => {
+  const provider = text(req.query.provider, 20).toUpperCase();
+  if (!["NETCASH", "QLINK"].includes(provider)) { res.status(400).json({ success: false, error: "Provider must be NETCASH or QLINK." }); return; }
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="${provider.toLowerCase()}_feedback_template.csv"`);
+  res.send("saleId,policyNumber,status,externalReference,reason,feedbackDate,sequence\n123,,SUCCESS,provider-reference,,2026-06-14T12:00:00Z,1\n");
+});
+
+router.post("/preview", async (req: FeedbackRequest, res: Response) => {
+  if (!isOperations(req.feedbackAmbassador?.role)) { res.status(403).json({ success: false, error: "Only admin or QA users can preview provider feedback." }); return; }
+  const provider = text(req.body?.provider, 20).toUpperCase() as Provider; const content = typeof req.body?.content === "string" ? req.body.content : "";
+  if (!["NETCASH", "QLINK"].includes(provider)) { res.status(400).json({ success: false, error: "Provider must be NETCASH or QLINK." }); return; }
+  try {
+    const result = await validate(provider, content);
+    res.json({ success: true, data: { provider, contentHash: result.hash, valid: result.errors.length === 0, errors: result.errors, rows: result.rows.map(({ agentId, ...r }) => ({ ...r, feedbackAt: r.feedbackAt.toISOString() })), supportedHeaders: ["saleId", "policyNumber", "status", "externalReference", "reason", "feedbackDate", "sequence"] } });
+  } catch {
+    res.status(500).json({ success: false, error: "Feedback preview could not be generated." });
+  }
+});
+
+router.post("/commit", async (req: FeedbackRequest, res: Response) => {
+  if (!isOperations(req.feedbackAmbassador?.role)) { res.status(403).json({ success: false, error: "Only admin or QA users can import provider feedback." }); return; }
+  const provider = text(req.body?.provider, 20).toUpperCase() as Provider; const content = typeof req.body?.content === "string" ? req.body.content : "";
+  if (req.body?.confirmed !== true) { res.status(400).json({ success: false, error: "Commit confirmation is required." }); return; }
+  if (!["NETCASH", "QLINK"].includes(provider)) { res.status(400).json({ success: false, error: "Provider must be NETCASH or QLINK." }); return; }
+  let checked: Awaited<ReturnType<typeof validate>>;
+  try {
+    checked = await validate(provider, content);
+  } catch {
+    res.status(500).json({ success: false, error: "Feedback import could not be validated." });
+    return;
+  }
+  if (checked.errors.length) { res.status(400).json({ success: false, error: "Feedback import was rejected; no rows were saved.", details: checked.errors }); return; }
+  try {
+    const imported = await prisma.$transaction(async (tx) => {
+      // Lock every sale touched by this import before checking idempotency or
+      // applying feedback.  Sorting avoids deadlocks when two files overlap
+      // on several sales, and serialises first-import races for the same sale.
+      const saleIds = [...new Set(checked.rows.map((row) => row.saleId))].sort((a, b) => a - b);
+      for (const saleId of saleIds) {
+        const locked = await tx.$queryRawUnsafe<any[]>(`SELECT "id" FROM "sales" WHERE "id"=$1 FOR UPDATE`, saleId);
+        if (!locked[0]) throw new Error(`Sale ${saleId} no longer exists.`);
+      }
+      const existing = await tx.$queryRawUnsafe<any[]>(`SELECT "id", "rowCount", "committedAt" FROM "feedback_imports" WHERE "provider"=$1 AND "contentHash"=$2 FOR UPDATE`, provider, checked.hash);
+      if (existing[0]) return { ...duplicateImportResponse(existing[0]), duplicate: true };
+
+      const created = await tx.$queryRawUnsafe<any[]>(`INSERT INTO "feedback_imports" ("provider","contentHash","sourceName","rowCount","importedBy") VALUES ($1,$2,$3,$4,$5) RETURNING "id","committedAt"`, provider, checked.hash, text(req.body?.sourceName, 255) || null, checked.rows.length, req.feedbackAmbassador!.id);
+      if (!created[0]) throw new Error("Feedback import could not be created.");
+      const importId = created[0].id;
+      for (const row of checked.rows) {
+        const masters = await tx.$queryRawUnsafe<any[]>(`SELECT "lastFeedbackAt", "feedbackSequence", "outcome", "externalReference","provider","lastExportedAt" FROM "sale_export_masters" WHERE "saleId"=$1 FOR UPDATE`, row.saleId);
+        const old = masters[0];
+        if (!old?.lastExportedAt) {
+          throw new FeedbackConflictError(`Row ${row.rowNumber}: saleId ${row.saleId} has no completed provider export.`);
+        }
+        if (old.provider !== provider) {
+          throw new FeedbackConflictError(`Row ${row.rowNumber}: feedback provider does not match the sale's export provider.`);
+        }
+        const exportedAt = old.lastExportedAt instanceof Date ? old.lastExportedAt.getTime() : new Date(old.lastExportedAt).getTime();
+        if (Number.isFinite(exportedAt) && row.feedbackAt.getTime() < exportedAt) {
+          throw new FeedbackConflictError(`Row ${row.rowNumber}: feedbackDate cannot be earlier than the sale's export time.`);
+        }
+        if (old?.lastFeedbackAt) {
+          const oldAt = old.lastFeedbackAt instanceof Date ? old.lastFeedbackAt.getTime() : new Date(old.lastFeedbackAt).getTime();
+          const oldSequence = Number(old.feedbackSequence);
+          if (Number.isFinite(oldAt) && !isFeedbackNewer(row.feedbackAt, row.sequence, new Date(oldAt), oldSequence)) {
+            throw new FeedbackConflictError(`Row ${row.rowNumber}: feedbackDate and sequence must be newer than the current feedback for saleId ${row.saleId}.`);
+          }
+        }
+        const effectiveReason = row.outcome === "FAILURE"
+          ? row.reason || DEFAULT_FAILURE_REASON
+          : row.reason || null;
+        await tx.$executeRawUnsafe(`INSERT INTO "feedback_import_rows" ("feedbackImportId","rowNumber","saleId","policyNumber","outcome","externalReference","reason","feedbackAt","sequence") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, importId, row.rowNumber, row.saleId, row.policyNumber || null, row.outcome, row.externalReference || null, row.reason || null, row.feedbackAt, row.sequence);
+        await tx.$executeRawUnsafe(`INSERT INTO "sale_export_masters" ("saleId","outcome","provider","externalReference","lastFeedbackAt","reason","feedbackImportId","feedbackSequence","readyForReexport") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,false) ON CONFLICT ("saleId") DO UPDATE SET "outcome"=EXCLUDED."outcome","provider"=EXCLUDED."provider","externalReference"=EXCLUDED."externalReference","lastFeedbackAt"=EXCLUDED."lastFeedbackAt","reason"=EXCLUDED."reason","feedbackImportId"=EXCLUDED."feedbackImportId","feedbackSequence"=EXCLUDED."feedbackSequence","readyForReexport"=false,"updatedAt"=CURRENT_TIMESTAMP`, row.saleId, row.outcome, provider, row.externalReference || null, row.feedbackAt, effectiveReason, importId, row.sequence);
+        const active = await tx.$queryRawUnsafe<any[]>(`SELECT "id" FROM "bank_detail_repairs" WHERE "saleId"=$1 AND "status" IN ('OPEN','READY_FOR_REEXPORT','REEXPORTED') ORDER BY "updatedAt" DESC LIMIT 1 FOR UPDATE`, row.saleId);
+        if (row.outcome === "FAILURE") {
+          let repairId = active[0]?.id;
+          if (repairId) await tx.$executeRawUnsafe(`UPDATE "bank_detail_repairs" SET "status"='OPEN',"reason"=$2,"sourceImportId"=$3,"resolvedAt"=NULL,"resolvedById"=NULL,"updatedAt"=CURRENT_TIMESTAMP WHERE "id"=$1`, repairId, effectiveReason, importId);
+          else { const r = await tx.$queryRawUnsafe<any[]>(`INSERT INTO "bank_detail_repairs" ("saleId","assignedToId","status","reason","sourceImportId") VALUES ($1,$2,'OPEN',$3,$4) RETURNING "id"`, row.saleId, row.agentId, effectiveReason, importId); repairId = r[0].id; }
+          await tx.$executeRawUnsafe(`INSERT INTO "bank_detail_repair_events" ("repairId","actorId","event","reason") VALUES ($1,$2,'FAILED_IMPORT',$3)`, repairId, req.feedbackAmbassador!.id, effectiveReason);
+        } else if (active[0]) {
+          await tx.$executeRawUnsafe(`UPDATE "bank_detail_repairs" SET "status"='CLOSED',"resolvedAt"=CURRENT_TIMESTAMP,"updatedAt"=CURRENT_TIMESTAMP WHERE "id"=$1`, active[0].id);
+          await tx.$executeRawUnsafe(`INSERT INTO "bank_detail_repair_events" ("repairId","actorId","event","reason") VALUES ($1,$2,'CLOSED_BY_SUCCESS',$3)`, active[0].id, req.feedbackAmbassador!.id, "Provider success feedback");
+        }
+      }
+      const imported = { id: importId, rowCount: checked.rows.length, committedAt: created[0].committedAt, duplicate: false };
+      // Audit in the same transaction as the import.  A successful response
+      // must never leave a committed import without its audit trail.
+      await tx.auditLog.create({ data: { userId: String(req.feedbackAmbassador!.id), action: "FEEDBACK_IMPORT", entity: "FeedbackImport", entityId: String(imported.id), details: { provider, contentHash: checked.hash, rowCount: imported.rowCount }, ipAddress: req.ip ?? null } });
+      return imported;
+    });
+    res.status(imported.duplicate ? 200 : 201).json({ success: true, data: imported });
+  } catch (error) {
+    if (error instanceof FeedbackConflictError) {
+      res.status(error.statusCode).json({ success: false, error: "Feedback import conflicts with newer feedback.", details: [error.message] });
+      return;
+    }
+    if (isUniqueConstraintError(error)) {
+      // This is only expected if a database transaction raced before the sale
+      // row lock became visible.  Return the same idempotent result rather
+      // than exposing a database constraint error.
+      try {
+        const existing = await prisma.$queryRawUnsafe<any[]>(`SELECT "id", "rowCount", "committedAt" FROM "feedback_imports" WHERE "provider"=$1 AND "contentHash"=$2`, provider, checked.hash);
+        if (existing[0]) { res.json({ success: true, data: duplicateImportResponse(existing[0]) }); return; }
+      } catch {
+        // Fall through to the generic persistence error.
+      }
+    }
+    res.status(500).json({ success: false, error: "Feedback import could not be committed." });
+  }
+});
+
+router.get("/imports", async (req: FeedbackRequest, res: Response) => {
+  if (!isOperations(req.feedbackAmbassador?.role)) { res.status(403).json({ success: false, error: "Only admin or QA users can view feedback history." }); return; }
+  const imports = await prisma.$queryRawUnsafe<any[]>(`SELECT "id","provider","contentHash","sourceName","rowCount","importedBy","committedAt" FROM "feedback_imports" ORDER BY "committedAt" DESC LIMIT 50`);
+  res.json({ success: true, data: { imports } });
+});
+
+router.get("/master", async (req: FeedbackRequest, res: Response) => {
+  const role = req.feedbackAmbassador?.role;
+  if (!(isOperations(role) || role === "AGENT")) { res.status(403).json({ success: false, error: "Master records are restricted to operations and assigned agents." }); return; }
+  const pageResult = positiveIntegerQuery(req.query.page, "page", 1);
+  const limitResult = positiveIntegerQuery(req.query.limit, "limit", 20);
+  if (pageResult.error || limitResult.error) { res.status(400).json({ success: false, error: pageResult.error || limitResult.error }); return; }
+  const page = pageResult.value!;
+  const limit = Math.min(100, limitResult.value!);
+  const offset = (page - 1) * limit;
+  if (!Number.isSafeInteger(offset)) { res.status(400).json({ success: false, error: "page is too large." }); return; }
+  const search = text(req.query.search, 100); const outcome = text(req.query.outcome, 20).toUpperCase(); const provider = text(req.query.provider, 20).toUpperCase(); const repair = text(req.query.repair, 20).toUpperCase();
+  if (provider && !["NETCASH", "QLINK"].includes(provider)) { res.status(400).json({ success: false, error: "Provider must be NETCASH or QLINK." }); return; }
+  const sortBy = ["updatedAt", "lastFeedbackAt", "clientName", "outcome"].includes(text(req.query.sortBy, 30)) ? text(req.query.sortBy, 30) : "updatedAt";
+  const direction = text(req.query.direction, 4).toUpperCase() === "ASC" ? "ASC" : "DESC";
+  const values: any[] = []; const conditions: string[] = [];
+  const add = (sql: string, value: any) => { values.push(value); conditions.push(sql.replace("?", `$${values.length}`)); };
+  if (search) {
+    values.push(`%${search}%`, `%${search}%`, search, `%${search}%`);
+    conditions.push(`(c."firstName" ILIKE $${values.length - 3} OR c."lastName" ILIKE $${values.length - 2} OR CAST(s."id" AS text)=$${values.length - 1} OR p."policyNumber" ILIKE $${values.length})`);
+  }
+  if (outcome && ["SUCCESS", "FAILURE", "PENDING"].includes(outcome)) add(`COALESCE(m."outcome",'PENDING')=?`, outcome);
+  if (provider) add(`m."provider"=?`, provider);
+  if (repair === "OPEN") conditions.push(`EXISTS (SELECT 1 FROM "bank_detail_repairs" rr WHERE rr."saleId"=s."id" AND rr."status"='OPEN')`);
+  if (repair === "READY") conditions.push(`EXISTS (SELECT 1 FROM "bank_detail_repairs" rr WHERE rr."saleId"=s."id" AND rr."status"='READY_FOR_REEXPORT')`);
+  if (role === "AGENT") add(`s."agentId"=?`, req.feedbackAmbassador!.id);
+  conditions.push(`m."lastExportedAt" IS NOT NULL AND m."provider" IN ('NETCASH','QLINK')`);
+  const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+  const sortColumn: Record<string, string> = { updatedAt: `COALESCE(m."lastFeedbackAt",s."updatedAt")`, lastFeedbackAt: `m."lastFeedbackAt"`, clientName: `c."lastName"`, outcome: `m."outcome"` };
+  const base = `FROM "sales" s JOIN "clients" c ON c."id"=s."clientId" LEFT JOIN "policies" p ON p."saleId"=s."id" LEFT JOIN "sale_export_masters" m ON m."saleId"=s."id"`;
+  const counts = await prisma.$queryRawUnsafe<any[]>(`SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE m."outcome"='SUCCESS')::int AS success, COUNT(*) FILTER (WHERE m."outcome"='FAILURE')::int AS failure, COUNT(*) FILTER (WHERE EXISTS (SELECT 1 FROM "bank_detail_repairs" rr WHERE rr."saleId"=s."id" AND rr."status"='OPEN'))::int AS "openRepairs" ${base} ${where}`, ...values);
+  const dataValues = [...values, limit, offset];
+  const records = await prisma.$queryRawUnsafe<any[]>(`SELECT s."id" AS "saleId", CONCAT(c."firstName",' ',c."lastName") AS "clientName",p."policyNumber",s."status" AS "saleStatus",m."outcome",m."provider",m."externalReference",m."lastFeedbackAt",m."reason",m."readyForReexport",COALESCE((SELECT r."status" FROM "bank_detail_repairs" r WHERE r."saleId"=s."id" ORDER BY r."updatedAt" DESC LIMIT 1),'') AS "repairStatus" ${base} ${where} ORDER BY ${sortColumn[sortBy]} ${direction} NULLS LAST LIMIT $${dataValues.length - 1} OFFSET $${dataValues.length}`, ...dataValues);
+  res.json({ success: true, data: { records, counts: counts[0] ?? { total: 0, success: 0, failure: 0, openRepairs: 0 }, pagination: { page, limit, total: Number(counts[0]?.total ?? 0), totalPages: Math.max(1, Math.ceil(Number(counts[0]?.total ?? 0) / limit)) } } });
+});
+
+router.get("/master/:saleId", async (req: FeedbackRequest, res: Response) => {
+  const saleId = Number(req.params.saleId); const role = req.feedbackAmbassador?.role;
+  if (!/^\d+$/.test(req.params.saleId) || !Number.isSafeInteger(saleId) || saleId < 1) { res.status(400).json({ success: false, error: "Invalid sale ID." }); return; }
+  const sale = await prisma.sale.findUnique({
+    where: { id: saleId },
+    select: { agentId: true, exportMaster: { select: { provider: true, lastExportedAt: true } } },
+  });
+  if (!sale) { res.status(404).json({ success: false, error: "Sale not found." }); return; }
+  if (!(isOperations(role) || (role === "AGENT" && sale.agentId === req.feedbackAmbassador!.id))) { res.status(403).json({ success: false, error: "You may only view your own assigned sale records." }); return; }
+  if (!sale.exportMaster?.lastExportedAt || !["NETCASH", "QLINK"].includes(sale.exportMaster.provider ?? "")) {
+    res.status(404).json({ success: false, error: "Exported sale record not found." });
+    return;
+  }
+  const [feedback, repairs, events] = await Promise.all([
+    prisma.$queryRawUnsafe<any[]>(`SELECT f."provider",r."outcome",r."externalReference",r."reason",r."feedbackAt",r."sequence",r."rowNumber",f."sourceName" FROM "feedback_import_rows" r JOIN "feedback_imports" f ON f."id"=r."feedbackImportId" WHERE r."saleId"=$1 ORDER BY r."feedbackAt" DESC,r."sequence" DESC`, saleId),
+    prisma.$queryRawUnsafe<any[]>(`SELECT r."id",r."status",r."reason",r."assignedToId",r."createdAt",r."updatedAt",b."bankName",b."accountLastFour",b."accountType" FROM "bank_detail_repairs" r LEFT JOIN "secure_bank_details" b ON b."repairId"=r."id" WHERE r."saleId"=$1 ORDER BY r."updatedAt" DESC`, saleId),
+    prisma.$queryRawUnsafe<any[]>(`SELECT e."repairId",e."actorId",e."event",e."reason" AS "eventReason",e."createdAt" AS "eventAt" FROM "bank_detail_repair_events" e JOIN "bank_detail_repairs" r ON r."id"=e."repairId" WHERE r."saleId"=$1 ORDER BY e."createdAt" DESC`, saleId),
+  ]);
+  res.json({ success: true, data: { feedback, repairs: repairs.map((r) => ({ ...r, accountLastFour: r.accountLastFour ? `••••${r.accountLastFour}` : null })), events } });
+});
+
+export function canAccessRepair(repair: { assignedToId?: unknown; agentId?: unknown }, userId: number, role?: string): boolean {
+  return isOperations(role)
+    || (role === "AGENT" && Number(repair.assignedToId) === userId && Number(repair.agentId) === userId);
+}
+
+class RepairMutationError extends Error {
+  constructor(message: string, readonly statusCode: number) {
+    super(message);
+  }
+}
+
+/**
+ * Mutating a repair always takes locks in this order: sale, export master,
+ * repair.  This matches the import/export workflows and makes the
+ * authorization and status check part of the same transaction as the write.
+ */
+async function lockRepairForMutation(tx: any, id: number, userId: number, role?: string, requireOpen = true, operation = "edit") {
+  const saleRows = await tx.$queryRawUnsafe(
+    `SELECT s."id",s."agentId"
+       FROM "bank_detail_repairs" r
+       JOIN "sales" s ON s."id"=r."saleId"
+      WHERE r."id"=$1
+      FOR UPDATE OF s`,
+    id,
+  );
+  if (!saleRows[0]) throw new RepairMutationError("Repair not found.", 404);
+  const saleId = Number(saleRows[0].id);
+
+  await tx.$queryRawUnsafe(
+    `SELECT "saleId" FROM "sale_export_masters" WHERE "saleId"=$1 FOR UPDATE`,
+    saleId,
+  );
+
+  const repairs = await tx.$queryRawUnsafe(
+    `SELECT r.* FROM "bank_detail_repairs" r WHERE r."id"=$1 FOR UPDATE`,
+    id,
+  );
+  if (!repairs[0]) throw new RepairMutationError("Repair not found.", 404);
+  const repair = { ...repairs[0], agentId: saleRows[0].agentId, saleId };
+  if (!canAccessRepair(repair, userId, role)) {
+    throw new RepairMutationError(`You may only ${operation} your assigned repairs.`, 403);
+  }
+  if (requireOpen && repair.status !== "OPEN") {
+    throw new RepairMutationError("Only open repairs can be changed.", 409);
+  }
+  return repair;
+}
+
+router.get("/repairs", async (req: FeedbackRequest, res: Response) => {
+  const role = req.feedbackAmbassador?.role; if (!(isOperations(role) || role === "AGENT")) { res.status(403).json({ success: false, error: "Repair access is restricted to operations and assigned agents." }); return; }
+  const agentParams: any[] = [];
+  const agentClause = role === "AGENT" ? `AND r."assignedToId"=$1 AND s."agentId"=$1` : "";
+  if (role === "AGENT") agentParams.push(req.feedbackAmbassador!.id);
+  const repairs = await prisma.$queryRawUnsafe<any[]>(`SELECT r."id",r."saleId",r."assignedToId",r."status",r."reason",r."createdAt",r."updatedAt",c."firstName",c."lastName",m."outcome",m."provider",m."externalReference",b."bankName",b."accountLastFour",b."accountType" FROM "bank_detail_repairs" r JOIN "sales" s ON s."id"=r."saleId" JOIN "clients" c ON c."id"=s."clientId" LEFT JOIN "sale_export_masters" m ON m."saleId"=s."id" LEFT JOIN "secure_bank_details" b ON b."repairId"=r."id" WHERE 1=1 ${agentClause} ORDER BY CASE WHEN r."status"='OPEN' THEN 0 ELSE 1 END,r."updatedAt" DESC`, ...agentParams);
+  res.json({ success: true, data: { repairs: repairs.map((r) => ({ ...r, bankDetails: r.bankName ? { bankName: r.bankName, accountLastFour: `••••${r.accountLastFour}`, accountType: r.accountType } : null })) } });
+});
+
+router.put("/repairs/:id/bank-details", async (req: FeedbackRequest, res: Response) => {
+  const id = Number(req.params.id);
+  if (!/^\d+$/.test(req.params.id) || !Number.isSafeInteger(id) || id < 1) { res.status(400).json({ success: false, error: "Invalid repair ID." }); return; }
+  const bankName = text(req.body?.bankName, 100); const accountNumber = text(req.body?.accountNumber, 50).replace(/\s/g, ""); const branchCode = text(req.body?.branchCode, 20).replace(/\s/g, ""); const accountType = text(req.body?.accountType, 30);
+  if (bankName.length < 2 || !/^\d{6,20}$/.test(accountNumber) || !/^\d{6,10}$/.test(branchCode) || !["CHEQUE","SAVINGS","TRANSMISSION"].includes(accountType)) { res.status(400).json({ success: false, error: "Provide a bank name, 6–20 digit account number, 6–10 digit branch code, and supported account type." }); return; }
+  try {
+    await prisma.$transaction(async (tx) => {
+      await lockRepairForMutation(tx, id, req.feedbackAmbassador!.id, req.feedbackAmbassador?.role);
+      const k = getBankDetailsEncryptionKey();
+      if (!k) throw new RepairMutationError("Bank-detail secure storage is not configured.", 503);
+      await tx.$executeRawUnsafe(`INSERT INTO "secure_bank_details" ("repairId","bankName","accountLastFour","accountCiphertext","branchCodeCiphertext","accountType") VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT ("repairId") DO UPDATE SET "bankName"=EXCLUDED."bankName","accountLastFour"=EXCLUDED."accountLastFour","accountCiphertext"=EXCLUDED."accountCiphertext","branchCodeCiphertext"=EXCLUDED."branchCodeCiphertext","accountType"=EXCLUDED."accountType","updatedAt"=CURRENT_TIMESTAMP`, id, bankName, accountNumber.slice(-4), encryptBankValue(accountNumber, k), encryptBankValue(branchCode, k), accountType);
+      await tx.$executeRawUnsafe(`INSERT INTO "bank_detail_repair_events" ("repairId","actorId","event") VALUES ($1,$2,'BANK_DETAILS_SAVED')`, id, req.feedbackAmbassador!.id);
+    });
+    res.json({ success: true, data: { repairId: id, bankDetails: { bankName, accountLastFour: `••••${accountNumber.slice(-4)}`, accountType } } });
+  } catch (error) {
+    if (error instanceof RepairMutationError) { res.status(error.statusCode).json({ success: false, error: error.message }); return; }
+    res.status(500).json({ success: false, error: "Bank details could not be saved." });
+  }
+});
+
+router.post("/repairs/:id/resolve", async (req: FeedbackRequest, res: Response) => {
+  const id = Number(req.params.id);
+  if (!/^\d+$/.test(req.params.id) || !Number.isSafeInteger(id) || id < 1) { res.status(400).json({ success: false, error: "Invalid repair ID." }); return; }
+  const reason = text(req.body?.reason, 1000);
+  if (!reason) { res.status(400).json({ success: false, error: "A resolution reason is required." }); return; }
+  if (req.body?.customerAuthorized !== true) { res.status(400).json({ success: false, error: "Confirm customer authorization for debit-order collection before resolving." }); return; }
+  try {
+    await prisma.$transaction(async (tx) => {
+      const repair = await lockRepairForMutation(tx, id, req.feedbackAmbassador!.id, req.feedbackAmbassador?.role, true, "resolve");
+      const details = await tx.$queryRawUnsafe<any[]>(`SELECT "id" FROM "secure_bank_details" WHERE "repairId"=$1 FOR UPDATE`, id);
+      if (!details[0]) throw new RepairMutationError("Save valid bank details before resolving this repair.", 409);
+      await tx.$executeRawUnsafe(`UPDATE "bank_detail_repairs" SET "status"='READY_FOR_REEXPORT',"resolvedAt"=CURRENT_TIMESTAMP,"resolvedById"=$2,"updatedAt"=CURRENT_TIMESTAMP WHERE "id"=$1 AND "status"='OPEN'`, id, req.feedbackAmbassador!.id);
+      // Corrected bank details must travel through the debit-order/Netcash
+      // export path, even when the original sale was a Q-Link/PERSAL sale.
+      await tx.$executeRawUnsafe(`UPDATE "sales" SET "collectionMethod"='DEBIT_ORDER',"updatedAt"=CURRENT_TIMESTAMP WHERE "id"=$1`, repair.saleId);
+      await tx.$executeRawUnsafe(`INSERT INTO "sale_export_masters" ("saleId","readyForReexport") VALUES ($1,true) ON CONFLICT ("saleId") DO UPDATE SET "readyForReexport"=true,"updatedAt"=CURRENT_TIMESTAMP`, repair.saleId);
+      await tx.$executeRawUnsafe(`INSERT INTO "bank_detail_repair_events" ("repairId","actorId","event","reason") VALUES ($1,$2,'READY_FOR_REEXPORT',$3)`, id, req.feedbackAmbassador!.id, reason);
+      await tx.$executeRawUnsafe(`INSERT INTO "bank_detail_repair_events" ("repairId","actorId","event","reason") VALUES ($1,$2,'DEBIT_ORDER_AUTHORIZATION_CONFIRMED','Operator confirmed customer authorization for debit-order collection')`, id, req.feedbackAmbassador!.id);
+    });
+    res.json({ success: true, data: { repairId: id, status: "READY_FOR_REEXPORT", collectionMethod: "DEBIT_ORDER", notice: "Corrected bank details will be included in the debit-order export." } });
+  } catch (error) {
+    if (error instanceof RepairMutationError) { res.status(error.statusCode).json({ success: false, error: error.message }); return; }
+    res.status(500).json({ success: false, error: "Repair could not be marked ready." });
+  }
+});
+
+export default router;

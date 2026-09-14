@@ -29,6 +29,7 @@ const routeTitles: Record<string, string> = {
   '/admin/lead-pipeline': 'Lead Pipeline',
   '/admin/dialler': 'Lead Dialler',
   '/admin/agent-diallist': 'My Dial List',
+  '/admin/my-repairs': 'My Bank Repairs',
   '/admin/ambassador-backend': 'Referral Activation Operations',
   '/payments': 'My Payments',
 }
