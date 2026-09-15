@@ -1,13 +1,15 @@
-import { useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useEffect, useState, type FormEvent } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/components/ui/toast'
 import { ArrowRight, Eye, EyeOff } from 'lucide-react'
 import { Logo, LogoMark } from '@/components/ui/Logo'
+import { getSetupAdminAvailability } from '@/lib/api'
 
 export default function Login() {
   const { login } = useAuth()
   const navigate = useNavigate()
+  const location = useLocation()
   const { toast } = useToast()
 
   const [mobileNo, setMobileNo] = useState('')
@@ -15,6 +17,15 @@ export default function Login() {
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [setupAvailable, setSetupAvailable] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    getSetupAdminAvailability()
+      .then((availability) => { if (active) setSetupAvailable(availability.available) })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [])
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -118,6 +129,9 @@ export default function Login() {
           <div className="mb-8">
             <h1 className="text-2xl font-black tracking-tight text-white">Welcome back</h1>
             <p className="mt-1.5 text-sm text-white/40">Sign in to your account to continue.</p>
+            {location.state && (location.state as { setupComplete?: boolean }).setupComplete && (
+              <p className="mt-2 text-sm text-[#0AB3CC]">Administrator account created. Sign in with the details you just chose.</p>
+            )}
           </div>
 
           {/* Form card */}
@@ -202,6 +216,11 @@ export default function Login() {
           <p className="mt-5 text-center text-sm text-white/30">
             Access is invitation-only. Please contact your LifeSaver programme administrator if you need an account.
           </p>
+          {setupAvailable && (
+            <p className="mt-3 text-center text-sm text-white/45">
+              No account exists yet? <Link to="/setup-admin" className="font-medium text-[#0AB3CC] hover:text-white">Set up the first administrator</Link>
+            </p>
+          )}
         </div>
       </div>
     </div>

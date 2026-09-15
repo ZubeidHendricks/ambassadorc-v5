@@ -15,6 +15,7 @@
     "test:whatsapp": "node scripts/test-whatsapp-sends.js",
     "test:premium-letters": "node scripts/test-premium-letters.js",
     "test:letter-branding": "node scripts/test-letter-branding.js",
+    "test:setup-admin": "tsx scripts/setup-admin.integration.test.ts",
     "test:referral-remuneration": "tsx scripts/referral-remuneration.test.ts && tsx scripts/referral-pivot-routes.test.ts",
     "test:export-feedback": "tsx scripts/export-feedback.test.ts",
     "test:master-registers": "tsx scripts/master-registers.test.ts && tsx scripts/master-registers.integration.test.ts"

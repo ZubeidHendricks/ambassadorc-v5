@@ -89,6 +89,33 @@ export interface LoginPayload {
   password: string
 }
 
+export interface SetupAdminAvailability {
+  available: boolean
+  status: 'READY' | 'NOT_CONFIGURED' | 'UNAVAILABLE'
+}
+
+export interface SetupAdminPayload {
+  setupKey: string
+  firstName: string
+  lastName: string
+  mobileNo: string
+  password: string
+  email?: string
+}
+
+export async function getSetupAdminAvailability() {
+  const res = await request<SetupAdminAvailability>('/auth/setup-admin')
+  return res.data!
+}
+
+export async function setupAdmin(payload: SetupAdminPayload) {
+  const res = await request<{ id: number; role: UserRole; isActive: boolean }>(
+    '/auth/setup-admin',
+    { method: 'POST', body: JSON.stringify(payload) }
+  )
+  return res.data!
+}
+
 export type UserRole = 'AMBASSADOR' | 'AGENT' | 'ADMIN' | 'QA_OFFICER'
 
 // ─── Historical master registers (admin-only, read-only archive) ───────────

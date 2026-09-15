@@ -184,16 +184,20 @@ if (fs.existsSync(publicDir)) {
 
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   // Parser/database errors can carry request bodies or query values. Never
-  // log the error object for bank-detail/feedback requests.
-  if (_req.path.startsWith("/api/export-feedback") || _req.path.startsWith("/api/master-registers")) {
-    console.error("Feedback request failed", { name: err.name, status: (err as any).statusCode || 500 });
+  // log the error object for credential-bearing requests.
+  const isSensitiveRequest =
+    _req.path.startsWith("/api/export-feedback") ||
+    _req.path.startsWith("/api/master-registers") ||
+    _req.path.startsWith("/api/auth/setup-admin");
+  if (isSensitiveRequest) {
+    console.error("Sensitive request failed", { name: err.name, status: (err as any).statusCode || 500 });
   } else {
     console.error("Unhandled error:", err);
   }
 
   const statusCode = (err as any).statusCode || 500;
   const message =
-    process.env.NODE_ENV === "production" || _req.path.startsWith("/api/export-feedback") || _req.path.startsWith("/api/master-registers")
+    process.env.NODE_ENV === "production" || isSensitiveRequest
       ? "An unexpected error occurred."
       : err.message;
 

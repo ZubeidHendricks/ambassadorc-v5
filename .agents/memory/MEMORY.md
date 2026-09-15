@@ -5,3 +5,4 @@
 - [Policy-linked sale lifecycle](policy-linked-sale-lifecycle.md) — an active policy is the sole authority for activation earnings and linked-sale lifecycle changes.
 - [Retired remuneration surfaces](retired-remuneration-surfaces.md) — legacy payout records are admin-only read-only audit data; all active remuneration flows use the activation ledger.
 - [Provider feedback boundaries](provider-feedback-boundaries.md) — Book2 is a process, not vendor layouts; generated files are not sent, and bank encryption is separate from auth keys.
+- [First administrator boundary](first-admin-boundary.md) — empty-account setup is user-driven, not password recovery; development defaults are not verified production logins.

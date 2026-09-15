@@ -46,6 +46,22 @@ export const loginSchema = z.object({
   password: z.string().min(1, "Password is required"),
 });
 
+/**
+ * This intentionally does not share the normal registration schema. The
+ * bootstrap path has a stronger password policy and accepts only the small
+ * set of fields needed to create the first administrator.
+ */
+export const setupAdminSchema = z
+  .object({
+    setupKey: z.string().min(32, "Setup key must be at least 32 characters").max(512, "Setup key is too long"),
+    firstName: z.string().trim().min(1, "First name is required").max(100),
+    lastName: z.string().trim().min(1, "Last name is required").max(100),
+    mobileNo: southAfricanMobile,
+    password: z.string().min(12, "Password must be at least 12 characters").max(128),
+    email: z.string().email("Invalid email address").max(255).optional(),
+  })
+  .strict();
+
 // ─── Ambassador Schemas ─────────────────────────────────────────────────────
 
 export const updateAmbassadorSchema = z.object({

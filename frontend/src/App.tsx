@@ -3,6 +3,7 @@ import Layout from '@/components/layout/Layout'
 import ProtectedRoute from '@/components/ProtectedRoute'
 import Landing from '@/pages/Landing'
 import Login from '@/pages/Login'
+import SetupAdmin from '@/pages/SetupAdmin'
 import Dashboard from '@/pages/Dashboard'
 import SubmitReferrals from '@/pages/SubmitReferrals'
 import ReferralHistory from '@/pages/ReferralHistory'
@@ -48,6 +49,7 @@ export default function App() {
         <Route path="/" element={<Landing />} />
         <Route path="/register" element={<Navigate to="/login" replace />} />
         <Route path="/login" element={<Login />} />
+        <Route path="/setup-admin" element={<SetupAdmin />} />
 
         {/* Protected routes */}
         <Route
