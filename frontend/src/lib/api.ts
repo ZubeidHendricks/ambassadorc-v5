@@ -221,6 +221,71 @@ export async function getHistoricalRegisterRow(id: number) {
   return response.data!
 }
 
+// ─── Ask Registers (admin-only, historical archive retrieval) ───────────────
+
+export type RegisterAiMode = 'AUTO' | 'REGISTER_ANALYST' | 'RECORD_RESEARCHER' | 'DATA_QUALITY'
+
+export interface RegisterAiStatus {
+  configured: boolean
+  provider: string
+  model: string | null
+  message: string
+}
+
+export interface RegisterAiCitation {
+  number: number
+  rowId: number
+  sourceSheet: string
+  sourceRowNumber: number
+  registerType: MasterRegisterType
+}
+
+export interface RegisterAiAnswer {
+  answer: string
+  facts: Record<string, unknown>
+  citations: RegisterAiCitation[]
+  provenance: {
+    imports: number
+    dataRowsMatched: number
+    sampleOnly: boolean
+    historicalNotice: string
+  }
+  plan: {
+    intent: string
+    metric: string
+    dimensions: string[]
+    filters: Record<string, string>
+    month?: number
+    year?: number
+  }
+}
+
+export interface AskRegistersResult {
+  answer: RegisterAiAnswer
+  synthesisError?: string
+}
+
+export async function getRegisterAiStatus() {
+  const response = await request<RegisterAiStatus>('/register-ai/status')
+  return response.data!
+}
+
+export async function askRegisters(question: string, mode: RegisterAiMode): Promise<AskRegistersResult> {
+  const token = getToken()
+  const response = await fetch(`${API_BASE}/register-ai/ask`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify({ question, mode }),
+  })
+  let payload: ApiResponse<RegisterAiAnswer>
+  try { payload = await response.json() } catch { throw new Error('The server returned an invalid response.') }
+  if (response.ok && payload.success && payload.data) return { answer: payload.data }
+  // Synthesis failures deliberately retain only server-computed historical
+  // evidence. Surface the error rather than silently presenting it as AI prose.
+  if (payload.data && payload.error) return { answer: payload.data, synthesisError: payload.error }
+  throw new Error(payload.error || `Request failed with status ${response.status}`)
+}
+
 export interface Ambassador {
   id: number
   firstName: string

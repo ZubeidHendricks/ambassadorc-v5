@@ -23,6 +23,7 @@ import {
   FileBarChart,
   FileCheck2,
   Archive,
+  SearchCheck,
   Landmark,
   PhoneCall,
   Phone,
@@ -117,6 +118,7 @@ export const sections: NavSectionConfig[] = [
       { to: '/admin/sql', label: 'SQL Console', icon: Terminal },
       { to: '/admin/sync', label: 'FoxPro Sync', icon: ArrowLeftRight },
       { to: '/admin/master-registers', label: 'Master Registers', icon: Archive },
+      { to: '/admin/ask-registers', label: 'Ask Registers', icon: SearchCheck },
     ],
   },
 ]

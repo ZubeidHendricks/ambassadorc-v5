@@ -46,6 +46,7 @@ import ambassadorPaymentRoutes from "./routes/ambassador-payments";
 import webhookRoutes from "./routes/webhooks";
 import exportFeedbackRoutes from "./routes/export-feedback";
 import masterRegisterRoutes from "./routes/master-registers";
+import registerAiRoutes from "./routes/register-ai";
 import { seedIntegrationConfigs } from "./integrations/index";
 import { scheduleDailySync } from "./sync/engine";
 import { scheduleMidnightExport } from "./exports/engine";
@@ -159,6 +160,7 @@ app.use("/api/ambassador-payments", ambassadorPaymentRoutes);
 app.use("/api/webhooks", webhookRoutes);
 app.use("/api/export-feedback", exportFeedbackRoutes);
 app.use("/api/master-registers", masterRegisterRoutes);
+app.use("/api/register-ai", registerAiRoutes);
 
 // ─── Serve Static Frontend (Production) ────────────────────────────────────
 
@@ -188,6 +190,7 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   const isSensitiveRequest =
     _req.path.startsWith("/api/export-feedback") ||
     _req.path.startsWith("/api/master-registers") ||
+    _req.path.startsWith("/api/register-ai") ||
     _req.path.startsWith("/api/auth/setup-admin");
   if (isSensitiveRequest) {
     console.error("Sensitive request failed", { name: err.name, status: (err as any).statusCode || 500 });

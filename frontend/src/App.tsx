@@ -40,6 +40,7 @@ import LeadPipeline from '@/pages/admin/LeadPipeline'
 import LeadsAll from '@/pages/admin/LeadsAll'
 import LeadDetail from '@/pages/admin/LeadDetail'
 import MasterRegisters from '@/pages/admin/MasterRegisters'
+import AskRegisters from '@/pages/admin/AskRegisters'
 
 export default function App() {
   return (
@@ -354,6 +355,14 @@ export default function App() {
           element={
             <ProtectedRoute allowedRoles={['ADMIN']}>
               <MasterRegisters />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/ask-registers"
+          element={
+            <ProtectedRoute allowedRoles={['ADMIN']}>
+              <AskRegisters />
             </ProtectedRoute>
           }
         />

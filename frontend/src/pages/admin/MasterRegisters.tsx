@@ -1,4 +1,5 @@
-import { ChangeEvent, useCallback, useEffect, useState } from 'react'
+import { ChangeEvent, useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { AlertCircle, CheckCircle2, FileLock2, Loader2, RefreshCw, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -44,6 +45,7 @@ function isMonthlyHeader(value: unknown) {
 }
 
 export default function MasterRegisters() {
+  const [searchParams] = useSearchParams()
   const [file, setFile] = useState<File | null>(null)
   const [password, setPassword] = useState('')
   const [registerType, setRegisterType] = useState<MasterRegisterType>('LIFESAVER_24')
@@ -61,6 +63,7 @@ export default function MasterRegisters() {
   const [loading, setLoading] = useState(true)
   const [detail, setDetail] = useState<HistoricalRegisterDetail | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
+  const openedDeepLink = useRef<number | null>(null)
 
   const refresh = useCallback(async () => {
     setLoading(true)
@@ -80,6 +83,13 @@ export default function MasterRegisters() {
   }, [filterType, page, search, sheet])
 
   useEffect(() => { void refresh() }, [refresh])
+
+  useEffect(() => {
+    const rowId = Number(searchParams.get('rowId'))
+    if (!Number.isSafeInteger(rowId) || rowId < 1 || openedDeepLink.current === rowId) return
+    openedDeepLink.current = rowId
+    void openDetail(rowId)
+  }, [searchParams])
 
   function chooseFile(event: ChangeEvent<HTMLInputElement>) {
     const selected = event.target.files?.[0] || null
@@ -168,6 +178,9 @@ export default function MasterRegisters() {
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
           Refresh archive
         </Button>
+         <Button asChild variant="secondary">
+           <Link to="/admin/ask-registers">Ask archive</Link>
+         </Button>
       </header>
 
       {notice && (

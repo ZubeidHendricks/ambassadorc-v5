@@ -18,7 +18,8 @@
     "test:setup-admin": "tsx scripts/setup-admin.integration.test.ts",
     "test:referral-remuneration": "tsx scripts/referral-remuneration.test.ts && tsx scripts/referral-pivot-routes.test.ts",
     "test:export-feedback": "tsx scripts/export-feedback.test.ts",
-    "test:master-registers": "tsx scripts/master-registers.test.ts && tsx scripts/master-registers.integration.test.ts"
+    "test:master-registers": "tsx scripts/master-registers.test.ts && tsx scripts/master-registers.integration.test.ts",
+    "test:register-ai": "tsx scripts/register-ai.test.ts"
   },
   "prisma": {
     "seed": "tsx src/seed.ts"
