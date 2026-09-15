@@ -9,6 +9,17 @@ import { authenticate, AuthRequest } from "../middleware/auth";
 
 const router = Router();
 const MAX_WORKBOOK_BYTES = 25 * 1024 * 1024;
+// Rows are inserted in batches of this size: 21 bound parameters each, so this
+// stays far inside Postgres' 65,535-parameter ceiling while keeping a large
+// register down to a few dozen round trips.
+const ROW_INSERT_BATCH = 500;
+// A full register is archived in one transaction so a failure can never leave a
+// half-imported register behind. Prisma's 5s default expired partway through
+// any sizeable workbook, so the budget is stated explicitly and generously —
+// the advisory lock is keyed to the workbook hash, so a long commit only blocks
+// a concurrent import of the very same file.
+const TRANSACTION_MAX_WAIT_MS = 15_000;
+const TRANSACTION_TIMEOUT_MS = 10 * 60_000;
 const MAX_PARSER_OUTPUT_BYTES = 60 * 1024 * 1024;
 const REGISTER_TYPES = ["LIFESAVER_24", "LEGAL"] as const;
 type RegisterType = (typeof REGISTER_TYPES)[number];
@@ -377,8 +388,8 @@ router.post("/commit", xlsxBody, async (req: AuthRequest, res: Response) => {
         preview.retainedRows, preview.dataRows, preview.warningCount, adminId,
       );
       const importId = Number(created[0].id);
-      for (let start = 0; start < parsed.workbook.rows.length; start += 100) {
-        const batch = parsed.workbook.rows.slice(start, start + 100);
+      for (let start = 0; start < parsed.workbook.rows.length; start += ROW_INSERT_BATCH) {
+        const batch = parsed.workbook.rows.slice(start, start + ROW_INSERT_BATCH);
         const values: unknown[] = [];
         const parts = batch.map((row, index) => {
           const base = index * 21;
@@ -410,7 +421,7 @@ router.post("/commit", xlsxBody, async (req: AuthRequest, res: Response) => {
           ipAddress: req.ip ?? null },
       });
       return { id: importId, retainedRows: preview.retainedRows, dataRows: preview.dataRows, warningCount: preview.warningCount, committedAt: created[0].committedAt, duplicate: false };
-    });
+    }, { maxWait: TRANSACTION_MAX_WAIT_MS, timeout: TRANSACTION_TIMEOUT_MS });
     if (result.conflict) {
       res.status(409).json({ success: false, error: "This exact workbook is already archived under a different historical register type." });
       return;
