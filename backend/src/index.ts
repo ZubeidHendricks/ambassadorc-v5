@@ -45,6 +45,7 @@ import reportsRoutes from "./routes/reports";
 import ambassadorPaymentRoutes from "./routes/ambassador-payments";
 import webhookRoutes from "./routes/webhooks";
 import exportFeedbackRoutes from "./routes/export-feedback";
+import masterRegisterRoutes from "./routes/master-registers";
 import { seedIntegrationConfigs } from "./integrations/index";
 import { scheduleDailySync } from "./sync/engine";
 import { scheduleMidnightExport } from "./exports/engine";
@@ -68,7 +69,15 @@ app.use(
     origin: true,
     credentials: true,
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+    allowedHeaders: [
+      "Content-Type",
+      "Authorization",
+      "X-Master-Register-Password-B64",
+      "X-Master-Register-Type",
+      "X-Master-Register-Filename",
+      "X-Master-Register-Confirmation",
+      "X-Master-Register-Preview-Token",
+    ],
   })
 );
 
@@ -149,6 +158,7 @@ app.use("/api/reports", reportsRoutes);
 app.use("/api/ambassador-payments", ambassadorPaymentRoutes);
 app.use("/api/webhooks", webhookRoutes);
 app.use("/api/export-feedback", exportFeedbackRoutes);
+app.use("/api/master-registers", masterRegisterRoutes);
 
 // ─── Serve Static Frontend (Production) ────────────────────────────────────
 
@@ -175,7 +185,7 @@ if (fs.existsSync(publicDir)) {
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
   // Parser/database errors can carry request bodies or query values. Never
   // log the error object for bank-detail/feedback requests.
-  if (_req.path.startsWith("/api/export-feedback")) {
+  if (_req.path.startsWith("/api/export-feedback") || _req.path.startsWith("/api/master-registers")) {
     console.error("Feedback request failed", { name: err.name, status: (err as any).statusCode || 500 });
   } else {
     console.error("Unhandled error:", err);
@@ -183,7 +193,7 @@ app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
 
   const statusCode = (err as any).statusCode || 500;
   const message =
-    process.env.NODE_ENV === "production" || _req.path.startsWith("/api/export-feedback")
+    process.env.NODE_ENV === "production" || _req.path.startsWith("/api/export-feedback") || _req.path.startsWith("/api/master-registers")
       ? "An unexpected error occurred."
       : err.message;
 
@@ -227,7 +237,7 @@ orchestrator.register(
 
 // ─── Start Server ───────────────────────────────────────────────────────────
 
-app.listen(PORT, async () => {
+if (process.env.SKIP_SERVER_LISTEN !== "true") app.listen(PORT, async () => {
   console.log(`Ambassador API server running on port ${PORT}`);
   console.log(`Environment: ${process.env.NODE_ENV || "development"}`);
   console.log(`Registered ${orchestrator.listAgents().length} AI agents`);

@@ -48,6 +48,41 @@ async function request<T>(
   return json
 }
 
+function utf8Base64(value: string): string {
+  const bytes = new TextEncoder().encode(value)
+  let binary = ''
+  bytes.forEach((byte) => { binary += String.fromCharCode(byte) })
+  return btoa(binary)
+}
+
+async function masterRegisterUpload<T>(
+  endpoint: '/master-registers/preview' | '/master-registers/commit',
+  file: File,
+  password: string,
+  registerType: MasterRegisterType,
+  confirmed = false,
+  previewToken?: string,
+): Promise<T> {
+  const token = getToken()
+  const response = await fetch(`${API_BASE}${endpoint}`, {
+    method: 'POST',
+    body: file,
+    headers: {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      'X-Master-Register-Password-B64': utf8Base64(password),
+      'X-Master-Register-Type': registerType,
+      'X-Master-Register-Filename': encodeURIComponent(file.name),
+      ...(confirmed ? { 'X-Master-Register-Confirmation': 'PRESERVE_ALL_ROWS' } : {}),
+      ...(previewToken ? { 'X-Master-Register-Preview-Token': previewToken } : {}),
+    },
+  })
+  let json: ApiResponse<T>
+  try { json = await response.json() } catch { throw new Error('The server returned an invalid response.') }
+  if (!response.ok || !json.success) throw new Error(json.error || 'Historical register request failed.')
+  return json.data!
+}
+
 // Auth
 export interface LoginPayload {
   mobileNo: string
@@ -55,6 +90,109 @@ export interface LoginPayload {
 }
 
 export type UserRole = 'AMBASSADOR' | 'AGENT' | 'ADMIN' | 'QA_OFFICER'
+
+// ─── Historical master registers (admin-only, read-only archive) ───────────
+
+export type MasterRegisterType = 'LIFESAVER_24' | 'LEGAL'
+
+export interface MasterRegisterSheet {
+  name: string
+  state: string
+  headerRow: number | null
+  columns: number
+  retainedRows: number
+  dataRows: number
+}
+
+export interface MasterRegisterPreview {
+  registerType: MasterRegisterType
+  contentHash: string
+  retainedRows: number
+  dataRows: number
+  warningCount: number
+  warnings: Array<{ sheet: string; row: number; flag: string }>
+  warningsTruncated: boolean
+  sheets: MasterRegisterSheet[]
+  notice: string
+  previewToken: string
+}
+
+export interface HistoricalRegisterImport {
+  id: number
+  registerType: MasterRegisterType
+  contentHash: string
+  sourceName: string
+  sheetSummary: MasterRegisterSheet[]
+  retainedRows: number
+  dataRows: number
+  warningCount: number
+  committedAt: string
+}
+
+export interface HistoricalRegisterRow {
+  id: number
+  importId: number
+  registerType: MasterRegisterType
+  sourceName: string
+  sourceSheet: string
+  sourceSheetState: string
+  sourceRowNumber: number
+  rowKind: 'HEADER' | 'DATA' | 'NON_DATA'
+  validationFlags: string[]
+  salesAgent?: string | null
+  productType?: string | null
+  deductionType?: string | null
+  persalNetcashRef?: string | null
+  persalNumber?: string | null
+  surname?: string | null
+  firstName?: string | null
+  idNumber?: string | null
+  cellNo?: string | null
+  email?: string | null
+  inceptionDateText?: string | null
+  groupName?: string | null
+  committedAt: string
+}
+
+export interface HistoricalRegisterDetail extends HistoricalRegisterRow {
+  rawPayload: {
+    headers: Array<{ column: number; value: unknown }>
+    cells: Array<{ column: number; value: unknown; cachedValue: unknown; dataType: string; numberFormat: string; hasStyle: boolean; comment?: string | null; hyperlink?: { target?: string | null; location?: string | null; display?: string | null } | null }>
+  }
+  clientCandidate?: { id: number; firstName: string; lastName: string; idNumber: string } | null
+  linkageNotice: string
+}
+
+export async function previewMasterRegister(file: File, password: string, registerType: MasterRegisterType) {
+  return masterRegisterUpload<MasterRegisterPreview>('/master-registers/preview', file, password, registerType)
+}
+
+export async function commitMasterRegister(file: File, password: string, registerType: MasterRegisterType, previewToken: string) {
+  return masterRegisterUpload<{ id: number; retainedRows: number; dataRows: number; warningCount: number; committedAt: string; duplicate: boolean }>(
+    '/master-registers/commit', file, password, registerType, true, previewToken,
+  )
+}
+
+export async function getHistoricalRegisterImports() {
+  const response = await request<{ imports: HistoricalRegisterImport[] }>('/master-registers/imports')
+  return response.data!.imports
+}
+
+export async function getHistoricalRegisterRows(filters: { page?: number; limit?: number; search?: string; registerType?: MasterRegisterType | ''; sheet?: string } = {}) {
+  const query = new URLSearchParams()
+  query.set('page', String(filters.page ?? 1))
+  query.set('limit', String(filters.limit ?? 25))
+  if (filters.search) query.set('search', filters.search)
+  if (filters.registerType) query.set('registerType', filters.registerType)
+  if (filters.sheet) query.set('sheet', filters.sheet)
+  const response = await request<{ records: HistoricalRegisterRow[]; pagination: PaginationInfo }>(`/master-registers/rows?${query}`)
+  return response.data!
+}
+
+export async function getHistoricalRegisterRow(id: number) {
+  const response = await request<HistoricalRegisterDetail>(`/master-registers/rows/${id}`)
+  return response.data!
+}
 
 export interface Ambassador {
   id: number

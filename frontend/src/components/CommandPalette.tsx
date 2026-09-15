@@ -21,6 +21,7 @@ import {
   History,
   User,
   Search,
+  Archive,
 } from 'lucide-react'
 
 interface CommandItem {
@@ -51,6 +52,7 @@ const allCommands: CommandItem[] = [
   { id: 'integrations', label: 'Integrations', icon: Plug, path: '/admin/integrations', section: 'Admin', roles: ['ADMIN'] },
   { id: 'documents', label: 'Documents', icon: FileText, path: '/admin/documents', section: 'Admin', roles: ['QA_OFFICER', 'ADMIN'] },
   { id: 'premium-changes', label: 'Premium Changes', icon: DollarSign, path: '/admin/premium-changes', section: 'Admin', roles: ['ADMIN'] },
+  { id: 'master-registers', label: 'Master Registers', icon: Archive, path: '/admin/master-registers', section: 'Admin', roles: ['ADMIN'] },
 ]
 
 interface CommandPaletteProps {

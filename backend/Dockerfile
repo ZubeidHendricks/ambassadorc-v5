@@ -14,4 +14,6 @@ COPY . .
 
 EXPOSE 3001
 
-CMD ["sh", "-c", "npx prisma migrate deploy && npx tsx src/index.ts"]
+# Database changes are applied by the platform Publish flow; never run DDL at
+# container startup.
+CMD ["npx", "tsx", "src/index.ts"]

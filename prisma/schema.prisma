@@ -1215,3 +1215,63 @@ model WelcomePackLog {
   @@index([clientId])
   @@map("welcome_pack_logs")
 }
+
+/// An immutable, encrypted archive of an administrator-imported legacy master
+/// register. These files are historical reference material only: they do not
+/// create Clients, Policies, Sales, collections, or remuneration records.
+model HistoricalRegisterImport {
+  id            Int      @id @default(autoincrement())
+  registerType  String   @db.VarChar(40)
+  contentHash   String   @unique @db.Char(64)
+  sourceName    String   @db.VarChar(255)
+  sheetSummary  Json
+  retainedRows  Int
+  dataRows      Int
+  warningCount  Int      @default(0)
+  importedBy    Int
+  committedAt   DateTime @default(now())
+
+  rows HistoricalRegisterRow[]
+
+  @@index([registerType, committedAt])
+  @@map("historical_register_imports")
+}
+
+/// One preserved spreadsheet row. The complete cell payload (including source
+/// types, formats, formulas and cached formula values) is AES-GCM encrypted;
+/// only explicitly selected fields are normalized for admin-only search.
+model HistoricalRegisterRow {
+  id                   Int      @id @default(autoincrement())
+  importId             Int
+  sourceSheet          String   @db.VarChar(255)
+  sourceSheetState     String   @db.VarChar(20)
+  sourceRowNumber      Int
+  rowKind              String   @db.VarChar(20)
+  rawPayloadCiphertext String   @db.Text
+  validationFlags      Json?
+  salesAgent           String?  @db.VarChar(255)
+  productType          String?  @db.VarChar(255)
+  deductionType        String?  @db.VarChar(255)
+  persalNetcashRef     String?  @db.VarChar(255)
+  persalNumber         String?  @db.VarChar(100)
+  title                String?  @db.VarChar(100)
+  initials             String?  @db.VarChar(100)
+  surname              String?  @db.VarChar(255)
+  firstName            String?  @db.VarChar(255)
+  idNumber             String?  @db.VarChar(100)
+  cellNo               String?  @db.VarChar(100)
+  email                String?  @db.VarChar(255)
+  inceptionDateText    String?  @db.VarChar(100)
+  groupName            String?  @db.VarChar(255)
+  createdAt            DateTime @default(now())
+
+  registerImport HistoricalRegisterImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@unique([importId, sourceSheet, sourceRowNumber])
+  @@index([importId, sourceSheet, sourceRowNumber])
+  @@index([idNumber])
+  @@index([surname, firstName])
+  @@index([persalNumber])
+  @@index([productType])
+  @@map("historical_register_rows")
+}

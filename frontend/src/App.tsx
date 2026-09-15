@@ -38,6 +38,7 @@ import RepairQueue from '@/pages/admin/RepairQueue'
 import LeadPipeline from '@/pages/admin/LeadPipeline'
 import LeadsAll from '@/pages/admin/LeadsAll'
 import LeadDetail from '@/pages/admin/LeadDetail'
+import MasterRegisters from '@/pages/admin/MasterRegisters'
 
 export default function App() {
   return (
@@ -343,6 +344,14 @@ export default function App() {
           element={
             <ProtectedRoute allowedRoles={['ADMIN', 'QA_OFFICER']}>
               <LeadPipeline />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/master-registers"
+          element={
+            <ProtectedRoute allowedRoles={['ADMIN']}>
+              <MasterRegisters />
             </ProtectedRoute>
           }
         />

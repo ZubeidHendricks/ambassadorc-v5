@@ -20,3 +20,9 @@ Failed provider feedback creates a call-back task, not permission to change coll
 **Why:** Agents must call the client to obtain banking details; a saved account number or consent checkbox alone does not complete operational review.
 
 **How to apply:** Keep no-answer/callback, declined and wrong-number outcomes out of exports. Submit contacted, authorized repairs to QA; only approval may switch collection to debit order and mark a repair ready. A return to the agent or a new provider failure invalidates prior readiness.
+
+Historical master-register imports preserve source records separately from operational policy activation. Retain ambiguous, duplicated or incomplete rows rather than discarding them or inventing policy/payment meanings.
+
+**Why:** The user requires all source data retained, but a sheet labelled Active and a monthly Paid cell are not sufficient authorization to create new sales, payment transactions or retrospective earnings.
+
+**How to apply:** Keep original source values and provenance accessible. Any later conversion into operational clients, policies or payment events needs explicit mapping and reconciliation; never silently activate archived records.

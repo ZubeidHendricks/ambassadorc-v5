@@ -22,6 +22,7 @@ import {
   Wallet,
   FileBarChart,
   FileCheck2,
+  Archive,
   Landmark,
   PhoneCall,
   Phone,
@@ -115,6 +116,7 @@ export const sections: NavSectionConfig[] = [
       { to: '/admin/integrations', label: 'Integrations', icon: Plug },
       { to: '/admin/sql', label: 'SQL Console', icon: Terminal },
       { to: '/admin/sync', label: 'FoxPro Sync', icon: ArrowLeftRight },
+      { to: '/admin/master-registers', label: 'Master Registers', icon: Archive },
     ],
   },
 ]
