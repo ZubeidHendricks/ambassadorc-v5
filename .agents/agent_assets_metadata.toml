@@ -6,252 +6,294 @@ id = "R1k_bNOXT0tSZvNpR_Ubh"
 uri = "file://AmbassadorC_v5_Status_Report.docx"
 type = "word_document"
 title = "AmbassadorC v5 - Application Status Report"
+logical_id = "1a48b1a4-1923-46b6-bd45-15a32d50c66a"
 
 [[outputs]]
 id = "oN5KTimgh3M1hoR71SVGu"
 uri = "file://AmbassadorC_v5_Complete_Documentation.docx"
 type = "word_document"
 title = "AmbassadorC v5 — Complete System Documentation"
+logical_id = "c9f5e89d-b21e-4e2a-8bfa-474f774ef5b0"
 
 [[outputs]]
 id = "kUpYqA0d7aQUCv3U0bfWY"
 uri = "file://AmbassadorC_v5_User_Manual.docx"
 type = "word_document"
 title = "AmbassadorC v5 — User Manual"
+logical_id = "d223df65-80e8-41c7-89ec-4eec51d2dc98"
 
 [[outputs]]
 id = "miqz8IWZy7W4vVfGe5SZI"
 uri = "file://AmbassadorC_v5_Illustrated_Manual.docx"
 type = "word_document"
 title = "AmbassadorC v5 — Illustrated User Manual (with Screenshots)"
+logical_id = "b7b0d27a-7c69-42d6-be51-b934648c4e44"
 
 [[outputs]]
 id = "x_XODxp3JvUaSBtGyYrWH"
 uri = "file://user-manual/screenshots/01-login.png"
 type = "image"
 title = "01 — Login"
+logical_id = "9c5b85b9-2281-4e86-977a-a41384ff6452"
 
 [[outputs]]
 id = "KExnHfToGKRIip3CLTmtU"
 uri = "file://user-manual/screenshots/02-admin-dashboard.png"
 type = "image"
 title = "02 — Admin Dashboard (Operations Center)"
+logical_id = "abad40ab-fdc9-417e-9b4c-8057686d17c7"
 
 [[outputs]]
 id = "b5cIShQd15JZW1L-gkfV_"
 uri = "file://user-manual/screenshots/03-clients.png"
 type = "image"
 title = "03 — Clients"
+logical_id = "84893b49-3c84-4a93-aacd-e246f9bbc393"
 
 [[outputs]]
 id = "qG9t5H7MemmDyzXMpjRoa"
 uri = "file://user-manual/screenshots/04-sales-pipeline.png"
 type = "image"
 title = "04 — Sales Pipeline"
+logical_id = "f2bbed82-3648-4f74-a765-858757ce132d"
 
 [[outputs]]
 id = "HxB8xjGpiKAMUcZQYcWCJ"
 uri = "file://user-manual/screenshots/05-qa-mailbox.png"
 type = "image"
 title = "05 — QA Mailbox"
+logical_id = "eee56420-6b84-4bc7-bff4-c6af792e389a"
 
 [[outputs]]
 id = "ESnNPgafgertiMa33yFnm"
 uri = "file://user-manual/screenshots/06-commissions.png"
 type = "image"
 title = "06 — Commissions"
+logical_id = "2a2368f8-54b2-44de-bdb2-4bedb9e30860"
 
 [[outputs]]
 id = "LZxOeyApISB7kLk6Qj5rY"
 uri = "file://user-manual/screenshots/07-policies.png"
 type = "image"
 title = "07 — Policies"
+logical_id = "431c8f76-d679-4ce9-9457-c67164e7770f"
 
 [[outputs]]
 id = "YouwDTU8PQgew0TALls7L"
 uri = "file://user-manual/screenshots/08-agents.png"
 type = "image"
 title = "08 — Agents"
+logical_id = "f8ca4981-d60a-4098-8fa6-21c2d96ee034"
 
 [[outputs]]
 id = "fGnAIqmzmlWYOywIxMyP6"
 uri = "file://user-manual/screenshots/09-premium-changes.png"
 type = "image"
 title = "09 — Premium Changes"
+logical_id = "12919b23-b658-4caa-ae34-29ea02d2a075"
 
 [[outputs]]
 id = "pUFXDae-RtbPdMYSdzfSI"
 uri = "file://user-manual/screenshots/10-export-status.png"
 type = "image"
 title = "10 — Export / Q-Link Status"
+logical_id = "867399cc-8049-481c-8a2f-228ae790e4d7"
 
 [[outputs]]
 id = "DHds54NYPdpF90UfaFzXh"
 uri = "file://user-manual/screenshots/11-reports.png"
 type = "image"
 title = "11 — Reports"
+logical_id = "fbdc8961-6367-468b-b095-a07c0f08499c"
 
 [[outputs]]
 id = "9P6XFnEj89dGa8jDPHnFC"
 uri = "file://user-manual/screenshots/12-ambassador-backend.png"
 type = "image"
 title = "12 — Ambassador Backend"
+logical_id = "38e130d3-00e2-4803-8232-74fea47161fc"
 
 [[outputs]]
 id = "rpelcbGrcn3d5OKL25wx4"
 uri = "file://user-manual/screenshots/13-documents.png"
 type = "image"
 title = "13 — Documents"
+logical_id = "f753ccd3-7dc9-4099-bd50-75c6a6489ad3"
 
 [[outputs]]
 id = "EtWrKfywxA_LZ6vMLR8Yj"
 uri = "file://user-manual/screenshots/14-sms.png"
 type = "image"
 title = "14 — SMS"
+logical_id = "164dcbaf-26a1-44a1-a709-8b227efd4bcb"
 
 [[outputs]]
 id = "2FASXA0s8ZbjZ77cgJ9vn"
 uri = "file://user-manual/screenshots/15-products.png"
 type = "image"
 title = "15 — Products"
+logical_id = "b8c368dc-9abf-4b14-9145-cc464a0b4842"
 
 [[outputs]]
 id = "RUnJ7UEy62dF7CUoovh9k"
 uri = "file://user-manual/screenshots/16-integrations.png"
 type = "image"
 title = "16 — Integrations"
+logical_id = "a7543b5a-f4b7-4b2c-8a68-1bdda5c58614"
 
 [[outputs]]
 id = "RSeCXAW5cYg7fFS4U_Egi"
 uri = "file://user-manual/screenshots/17-sync-dashboard.png"
 type = "image"
 title = "17 — Sync Dashboard"
+logical_id = "32dca79e-b3a4-4faa-bed4-163648a0f90d"
 
 [[outputs]]
 id = "AnwKTTyFR8xYg0WdooKGk"
 uri = "file://user-manual/screenshots/18-ai-agents.png"
 type = "image"
 title = "18 — AI Agents"
+logical_id = "b5c6255d-5460-4771-9c07-94459bd2a47c"
 
 [[outputs]]
 id = "jglheLiqvzBoyRrETmuD7"
 uri = "file://user-manual/screenshots/19-workflows.png"
 type = "image"
 title = "19 — Workflows"
+logical_id = "7f73831a-c0f9-4923-8167-9157829be0d6"
 
 [[outputs]]
 id = "ajJdrNTg2brytVypj0_3O"
 uri = "file://user-manual/screenshots/20-lead-pipeline.png"
 type = "image"
 title = "20 — Lead Pipeline"
+logical_id = "63d2c5df-e421-4d59-b92d-0ffd24a6d510"
 
 [[outputs]]
 id = "HRhN3pSLwH06ZDTwoKHVf"
 uri = "file://user-manual/screenshots/21-dialler.png"
 type = "image"
 title = "21 — Dialler"
+logical_id = "e428c711-9427-4d48-a0b1-19d393cbdf9d"
 
 [[outputs]]
 id = "87gzw6KmBFK93hfbj9pG1"
 uri = "file://user-manual/screenshots/22-leaderboard.png"
 type = "image"
 title = "22 — Leaderboard"
+logical_id = "7f289cee-eb6f-4ccd-8b0e-ecf217336ebc"
 
 [[outputs]]
 id = "_-KlZKn2PXyexPqZ3cKBU"
 uri = "file://user-manual/screenshots/23-ambassador-dashboard.png"
 type = "image"
 title = "23 — Ambassador Dashboard"
+logical_id = "306f9df7-0be3-4b80-bd2e-c32eeb92976b"
 
 [[outputs]]
 id = "lYGZurPek8QuMnjYjG4wV"
 uri = "file://user-manual/screenshots/24-referrals.png"
 type = "image"
 title = "24 — Referrals"
+logical_id = "b69867c1-9bc0-416b-ba59-f2c8a2cdc276"
 
 [[outputs]]
 id = "YLXVjEHk7n4K6dMLY4zmC"
 uri = "file://user-manual/screenshots/25-leads.png"
 type = "image"
 title = "25 — Leads"
+logical_id = "4a55b1c4-d1dd-43e9-a402-547d0bab258b"
 
 [[outputs]]
 id = "D7QHAzzJx6O5iAWNpX-ho"
 uri = "file://user-manual/USER-MANUAL.md"
 type = "text"
 title = "AmbassadorC v5 — User Manual (How the system works)"
+logical_id = "ea4624fd-c69c-40aa-94f5-6fabda1bad41"
 
 [[outputs]]
 id = "GVfHtiu2WSZp8WBMZnUFA"
 uri = "file://diagrams/png/01-c4-context.png"
 type = "image"
 title = "C4 Level 1 — System Context"
+logical_id = "9777fc73-50b0-4987-bdec-674127a2dad7"
 
 [[outputs]]
 id = "qmSmivPTEE7iE-OLP78Pm"
 uri = "file://diagrams/png/02-c4-container.png"
 type = "image"
 title = "C4 Level 2 — Container Diagram"
+logical_id = "42ae470c-b9de-4cec-8f6b-ec24980dc685"
 
 [[outputs]]
 id = "-D7Ze9EAGThlDBUjeKAJX"
 uri = "file://diagrams/png/03-c4-component.png"
 type = "image"
 title = "C4 Level 3 — API Component Diagram"
+logical_id = "ba980eb6-ed92-41c1-91c4-d83a46771519"
 
 [[outputs]]
 id = "mT8gSvPtQ5YujDvmFrjlE"
 uri = "file://diagrams/png/04-uml-seq-auth.png"
 type = "image"
 title = "UML Sequence — Registration & Login"
+logical_id = "6f79f0dc-4b05-4906-b4f9-d1a2c4c44f0d"
 
 [[outputs]]
 id = "coLfaC4Ul3gCPvzlVNqyg"
 uri = "file://diagrams/png/05-uml-seq-lead-sale.png"
 type = "image"
 title = "UML Sequence — Referral → Sale → Commission"
+logical_id = "27ac8caf-b322-4aed-bbcd-284fc5e38bdf"
 
 [[outputs]]
 id = "lt40jbs2Ou63zg47YyOEE"
 uri = "file://diagrams/png/06-dataflow.png"
 type = "image"
 title = "Data Flow Diagram (Level 1)"
+logical_id = "519dc4b3-b659-417e-b0df-5feb4a2d68f4"
 
 [[outputs]]
 id = "6bpmwp2d4S6ua4eThsmbr"
 uri = "file://diagrams/AmbassadorC-v5-C4-Architecture.pdf"
 type = "pdf"
 title = "AmbassadorC v5 — C4 Architecture (PDF)"
+logical_id = "acb2c37d-7faa-4936-bbd4-29afa775a72f"
 
 [[outputs]]
 id = "AvaY_FWpuDgOKWofRHZ7w"
 uri = "file://diagrams/AmbassadorC-v5-Architecture-Security-Governance.pdf"
 type = "pdf"
 title = "AmbassadorC v5 — Architecture, Security, Compliance & Governance (PDF)"
+logical_id = "46d37fc9-e97d-4c37-b85c-3f6450356639"
 
 [[outputs]]
 id = "jNAemqjT-gzpSWgdYahDK"
 uri = "file://diagrams/png/07-db-architecture.png"
 type = "image"
 title = "Database Architecture — ER Diagram"
+logical_id = "f3f077c6-3755-4867-afb9-7466948e49cc"
 
 [[outputs]]
 id = "8k54K-KpVyG-6hTuBXR7P"
 uri = "file://diagrams/png/08-security-architecture.png"
 type = "image"
 title = "Security Architecture"
+logical_id = "661e2286-9050-4914-81d3-fd5262bd8dc2"
 
 [[outputs]]
 id = "nTCTD53tcNmOngx4a0D9h"
 uri = "file://diagrams/png/09-compliance-governance.png"
 type = "image"
 title = "Compliance & Governance Framework"
+logical_id = "1b83e3bb-8175-4797-9323-84480ce417d8"
 
 [[outputs]]
 id = "LnFbuM1mnIdPMbVqLSZc4"
 uri = "file://docs/AmbassadorC-v5-C4-Architecture.pdf"
 type = "pdf"
 title = "AmbassadorC v5 — C4 Architecture (as-built, GAX-style)"
+logical_id = "035da3c3-09a6-496b-8cb2-bbfc1e02ed10"
 
 [[outputs]]
 id = "pscC-DwA8GVhuNPZjMBpz"
@@ -259,6 +301,7 @@ uri = "file://docs/smartbill-samples/WelcomePack_Sample.pdf"
 type = "pdf"
 title = "Welcome Pack — New Client (sample)"
 description = "Branded Lifesaver welcome pack PDF for a new client, with client details, policy info and key terms."
+logical_id = "f27eb8e2-dfcf-4ef8-9c94-86385836f765"
 
 [[outputs]]
 id = "BFZ8K6IqqAR-PIx_kCd5Z"
@@ -266,6 +309,7 @@ uri = "file://docs/smartbill-samples/PremiumIncrease_Sample.pdf"
 type = "pdf"
 title = "Premium Increase Letter (sample)"
 description = "Branded premium adjustment notice showing old vs new premium, % change and effective date."
+logical_id = "177c07fc-9b07-4385-a8eb-2442bb82c1e3"
 
 [[outputs]]
 id = "lclWno4a92SPdOAwS9oA2"
@@ -273,6 +317,7 @@ uri = "file://docs/smartbill-samples/InterimComms_Sample.pdf"
 type = "pdf"
 title = "Interim Communication Letter (sample)"
 description = "Branded ad-hoc client communication letter generated from the Documents page."
+logical_id = "2e942576-706c-4f60-af9b-870fb4158c87"
 
 [[outputs]]
 id = "BjZ5pQJl87ZiqIzOPyxjn"
@@ -280,6 +325,8 @@ uri = "file://reports/ambassadorc-e2e-test-report.html"
 type = "text"
 title = "AmbassadorC End-to-End Test Report"
 description = "A consolidated, printable report showing what works, what was tested, screenshot evidence references, validation results, and remaining setup items."
+logical_id = "06f0b96c-a6b3-4c2a-a34f-e0e39f77b85c"
+content_type = "text/html"
 
 [[outputs]]
 id = "6bnKinwrxNLnFrK8hc4Uy"
@@ -287,6 +334,7 @@ uri = "file://reports/AmbassadorC-User-Manual.pdf"
 type = "pdf"
 title = "AmbassadorC User Manual — PDF"
 description = "A 29-page illustrated user manual created from a Playwright walkthrough of Ambassador, Agent, QA Officer, and Administrator workflows."
+logical_id = "a92daef9-d0f0-46ea-97f1-4e07c84490f0"
 
 [[outputs]]
 id = "f46oc60dl_0lFl0EVp1FG"
@@ -294,3 +342,33 @@ uri = "file://reports/ambassadorc-user-manual.html"
 type = "text"
 title = "AmbassadorC User Manual — Editable HTML"
 description = "The editable, printable source version of the illustrated AmbassadorC user manual."
+logical_id = "b75b769d-a507-4315-bfd2-1e0ac0eb535f"
+content_type = "text/html"
+
+[[outputs]]
+id = "A14cIIJaeddIixJOQC5Gk"
+uri = "file://attached_assets/Master_File_LifeSaver_Legal_1789503826375.xlsx"
+type = "table"
+title = "Master File — LifeSaver Legal"
+description = "Original password-protected master register, unchanged."
+logical_id = "7ed1810e-a2ad-4794-bdba-5a2c0d10722a"
+content_hash = "sha256:de21e06369097f71e330f7da1f6272d0220452e3160ae65954148a6e34bf46ea"
+size = 1794048
+mtime_ms = 1789503837396
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:26919ee1-38c8-46a6-81f4-60f156efec59/7ed1810e-a2ad-4794-bdba-5a2c0d10722a/1f9a62da-4fe5-4ce9-9382-69526a4dd24b"
+storage_version_token = "1789503858773038"
+content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+[[outputs]]
+id = "GgpEu_PUFsnjacM29nLXS"
+uri = "file://attached_assets/Mater_File_LifeSaver24_1789503826375.xlsx"
+type = "table"
+title = "Master File — LifeSaver24"
+description = "Original password-protected master register, unchanged."
+logical_id = "98649a23-bd99-46c6-8cc1-47228b03a3b0"
+content_hash = "sha256:230faa27243a235e65d9c19c0fcde87e16e6278ea07706db3e4753c33a135489"
+size = 761856
+mtime_ms = 1789503833632
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:26919ee1-38c8-46a6-81f4-60f156efec59/98649a23-bd99-46c6-8cc1-47228b03a3b0/ad3a52c4-0a6a-411a-89d3-70dc87588c6c"
+storage_version_token = "1789503859589747"
+content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
