@@ -1,11 +1,16 @@
 import { Router, Response } from "express";
-import { SaleStatus } from "@prisma/client";
+import { QualityCheckStatus } from "@prisma/client";
 import prisma from "../lib/prisma";
 import { createQaCheckSchema, updateQaCheckSchema } from "../lib/validators";
 import { authenticate, AuthRequest } from "../middleware/auth";
 import { hasSyncTables } from "../lib/syncCheck";
 import { FoxProQaResult, foxProStatusWhere } from "../lib/foxproStatus";
 import { writeQaResultToFoxPro } from "../sync/foxpro-writeback";
+import {
+  createNativeQaCheck,
+  reviewNativeQaCheck,
+} from "../services/sale-qa-policy";
+import { SaleLifecycleError } from "../services/sale-lifecycle-lock";
 
 const router = Router();
 
@@ -200,72 +205,20 @@ router.post("/", async (req: AuthRequest, res: Response) => {
     const { saleId } = validation.data;
     const checkerId = req.ambassador!.id;
 
-    // Verify sale exists
-    const sale = await prisma.sale.findUnique({
-      where: { id: saleId },
-      include: { policy: { select: { id: true } } },
-    });
-
-    if (!sale) {
-      res.status(404).json({ success: false, error: "Sale not found." });
-      return;
-    }
-    if (sale.policy) {
-      res.status(409).json({
-        success: false,
-        error: `Sale #${saleId} is already linked to policy #${sale.policy.id} and cannot re-enter QA.`,
-      });
-      return;
-    }
-
-    // Check for existing pending QA check
-    const existingCheck = await prisma.qualityCheck.findFirst({
-      where: { saleId, status: "PENDING" },
-    });
-
-    if (existingCheck) {
-      res.status(409).json({
-        success: false,
-        error: "A pending QA check already exists for this sale.",
-      });
-      return;
-    }
-
-    const check = await prisma.qualityCheck.create({
-      data: {
+    const check = await prisma.$transaction((tx) =>
+      createNativeQaCheck(tx, {
         saleId,
         checkerId,
-      },
-      include: {
-        sale: {
-          include: {
-            client: { select: { id: true, firstName: true, lastName: true } },
-            product: { select: { id: true, name: true } },
-          },
-        },
-        checker: { select: { id: true, firstName: true, lastName: true } },
-      },
-    });
-
-    // Update sale status to QA_PENDING
-    await prisma.sale.update({
-      where: { id: saleId },
-      data: { status: "QA_PENDING" },
-    });
-
-    await prisma.auditLog.create({
-      data: {
-        userId: String(checkerId),
-        action: "CREATE",
-        entity: "QualityCheck",
-        entityId: String(check.id),
-        details: { saleId },
         ipAddress: req.ip ?? null,
-      },
-    });
+      }),
+    );
 
     res.status(201).json({ success: true, data: check });
   } catch (error) {
+    if (error instanceof SaleLifecycleError) {
+      res.status(error.statusCode).json({ success: false, error: error.message });
+      return;
+    }
     console.error("Create QA check error:", error);
     res.status(500).json({
       success: false,
@@ -410,56 +363,23 @@ router.post("/:id/verdict", async (req: AuthRequest, res: Response) => {
       return;
     }
 
-    const existing = await prisma.qualityCheck.findUnique({
-      where: { id },
-      include: { sale: { select: { policy: { select: { id: true } } } } },
-    });
-    if (!existing) {
-      res.status(404).json({ success: false, error: "QA check not found." });
-      return;
-    }
-    if (existing.sale.policy) {
-      res.status(409).json({
-        success: false,
-        error: `Sale #${existing.saleId} is linked to policy #${existing.sale.policy.id} and cannot be changed through QA.`,
-      });
-      return;
-    }
-
-    if (existing.status !== "PENDING") {
-      res.status(400).json({ success: false, error: "This QA check has already been processed." });
-      return;
-    }
-
-    const check = await prisma.qualityCheck.update({
-      where: { id },
-      data: { status, notes: notes || null, checkedAt: new Date() },
-    });
-
-    const newSaleStatus: SaleStatus = status === "PASSED"
-      ? SaleStatus.QA_APPROVED
-      : status === "FAILED"
-        ? SaleStatus.QA_REJECTED
-        : SaleStatus.QA_PENDING;
-
-    await prisma.sale.update({
-      where: { id: existing.saleId },
-      data: { status: newSaleStatus },
-    });
-
-    await prisma.auditLog.create({
-      data: {
-        userId: String(req.ambassador!.id),
-        action: "QA_REVIEW",
-        entity: "QualityCheck",
-        entityId: String(id),
-        details: { saleId: existing.saleId, result: status, notes },
+    const check = await prisma.$transaction((tx) =>
+      reviewNativeQaCheck(tx, {
+        id,
+        status: status as QualityCheckStatus,
+        notes: notes || null,
+        reviewerId: req.ambassador!.id,
         ipAddress: req.ip ?? null,
-      },
-    });
+      }),
+    );
 
-    res.json({ success: true, data: check });
+    const { sale: _sale, checker: _checker, ...responseCheck } = check;
+    res.json({ success: true, data: responseCheck });
   } catch (error) {
+    if (error instanceof SaleLifecycleError) {
+      res.status(error.statusCode).json({ success: false, error: error.message });
+      return;
+    }
     console.error("Submit QA verdict error:", error);
     res.status(500).json({ success: false, error: "An unexpected error occurred." });
   }
@@ -491,79 +411,24 @@ router.put("/:id", async (req: AuthRequest, res: Response) => {
       return;
     }
 
-    const existing = await prisma.qualityCheck.findUnique({
-      where: { id },
-      include: { sale: { select: { policy: { select: { id: true } } } } },
-    });
-
-    if (!existing) {
-      res.status(404).json({ success: false, error: "QA check not found." });
-      return;
-    }
-    if (existing.sale.policy) {
-      res.status(409).json({
-        success: false,
-        error: `Sale #${existing.saleId} is linked to policy #${existing.sale.policy.id} and cannot be changed through QA.`,
-      });
-      return;
-    }
-
-    if (existing.status !== "PENDING") {
-      res.status(400).json({
-        success: false,
-        error: "This QA check has already been processed.",
-      });
-      return;
-    }
-
     const { status, notes } = validation.data;
 
-    const check = await prisma.qualityCheck.update({
-      where: { id },
-      data: {
+    const check = await prisma.$transaction((tx) =>
+      reviewNativeQaCheck(tx, {
+        id,
         status,
         notes: notes ?? null,
-        checkedAt: new Date(),
-      },
-      include: {
-        sale: {
-          include: {
-            client: { select: { id: true, firstName: true, lastName: true } },
-            product: { select: { id: true, name: true } },
-          },
-        },
-        checker: { select: { id: true, firstName: true, lastName: true } },
-      },
-    });
-
-    // Update sale status based on QA result
-    let newSaleStatus: SaleStatus;
-    if (status === "PASSED") {
-      newSaleStatus = SaleStatus.QA_APPROVED;
-    } else if (status === "FAILED") {
-      newSaleStatus = SaleStatus.QA_REJECTED;
-    } else {
-      newSaleStatus = SaleStatus.QA_PENDING; // ESCALATED stays pending
-    }
-
-    await prisma.sale.update({
-      where: { id: existing.saleId },
-      data: { status: newSaleStatus },
-    });
-
-    await prisma.auditLog.create({
-      data: {
-        userId: String(req.ambassador!.id),
-        action: "QA_REVIEW",
-        entity: "QualityCheck",
-        entityId: String(id),
-        details: { saleId: existing.saleId, result: status, notes },
+        reviewerId: req.ambassador!.id,
         ipAddress: req.ip ?? null,
-      },
-    });
+      }),
+    );
 
     res.json({ success: true, data: check });
   } catch (error) {
+    if (error instanceof SaleLifecycleError) {
+      res.status(error.statusCode).json({ success: false, error: error.message });
+      return;
+    }
     console.error("Update QA check error:", error);
     res.status(500).json({
       success: false,

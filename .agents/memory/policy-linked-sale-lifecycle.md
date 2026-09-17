@@ -9,6 +9,12 @@ Once a sale is linked to a policy, the policy lifecycle is the sole authority fo
 
 **How to apply:** Any new manual or automated path that activates, lapses, cancels, repairs, or rechecks a policy-linked sale must use the shared policy lifecycle transaction rather than writing either status directly.
 
+Overlapping QA/policy edits should reject the conflicting request rather than automatically replaying it on the winner's new state. A later, deliberate QA-pass-to-policy-setup sequence remains valid.
+
+**Why:** The concurrency requirement is one winner, with no partial loser data. Transparently queuing or retrying a policy request after a concurrent QA pass could make both operations succeed without the operator reviewing the changed state.
+
+**How to apply:** Keep busy conflicts explicit and require a reload/review before retry. Preserve valid sequential transitions rather than permanently forbidding policy setup after QA.
+
 Ambassador-facing activation counts, earnings, bonuses, data fees, and payment history must come from the activation ledger. Historical referral/member-signup records remain readable but must not be recomputed or relabeled as activation remuneration.
 
 **Why:** Reusing legacy lead counts or old batch formulas under new labels creates incorrect balances and payment disputes even when the payment generator itself is correct.

@@ -10,6 +10,8 @@ import { authenticate, AuthRequest } from "../middleware/auth";
 import { hasSyncTables } from "../lib/syncCheck";
 import crypto from "crypto";
 import { POLICY_STATUS_TRANSITIONS, transitionLinkedPolicyStatus } from "../services/policy-activation";
+import { createPolicyForSale } from "../services/sale-qa-policy";
+import { SaleLifecycleError } from "../services/sale-lifecycle-lock";
 
 const router = Router();
 
@@ -46,68 +48,24 @@ router.post("/", async (req: AuthRequest, res: Response) => {
 
     const { clientId, productId, saleId, premiumAmount } = validation.data;
 
-    // Verify client exists
-    const client = await prisma.client.findUnique({ where: { id: clientId } });
-    if (!client) {
-      res.status(404).json({ success: false, error: "Client not found." });
-      return;
-    }
-
-    // Verify product exists
-    const product = await prisma.product.findUnique({ where: { id: productId } });
-    if (!product) {
-      res.status(404).json({ success: false, error: "Product not found." });
-      return;
-    }
-    if (saleId) {
-      const sale = await prisma.sale.findUnique({ where: { id: saleId }, select: { clientId: true, productId: true, status: true, policy: { select: { id: true } } } });
-      if (!sale) {
-        res.status(404).json({ success: false, error: "Sale not found." });
-        return;
-      }
-      if (sale.policy) {
-        res.status(409).json({ success: false, error: "This sale is already linked to a policy." });
-        return;
-      }
-      if (sale.clientId !== clientId || sale.productId !== productId) {
-        res.status(400).json({ success: false, error: "The policy client and product must match the linked sale." });
-        return;
-      }
-      if (sale.status !== "QA_APPROVED") {
-        res.status(409).json({ success: false, error: "Only a QA-approved sale can be linked to a new policy." });
-        return;
-      }
-    }
-
-    const policy = await prisma.policy.create({
-      data: {
+    const policy = await prisma.$transaction((tx) =>
+      createPolicyForSale(tx, {
         clientId,
         productId,
         saleId,
-        policyNumber: generatePolicyNumber(),
         premiumAmount,
-        startDate: new Date(),
-        status: "PENDING",
-      },
-      include: {
-        client: { select: { id: true, firstName: true, lastName: true } },
-        product: { select: { id: true, name: true, code: true } },
-      },
-    });
-
-    await prisma.auditLog.create({
-      data: {
-        userId: String(req.ambassador!.id),
-        action: "CREATE",
-        entity: "Policy",
-        entityId: String(policy.id),
-        details: { policyNumber: policy.policyNumber, clientId, productId, saleId },
+        policyNumber: generatePolicyNumber(),
+        actorId: req.ambassador!.id,
         ipAddress: req.ip ?? null,
-      },
-    });
+      }),
+    );
 
     res.status(201).json({ success: true, data: policy });
   } catch (error) {
+    if (error instanceof SaleLifecycleError) {
+      res.status(error.statusCode).json({ success: false, error: error.message });
+      return;
+    }
     console.error("Create policy error:", error);
     res.status(500).json({
       success: false,
@@ -487,7 +445,11 @@ router.put("/:id/status", async (req: AuthRequest, res: Response) => {
           action: "STATUS_CHANGE",
           entity: "Policy",
           entityId: String(id),
-          details: { oldStatus: existing.status, newStatus: nextStatus, saleId: existing.saleId },
+          details: {
+            oldStatus: result.previousStatus,
+            newStatus: nextStatus,
+            saleId: result.policy.saleId,
+          },
           ipAddress: req.ip ?? null,
         },
       });
@@ -496,6 +458,10 @@ router.put("/:id/status", async (req: AuthRequest, res: Response) => {
 
     res.json({ success: true, data: policy });
   } catch (error) {
+    if (error instanceof SaleLifecycleError) {
+      res.status(error.statusCode).json({ success: false, error: error.message });
+      return;
+    }
     console.error("Update policy status error:", error);
     res.status(500).json({
       success: false,

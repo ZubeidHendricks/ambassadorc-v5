@@ -117,7 +117,7 @@ a { color: #086f91; }
     <tr><td>Persal number and department</td><td><b>Required by the server when Persal is selected</b>, even if the screen does not show a required marker.</td></tr>
     <tr><td>First debit date and dependants</td><td>Optional in the current schema. If dependants are entered, use one name per line; maximum 20.</td></tr>
   </tbody></table>
-  <p>Saving upserts the client by unique ID (an existing client's submitted details may be updated), creates a native <code>QA_PENDING</code> sale with raw marker <code>T</code>, and attempts to create its pending quality check. Capture/QA creation is not one all-or-nothing transaction in the inspected route. If an error occurs, check for an existing saved sale before retrying to avoid duplication. Referral attribution can be cleared using the banner control.</p>
+  <p>Saving upserts the client by unique ID (an existing client's submitted details may be updated), then creates a native <code>QA_PENDING</code> sale with raw marker <code>T</code> and its pending quality check together. The surrounding client update and capture audit are still separate operations. If an error occurs, check for an existing saved sale before retrying to avoid duplication. Referral attribution can be cleared using the banner control.</p>
   <p class="sources">Sources: <code>frontend/src/pages/admin/SalesCapture.tsx:7-40,71-95,102-180</code>; <code>frontend/src/pages/admin/Sales.tsx:86-104</code>; <code>backend/src/routes/sales.ts:83-84,165-300</code>; <code>backend/src/lib/validators.ts</code>; <code>backend/src/index.ts:146</code>.</p>
 </section>
 
@@ -275,6 +275,7 @@ a { color: #086f91; }
       <tr><td><code>No QA mailbox rows found</code></td><td>Check filter and reload. Empty means no match in the active native or FoxPro branch, not no sales anywhere.</td></tr>
       <tr><td>Sale absent from export</td><td>Check native QA/eligibility state and repair guards. Do not force status or assume a sync verdict bridged.</td></tr>
       <tr><td>Feedback preview rejects</td><td>Correct the authorised source for headers, identity, status, freshness, provider, or conflicts; preview again.</td></tr>
+      <tr><td><code>This sale is busy</code></td><td>Another operation is changing this sale. Reload and review its current QA/policy state before retrying; the conflicting operation made no partial changes.</td></tr>
       <tr><td>Access denied or action fails</td><td>Record route, role, label, and visible error; ask an authorised administrator. Do not bypass guards.</td></tr>
     </tbody>
   </table>

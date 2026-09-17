@@ -1,5 +1,6 @@
 import prisma from "../lib/prisma";
 import type { AgentResult } from "./index";
+import { lockSaleForLifecycle } from "../services/sale-lifecycle-lock";
 
 // ─── South African ID Validation ────────────────────────────────────────────
 
@@ -251,23 +252,46 @@ export async function runQaAutoChecker(): Promise<AgentResult> {
             ? "Auto QA: All checks passed."
             : `Auto QA: ${issues.length} issue(s) found.\n${issues.map((i, idx) => `${idx + 1}. ${i}`).join("\n")}`;
 
-        // Create QualityCheck record
-        await prisma.qualityCheck.create({
-          data: {
-            saleId: sale.id,
-            checkerId: systemChecker.id,
-            status: autoStatus,
-            notes,
-            checkedAt: new Date(),
-          },
+        const newSaleStatus = autoStatus === "PASSED" ? "QA_APPROVED" : "QA_PENDING";
+        const written = await prisma.$transaction(async (tx) => {
+          await lockSaleForLifecycle(tx, sale.id);
+          const current = await tx.sale.findUnique({
+            where: { id: sale.id },
+            select: {
+              status: true,
+              policy: { select: { id: true } },
+              qualityChecks: { select: { id: true }, take: 1 },
+            },
+          });
+          if (
+            !current
+            || current.status !== "NEW"
+            || current.policy
+            || current.qualityChecks.length > 0
+          ) {
+            return false;
+          }
+
+          await tx.qualityCheck.create({
+            data: {
+              saleId: sale.id,
+              checkerId: systemChecker.id,
+              status: autoStatus,
+              notes,
+              checkedAt: new Date(),
+            },
+          });
+          await tx.sale.update({
+            where: { id: sale.id },
+            data: { status: newSaleStatus },
+          });
+          return true;
         });
 
-        // If auto-passed, move the sale to QA_APPROVED; if failed, move to QA_REJECTED
-        const newSaleStatus = autoStatus === "PASSED" ? "QA_APPROVED" : "QA_PENDING";
-        await prisma.sale.update({
-          where: { id: sale.id },
-          data: { status: newSaleStatus },
-        });
+        if (!written) {
+          actions.push(`Sale #${sale.id} — skipped because its lifecycle changed during auto QA`);
+          continue;
+        }
 
         processed++;
         actions.push(

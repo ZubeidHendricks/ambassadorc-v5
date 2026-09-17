@@ -255,6 +255,11 @@ router.post("/capture", async (req: AuthRequest, res: Response) => {
                 .map((x) => ({ name: x.name, relationship: x.relationship ?? null, dateOfBirth: x.dateOfBirth ?? null })),
             }
           : undefined,
+        qualityChecks: {
+          create: {
+            checkerId: req.ambassador!.id,
+          },
+        },
       },
       include: {
         client: { select: { id: true, firstName: true, lastName: true } },
@@ -263,10 +268,7 @@ router.post("/capture", async (req: AuthRequest, res: Response) => {
       },
     });
 
-    // 5. Open a PENDING QA check for the QA mailbox
-    await prisma.qualityCheck.create({ data: { saleId: sale.id, checkerId: req.ambassador!.id } }).catch(() => {});
-
-    // 6. Audit
+    // 5. Audit
     await prisma.auditLog.create({
       data: {
         userId: String(req.ambassador!.id),

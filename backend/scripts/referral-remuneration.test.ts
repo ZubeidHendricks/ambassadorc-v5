@@ -64,7 +64,14 @@ function makeFakeDb(sales: FakeSale[]) {
   let bonusId = 1;
 
   const db = {
-    $queryRaw: async () => [],
+    $queryRaw: async (query: TemplateStringsArray, ...values: unknown[]) => {
+      // The lifecycle service now locks an existing sale before reading it.
+      // Lock contention itself is covered by the real-database regression.
+      if (query.join("?").includes("FROM sales WHERE id") && saleRows.has(Number(values[0]))) {
+        return [{ id: Number(values[0]) }];
+      }
+      return [];
+    },
     sale: {
       findUnique: async ({ where }: any) => saleRows.get(where.id) ?? null,
       update: async ({ where, data }: any) => {

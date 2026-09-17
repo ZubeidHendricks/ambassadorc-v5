@@ -17,6 +17,7 @@
     "test:letter-branding": "node scripts/test-letter-branding.js",
     "test:setup-admin": "tsx scripts/setup-admin.integration.test.ts",
     "test:referral-remuneration": "tsx scripts/referral-remuneration.test.ts && tsx scripts/referral-pivot-routes.test.ts",
+    "test:qa-policy-concurrency": "tsx scripts/qa-policy-concurrency.integration.test.ts",
     "test:export-feedback": "tsx scripts/export-feedback.test.ts",
     "test:master-registers": "tsx scripts/master-registers.test.ts && tsx scripts/master-registers.integration.test.ts",
     "test:register-ai": "tsx scripts/register-ai.test.ts && tsx scripts/register-ai-analysis.test.ts && tsx scripts/register-ai-presentation.test.ts && tsx scripts/register-ai-routes.test.ts"
