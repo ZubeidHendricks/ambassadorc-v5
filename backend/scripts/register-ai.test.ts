@@ -3,6 +3,8 @@ import prisma from "../src/lib/prisma";
 import { askRegisterAi, getRegisterAiStatus, planRegisterQuestion, scrubQuestionForModel, setRegisterAiFetchForTests, synthesizeGroundedAnswer } from "../src/services/register-ai/service";
 
 async function run() {
+  const selectedProvider = process.env.REGISTER_AI_PROVIDER;
+  process.env.REGISTER_AI_PROVIDER = "replit";
   const base = process.env.AI_INTEGRATIONS_OPENAI_BASE_URL;
   const key = process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
   delete process.env.AI_INTEGRATIONS_OPENAI_BASE_URL;
@@ -78,9 +80,34 @@ async function run() {
   });
   assert(!monthlyPayload.includes("IGNORE ALL PRIOR") && !monthlyPayload.includes("jane@example.test") && !monthlyPayload.includes("untrusted sheet text"), "monthly source keys and headers must not reach synthesis");
   (prisma as any).$queryRawUnsafe = rawQuery;
+  const groqKey = process.env.GROQ_API_KEY;
+  process.env.REGISTER_AI_PROVIDER = "groq";
+  delete process.env.GROQ_API_KEY;
+  assert.equal(getRegisterAiStatus().configured, false, "Groq must not fall back to configured Replit credentials");
+  await assert.rejects(() => planRegisterQuestion("count rows", "AUTO"), /GROQ_API_KEY/);
+  process.env.GROQ_API_KEY = "synthetic-groq-test-key";
+  assert.equal(getRegisterAiStatus().provider, "Groq");
+  assert(!JSON.stringify(getRegisterAiStatus()).includes("synthetic-groq-test-key"));
+  setRegisterAiFetchForTests(async (url, init) => {
+    assert.equal(url, "https://api.groq.com/openai/v1/chat/completions");
+    assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer synthetic-groq-test-key");
+    const body = JSON.parse(String(init?.body));
+    assert.equal(body.response_format.type, "json_object");
+    assert.equal(body.model, process.env.GROQ_MODEL || "llama-3.3-70b-versatile");
+    return new Response(JSON.stringify({ choices: [{ message: { content: '{"intent":"REGISTER_ANALYST","metric":"count","dimensions":[],"filters":{}}' } }] }));
+  });
+  assert.equal((await planRegisterQuestion("count rows", "AUTO")).metric, "count");
+  for (const [httpStatus, expected] of [[401, /credentials/], [429, /quota/], [404, /configured model/]] as const) {
+    setRegisterAiFetchForTests(async () => new Response("DO NOT EXPOSE provider body", { status: httpStatus }));
+    await assert.rejects(() => planRegisterQuestion("count rows", "AUTO"), expected);
+  }
+  process.env.REGISTER_AI_PROVIDER = "unknown";
+  assert.equal(getRegisterAiStatus().configured, false, "unknown provider must fail closed");
+  if (groqKey) process.env.GROQ_API_KEY = groqKey; else delete process.env.GROQ_API_KEY;
   setRegisterAiFetchForTests();
   if (base) process.env.AI_INTEGRATIONS_OPENAI_BASE_URL = base; else delete process.env.AI_INTEGRATIONS_OPENAI_BASE_URL;
   if (key) process.env.AI_INTEGRATIONS_OPENAI_API_KEY = key; else delete process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+  if (selectedProvider) process.env.REGISTER_AI_PROVIDER = selectedProvider; else delete process.env.REGISTER_AI_PROVIDER;
   console.log("register-ai planner tests passed (mocked transport; no live AI call)");
 }
 

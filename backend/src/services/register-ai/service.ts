@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import prisma from "../../lib/prisma";
 import { decryptBankValue, getBankDetailsEncryptionKey } from "../../lib/bank-crypto";
+import { registerAiProvider, providerHttpError } from "./provider";
 
 export type RegisterAiMode = "AUTO" | "REGISTER_ANALYST" | "RECORD_RESEARCHER" | "DATA_QUALITY";
 type Intent = "REGISTER_ANALYST" | "RECORD_RESEARCHER" | "DATA_QUALITY";
@@ -52,14 +53,15 @@ export class RegisterAiSynthesisError extends Error {
 }
 
 export function getRegisterAiStatus() {
-  const configured = Boolean(process.env.AI_INTEGRATIONS_OPENAI_BASE_URL && process.env.AI_INTEGRATIONS_OPENAI_API_KEY);
+  const provider = registerAiProvider();
+  const configured = Boolean(provider.baseUrl && provider.apiKey);
   return {
     configured,
-    provider: configured ? "Replit AI (OpenAI-compatible)" : "Replit AI configuration required",
-    model: configured ? process.env.AI_INTEGRATIONS_OPENAI_MODEL || "gpt-4o-mini" : null,
+    provider: provider.name,
+    model: configured ? provider.model : null,
     message: configured
-      ? "Planning uses the Replit-managed AI integration. Historical aggregates remain server-computed."
-      : "Replit AI is not configured. Set AI_INTEGRATIONS_OPENAI_BASE_URL and AI_INTEGRATIONS_OPENAI_API_KEY server-side; no other provider or fallback is used.",
+      ? `${provider.name} is configured for planning and grounded answers. Historical aggregates remain server-computed; customer identifiers stay local.`
+      : provider.setupMessage,
   };
 }
 
@@ -168,6 +170,7 @@ function planningContext(question: string): { prompt: string; filters: Map<strin
 }
 
 export async function planRegisterQuestion(question: string, mode: RegisterAiMode): Promise<Plan> {
+  const provider = registerAiProvider();
   const status = getRegisterAiStatus();
   if (!status.configured) {
     const error = new Error(status.message);
@@ -179,12 +182,13 @@ export async function planRegisterQuestion(question: string, mode: RegisterAiMod
   try {
     const requestedIntent = forcedIntent(mode) || "choose the best one";
     const context = planningContext(question);
-    const response = await aiFetch(`${process.env.AI_INTEGRATIONS_OPENAI_BASE_URL!.replace(/\/$/, "")}/chat/completions`, {
+    const response = await aiFetch(`${provider.baseUrl!.replace(/\/$/, "")}/chat/completions`, {
       method: "POST",
       signal: controller.signal,
-      headers: { Authorization: `Bearer ${process.env.AI_INTEGRATIONS_OPENAI_API_KEY}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${provider.apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: process.env.AI_INTEGRATIONS_OPENAI_MODEL || "gpt-4o-mini",
+        model: provider.model,
+        response_format: { type: "json_object" },
         temperature: 0,
         max_tokens: 220,
         messages: [
@@ -193,7 +197,7 @@ export async function planRegisterQuestion(question: string, mode: RegisterAiMod
         ],
       }),
     });
-    if (!response.ok) throw new Error("Replit AI planning is temporarily unavailable.");
+    if (!response.ok) throw providerHttpError(provider.name, response.status);
     const body = await response.json() as { choices?: Array<{ message?: { content?: unknown } }> };
     const content = body.choices?.[0]?.message?.content;
     if (typeof content !== "string" || content.length > 4000) throw new Error("The AI returned an invalid planning response.");
@@ -201,7 +205,7 @@ export async function planRegisterQuestion(question: string, mode: RegisterAiMod
   } catch (error) {
     if (error instanceof SyntaxError) throw new Error("The AI returned malformed planning JSON.");
     if (error instanceof Error && error.name === "AbortError") {
-      const timeoutError = new Error("Replit AI planning timed out. Please try again.");
+      const timeoutError = new Error(`${provider.name} planning timed out. Please try again.`);
       (timeoutError as Error & { statusCode?: number }).statusCode = 504;
       throw timeoutError;
     }
@@ -240,6 +244,8 @@ function canonicalFacts(data: RegisterAiAnswer): Record<string, string> {
 }
 
 export async function synthesizeGroundedAnswer(data: RegisterAiAnswer): Promise<string> {
+  const provider = registerAiProvider();
+  if (!provider.baseUrl || !provider.apiKey) throw Object.assign(new Error(provider.setupMessage), { statusCode: 503 });
   if (!data.citations.length) throw new Error("No validated source citations are available.");
   // This is the only retrieval context sent to the synthesis model. It has no
   // question text, names, identifiers, contacts, raw cells, headers, formulae,
@@ -254,12 +260,13 @@ export async function synthesizeGroundedAnswer(data: RegisterAiAnswer): Promise<
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), MODEL_TIMEOUT_MS);
   try {
-    const response = await aiFetch(`${process.env.AI_INTEGRATIONS_OPENAI_BASE_URL!.replace(/\/$/, "")}/chat/completions`, {
+    const response = await aiFetch(`${provider.baseUrl.replace(/\/$/, "")}/chat/completions`, {
       method: "POST",
       signal: controller.signal,
-      headers: { Authorization: `Bearer ${process.env.AI_INTEGRATIONS_OPENAI_API_KEY}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${provider.apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: process.env.AI_INTEGRATIONS_OPENAI_MODEL || "gpt-4o-mini",
+        model: provider.model,
+        response_format: { type: "json_object" },
         temperature: 0,
         max_tokens: 300,
         messages: [
@@ -268,18 +275,18 @@ export async function synthesizeGroundedAnswer(data: RegisterAiAnswer): Promise<
         ],
       }),
     });
-    if (!response.ok) throw new Error("Replit AI synthesis is temporarily unavailable.");
+    if (!response.ok) throw providerHttpError(provider.name, response.status);
     const body = await response.json() as { choices?: Array<{ message?: { content?: unknown } }> };
     const content = body.choices?.[0]?.message?.content;
-    if (typeof content !== "string" || content.length > 5000) throw new Error("Replit AI synthesis returned an invalid response.");
+    if (typeof content !== "string" || content.length > 5000) throw new Error("Register AI synthesis returned an invalid response.");
     const output = JSON.parse(content) as Record<string, unknown>;
-    if (!output || typeof output !== "object" || Array.isArray(output) || Object.keys(output).some((key) => !["intro", "factIds", "citations"].includes(key))) throw new Error("Replit AI synthesis returned an invalid response.");
+    if (!output || typeof output !== "object" || Array.isArray(output) || Object.keys(output).some((key) => !["intro", "factIds", "citations"].includes(key))) throw new Error("Register AI synthesis returned an invalid response.");
     const intro = clean(output.intro, 120);
     const factIds = output.factIds;
     const citations = output.citations;
     const allowedIntros = new Set(["The server-computed historical result is summarized below.", "The server-computed historical archive result is summarized below."]);
     const availableFacts = canonicalFacts(data);
-    if (!allowedIntros.has(intro) || !Array.isArray(factIds) || !factIds.length || factIds.length > Object.keys(availableFacts).length || !Array.isArray(citations) || !citations.length || citations.length > MAX_EVIDENCE_ROWS) throw new Error("Replit AI synthesis returned unsupported facts or citations.");
+    if (!allowedIntros.has(intro) || !Array.isArray(factIds) || !factIds.length || factIds.length > Object.keys(availableFacts).length || !Array.isArray(citations) || !citations.length || citations.length > MAX_EVIDENCE_ROWS) throw new Error("Register AI synthesis returned unsupported facts or citations.");
     const uniqueFacts = [...new Set(factIds)];
     const permitted = new Set(data.citations.map((item) => item.number));
     const unique = [...new Set(citations)];
@@ -287,7 +294,7 @@ export async function synthesizeGroundedAnswer(data: RegisterAiAnswer): Promise<
       || unique.length !== citations.length
       || unique.some((item) => !Number.isInteger(item) || !permitted.has(item))
     ) {
-      throw new Error("Replit AI synthesis returned unsupported citations.");
+      throw new Error("Register AI synthesis returned unsupported citations.");
     }
     const samples = unique.map((item) => `[${item}]`).join(", ");
     return `${intro} ${uniqueFacts.map((item) => availableFacts[item]).join(" ")} Source-row samples: ${samples}. These samples provide retrieval provenance only and are not evidence of aggregate totals.`;
@@ -474,8 +481,8 @@ export async function askRegisterAi(question: string, mode: RegisterAiMode): Pro
     const generated = await synthesizeGroundedAnswer(data);
     data.answer = `${generated} This is historical master-register evidence, not live policy, collection, sales, earnings, or operational status.${data.provenance.sampleOnly ? " Citations are a bounded evidence sample." : ""}`;
   } catch {
-    data.answer = `No generated answer was produced because Replit AI synthesis was unavailable or invalid. The server-computed historical facts and validated source citations below remain available. ${data.answer}`;
-    throw new RegisterAiSynthesisError("Replit AI synthesis failed. Server-computed facts are shown, but no generated answer is available.", data);
+    data.answer = `No generated answer was produced because Register AI synthesis was unavailable or invalid. The server-computed historical facts and validated source citations below remain available. ${data.answer}`;
+    throw new RegisterAiSynthesisError("Register AI synthesis failed. Server-computed facts are shown, but no generated answer is available.", data);
   }
   // Never retain arbitrary source labels, contacts, names, or row provenance in
   // cache memory. Evidence is re-read for each response; only numeric derived

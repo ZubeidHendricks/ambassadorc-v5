@@ -59,9 +59,9 @@ export default function AskRegisters() {
         <div className="flex gap-3">
           <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0" />
           <div>
-            <b>{status?.configured ? `${status.provider} configured` : 'Replit AI configuration required'}</b>
-            <p className="mt-1">{status?.message || 'Checking server-only Replit AI configuration…'}</p>
-            {status?.configured && <p className="mt-1 text-xs">Model: {status.model}. The model creates only an allowlisted plan; all counts and evidence are computed on the server.</p>}
+            <b>{status?.configured ? `${status.provider} configured` : 'Register AI configuration required'}</b>
+            <p className="mt-1">{status?.message || 'Checking server-only AI configuration…'}</p>
+            {status?.configured && <p className="mt-1 text-xs">Model: {status.model}. AI selects a permitted query and supporting facts; all counts and evidence are computed on the server.</p>}
           </div>
         </div>
       </section>
