@@ -118,6 +118,36 @@ async function fixtureClients(page: Page) {
   await expect(page.locator('tbody tr')).toHaveCount(20)
 }
 
+test('operations export tabs contain wide tables in keyboard-accessible scrollers', async ({ page }) => {
+  await page.goto('/admin/reports', { waitUntil: 'networkidle' })
+  for (const [tab, count] of [['Monthly Premium', 1], ['Global Book', 3]] as const) {
+    await page.getByRole('tab', { name: tab, exact: true }).click()
+    await expectContainedLayout(page)
+    await expectTableSeparators(page)
+    const regions = page.getByRole('region', { name: /table$/ })
+    await expect(regions).toHaveCount(count)
+    for (const region of await regions.all()) {
+      await expect(region).toHaveAttribute('tabindex', '0')
+      const sizes = await region.evaluate(element => {
+        const main = document.querySelector('main')!
+        const original = element.scrollLeft
+        element.scrollLeft = 100
+        const result = {
+          width: element.clientWidth,
+          mainWidth: main.clientWidth,
+          overflow: getComputedStyle(element).overflowX,
+          scrolled: element.scrollLeft,
+        }
+        element.scrollLeft = original
+        return result
+      })
+      expect(sizes.width).toBeLessThanOrEqual(sizes.mainWidth)
+      expect(sizes.overflow).toBe('auto')
+      expect(sizes.scrolled, 'Wide tables must scroll internally, not be clipped by the layout').toBeGreaterThan(0)
+    }
+  }
+})
+
 test('populated table: dividers, keyboard sorting, pagination, search and empty state', async ({ page }, testInfo) => {
   await fixtureClients(page)
   await expectTableSeparators(page)

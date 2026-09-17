@@ -7,4 +7,4 @@ The backend serves `backend/public` (a committed production build) and `.replit`
 
 **Why:** Frontend fixes appeared "not working" during browser testing — the tester was hitting the old bundle on port 80, not the Vite server.
 
-**How to apply:** After frontend changes, either test explicitly against port 5000, or rebuild and sync (`cd frontend && npm run build && cp -r dist/. ../backend/public/`). Suspect this first whenever a verified frontend fix "doesn't take effect" in a browser test.
+**How to apply:** After frontend changes, rebuild and sync (`npm --prefix frontend run build`). Compare the JS/CSS asset references returned by the normal preview with `backend/public/index.html`, then verify that served UI in the browser. A passing audit against Vite on port 5000 alone does not prove the user's visible build is current. Suspect this first whenever a verified frontend fix "doesn't take effect."

@@ -38,12 +38,16 @@ than GET/HEAD/OPTIONS are blocked by this suite.
 
 ## Verification
 
-- `npm run test:ui`: 84 checks (38 routes + 4 interaction scenarios, at two sizes).
+- `npm run test:ui`: 86 checks (38 routes + 5 interaction scenarios, at two sizes).
 - `SMOKE_BASE_URL=http://localhost:5000 npm run test:e2e`: existing 23-check smoke suite.
 - `npx playwright test --project=auth-tests --reporter=list`: login form, invalid
   credentials, and successful login.
 - `npm --prefix frontend run smoke:admin-pages`: static admin page/navigation checks.
 - Frontend TypeScript and production build checks.
+
+The operations-export scenario opens Monthly Premium and Global Book rather than
+checking only the default tab. It checks that each wide table scrolls inside an
+accessible, focusable region, so outer-layout clipping cannot disguise overflow.
 
 The production build reports the existing large-bundle warning (roughly 2 MB of
 JavaScript before gzip). Route-level code splitting is a worthwhile performance
@@ -77,6 +81,13 @@ Run from the repository root:
 ```sh
 npm run test:ui
 ```
+
+The UI audit defaults to the compiled application on port 3001—the same build
+served by the normal preview—not the separate Vite source server on port 5000.
+After frontend edits, run `npm --prefix frontend run build` to rebuild and copy
+the UI into `backend/public` before auditing. Set `SMOKE_BASE_URL` to audit another
+development URL explicitly. A passing audit against port 5000 alone does not
+verify the build visible in the normal preview or on the published site.
 
 The configuration reuses the local servers on ports 3001 and 5000, or starts them
 using the existing Playwright web-server configuration. It uses the existing test

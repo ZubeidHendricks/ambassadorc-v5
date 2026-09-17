@@ -239,7 +239,7 @@ export default function Reports() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+    <div className="mx-auto min-w-0 max-w-7xl px-4 py-8 sm:px-6">
       <div className="mb-8">
         <h1 className="text-2xl font-bold text-gray-900">Operations Exports</h1>
         <p className="mt-1 text-sm text-gray-500">
@@ -247,7 +247,7 @@ export default function Reports() {
         </p>
       </div>
 
-      <Tabs.Root value={activeTab} onValueChange={(value) => {
+      <Tabs.Root className="min-w-0" value={activeTab} onValueChange={(value) => {
         const next = new URLSearchParams(searchParams)
         next.set('tab', value)
         setSearchParams(next)
@@ -284,7 +284,7 @@ export default function Reports() {
         {downloadError && <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{downloadError}</div>}
 
       <div className="grid min-w-0 gap-6">
-        <Tabs.Content value="activation-ledger">
+        <Tabs.Content className="min-w-0" value="activation-ledger">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -338,7 +338,7 @@ export default function Reports() {
         </Card>
         </Tabs.Content>
 
-        <Card hidden={activeTab === 'activation-ledger'}>
+        <Card className="min-w-0" hidden={activeTab === 'activation-ledger'}>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <FileSpreadsheet className="h-5 w-5 text-emerald-600" />
@@ -359,14 +359,15 @@ export default function Reports() {
               {operationsDownloadButton('export-status', 'Export Status')}
             </Tabs.Content>
 
-            <Tabs.Content value="monthly-premium">
+            <Tabs.Content className="min-w-0" value="monthly-premium">
+            <p className="mb-3 text-sm text-gray-500">Scroll inside the table to view all columns.</p>
             <div id="monthly-premium-preview" className="mb-6 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
               <div className="border-b border-gray-200 bg-gray-50 px-6 py-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.25em] text-primary">Monthly Premium Page</p>
                 <h3 className="mt-1 text-lg font-bold text-gray-900">Monthly Premium</h3>
                 <p className="mt-1 text-sm text-gray-500">Exported sales, Debit Order banked revenue, Persal banked revenue, failed counts, and lost revenue.</p>
               </div>
-              <div className="overflow-x-auto">
+              <div role="region" aria-label="Monthly Premium table" tabIndex={0} className="max-w-full overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
                 <table className="min-w-[1200px] w-full border-collapse text-sm">
                   <thead className="bg-gray-50 text-xs font-bold uppercase tracking-wide text-gray-600">
                     <tr>
@@ -432,14 +433,15 @@ export default function Reports() {
             {operationsDownloadButton('monthly-premium', 'Monthly Premium')}
             </Tabs.Content>
 
-            <Tabs.Content value="global-book">
+            <Tabs.Content className="min-w-0" value="global-book">
+            <p className="mb-3 text-sm text-gray-500">Scroll inside each table to view all columns.</p>
             <div id="global-book-preview" className="mb-6 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
               <div className="border-b border-gray-200 bg-gray-50 px-6 py-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.25em] text-primary">Global Book Page</p>
                 <h3 className="mt-1 text-lg font-bold text-gray-900">Persal Monthly Summary</h3>
                 <p className="mt-1 text-sm text-gray-500">Q-Link, Netcash, total book, premiums, and average premium rows across Jan-26 to Dec-26.</p>
               </div>
-              <div className="overflow-x-auto">
+              <div role="region" aria-label="Persal Monthly Summary table" tabIndex={0} className="max-w-full overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
                 <table className="min-w-[1280px] w-full border-collapse text-sm">
                   <thead className="bg-gray-50 text-xs font-bold uppercase tracking-wide text-gray-600">
                     <tr>
@@ -470,7 +472,7 @@ export default function Reports() {
                 </table>
               </div>
 
-              <div className="overflow-x-auto border-t border-gray-200">
+              <div role="region" aria-label="Global Book breakdown table" tabIndex={0} className="max-w-full overflow-x-auto border-t border-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
                 {globalBookSections.map((section) => {
                   const monthlyCounts = globalBookMonths.map((_, monthIndex) =>
                     section.rows.reduce((sum, row) => sum + globalBookValue(row.values, monthIndex).count, 0)
@@ -538,7 +540,7 @@ export default function Reports() {
                 })}
               </div>
 
-              <div className="overflow-x-auto border-t-2 border-gray-200">
+              <div role="region" aria-label="Global Book totals table" tabIndex={0} className="max-w-full overflow-x-auto border-t-2 border-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
                 <table className="min-w-[1680px] w-full border-collapse text-sm">
                   <tbody>
                     <tr className="bg-gray-900 font-semibold text-white">

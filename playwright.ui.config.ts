@@ -16,6 +16,8 @@ export default defineConfig({
   retries: 0,
   use: {
     ...base.use,
+    // Audit the compiled UI served by the normal preview, not only Vite's source.
+    baseURL: process.env.SMOKE_BASE_URL || 'http://localhost:3001',
     trace: 'retain-on-failure',
     launchOptions: { executablePath, args: ['--no-sandbox', '--disable-dev-shm-usage'] },
   },

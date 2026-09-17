@@ -12,6 +12,8 @@
 }
 
 @theme {
+  --color-gray-300: #D1D5DB;
+
   /* LifeSaver operational blue — calm, legible, South African financial-services tone */
   --color-primary: #075E80;
   --color-primary-light: #1686A8;
