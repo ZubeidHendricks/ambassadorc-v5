@@ -33,6 +33,7 @@ function visibleRoutesForRole(sections, role) {
     .filter((section) => !section.roles || section.roles.includes(role))
     .flatMap((section) => section.items)
     .filter((item) => !item.roles || item.roles.includes(role))
+    .flatMap((item) => item.children ? item.children.filter((child) => !child.roles || child.roles.includes(role)) : [item])
     .map((item) => item.to)
 }
 
@@ -248,6 +249,30 @@ async function assertReportsContent(vite, setRole) {
 
 async function assertRenderedSidebar(vite, setRole) {
   const { default: Sidebar } = await vite.ssrLoadModule('/src/components/layout/Sidebar.tsx')
+  const { setSmokeLocation } = await vite.ssrLoadModule('/scripts/smoke-router-dom.mjs')
+  const renderRawSidebar = (props = {}) => renderToString(React.createElement(Sidebar, {
+    collapsed: false, onToggle: () => {}, mobileOpen: false, onMobileClose: () => {}, ...props,
+  }))
+  for (const role of ['ADMIN', 'QA_OFFICER']) {
+    setRole(role)
+    setSmokeLocation('/admin')
+    const html = renderRawSidebar()
+    const group = html.match(/<details\b[^>]*>[\s\S]*?<\/details>/)?.[0]
+    assert(group?.includes('Daily Activities'), `${role} should have a Daily Activities menu`)
+    assert(!/^<details[^>]*\bopen/.test(group), 'Daily Activities should start collapsed outside its pages')
+    for (const path of ['/admin/daily-export', '/admin/provider-feedback', '/admin/master-records']) {
+      assert(group.includes(`href="${path}"`), `${path} should be inside Daily Activities`)
+      setSmokeLocation(path)
+      const activeHtml = renderRawSidebar()
+      assert(/<details[^>]*\bopen/.test(activeHtml), 'Daily Activities should open on a child page')
+      assert(activeHtml.includes(`href="${path}" aria-current="page"`), `${path} should be marked active`)
+    }
+    const mobileHtml = renderRawSidebar({ collapsed: true, mobileOpen: true })
+    assert(mobileHtml.includes('Provider Feedback'), 'Mobile menu should show children even with desktop sidebar collapsed')
+  }
+  setRole('AGENT')
+  assert(!renderRawSidebar().includes('Daily Activities'), 'Agents should not see Daily Activities')
+  setSmokeLocation('/admin')
   const renderSidebar = (role) => {
     setRole(role)
     return normalizeRenderedText(renderToString(

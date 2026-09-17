@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils'
 import { Logo, LogoMark } from '@/components/ui/Logo'
 import { sections } from './navConfig'
 import { getSalesTab, salesNavigationTarget } from '@/lib/sales-navigation'
-import { LogOut, ChevronLeft, ChevronRight, X } from 'lucide-react'
+import { LogOut, ChevronLeft, ChevronRight, ChevronDown, X } from 'lucide-react'
 
 interface SidebarProps {
   collapsed: boolean
@@ -13,10 +13,11 @@ interface SidebarProps {
   onMobileClose: () => void
 }
 
-export default function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }: SidebarProps) {
+export default function Sidebar({ collapsed: desktopCollapsed, onToggle, mobileOpen, onMobileClose }: SidebarProps) {
   const { user, logout } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
+  const collapsed = desktopCollapsed && !mobileOpen
 
   if (!user) return null
 
@@ -74,6 +75,51 @@ export default function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose
               {section.items.map(item => {
                 const Icon = item.icon
                 const active = isActive(item.to)
+                if (item.children) {
+                  const children = item.children.filter(child => !child.roles || child.roles.includes(user.role))
+                  if (!children.length) return null
+                  const groupActive = children.some(child => isActive(child.to))
+                  return (
+                    <details key={`${item.label}-${location.pathname}`} open={groupActive || undefined} className="group/daily">
+                      <summary
+                        title={collapsed ? item.label : undefined}
+                        onClick={() => { if (collapsed) onToggle() }}
+                        className={cn(
+                          'flex cursor-pointer list-none items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] transition-colors [&::-webkit-details-marker]:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+                          groupActive ? 'bg-primary/10 font-semibold text-primary' : 'text-gray-600 hover:bg-black/[0.04] hover:text-gray-900',
+                          collapsed && 'justify-center px-2.5',
+                        )}
+                      >
+                        <Icon className="h-[17px] w-[17px] shrink-0" />
+                        <span className={collapsed ? 'sr-only' : 'truncate'}>{item.label}</span>
+                        {!collapsed && <ChevronDown className="ml-auto h-3.5 w-3.5 shrink-0 transition-transform group-open/daily:rotate-180" />}
+                      </summary>
+                      {!collapsed && (
+                        <div className="ml-5 mt-1 space-y-0.5 border-l border-black/10 pl-2">
+                          {children.map(child => {
+                            const ChildIcon = child.icon
+                            const childActive = isActive(child.to)
+                            return (
+                              <Link
+                                key={child.to}
+                                to={salesNavigationTarget(child.to, location)}
+                                onClick={onMobileClose}
+                                aria-current={childActive ? 'page' : undefined}
+                                className={cn(
+                                  'flex items-center gap-2 rounded-xl px-2 py-2 text-[13px] transition-colors',
+                                  childActive ? 'bg-primary/10 font-semibold text-primary' : 'text-gray-600 hover:bg-black/[0.04] hover:text-gray-900',
+                                )}
+                              >
+                                <ChildIcon className="h-4 w-4 shrink-0" />
+                                <span>{child.label}</span>
+                              </Link>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </details>
+                  )
+                }
                 return (
                   <Link
                     key={item.to}

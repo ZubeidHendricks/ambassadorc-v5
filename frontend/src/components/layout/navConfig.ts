@@ -41,6 +41,7 @@ export interface NavItemConfig {
   label: string
   icon: LucideIcon
   roles?: AppRole[]
+  children?: NavItemConfig[]
 }
 
 export interface NavSectionConfig {
@@ -95,9 +96,17 @@ export const sections: NavSectionConfig[] = [
     items: [
       { to: '/admin/sales?tab=dashboard', label: 'Sales Dashboard', icon: LayoutDashboard },
       { to: '/admin/qa', label: 'QA Validation', icon: ClipboardCheck, roles: ['QA_OFFICER', 'ADMIN'] },
-      { to: '/admin/daily-export', label: 'Daily Export', icon: FileCheck2, roles: ['QA_OFFICER', 'ADMIN'] },
-      { to: '/admin/provider-feedback', label: 'Provider Feedback', icon: FileDown, roles: ['QA_OFFICER', 'ADMIN'] },
-      { to: '/admin/master-records', label: 'Master Records', icon: Database, roles: ['QA_OFFICER', 'ADMIN'] },
+      {
+        to: '/admin/daily-export',
+        label: 'Daily Activities',
+        icon: FileCheck2,
+        roles: ['QA_OFFICER', 'ADMIN'],
+        children: [
+          { to: '/admin/daily-export', label: 'Daily Export', icon: FileCheck2 },
+          { to: '/admin/provider-feedback', label: 'Provider Feedback', icon: FileDown },
+          { to: '/admin/master-records', label: 'Master Records', icon: Database },
+        ],
+      },
       { to: '/admin/analytics', label: 'Pipeline Analytics', icon: BarChart3, roles: ['QA_OFFICER', 'ADMIN'] },
     ],
   },
