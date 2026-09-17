@@ -7,3 +7,4 @@
 - [Provider feedback boundaries](provider-feedback-boundaries.md) — Book2 is a process, not vendor layouts; generated files are not sent, and bank encryption is separate from auth keys.
 - [First administrator boundary](first-admin-boundary.md) — empty-account setup is user-driven, not password recovery; development defaults are not verified production logins.
 - [Register AI boundaries](register-ai-boundaries.md) — User means Grok/xAI, not Groq; no silent provider fallback. Keep identifiers local, totals exact, and cache identities separate from redacted prompts.
+- [Register month headers](register-month-headers.md) — real workbooks use Excel date-typed month headings; text-only test fixtures miss display/parser differences.
