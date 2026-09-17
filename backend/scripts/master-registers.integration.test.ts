@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 
+if (!["development", "test"].includes(process.env.NODE_ENV || "")) {
+  throw new Error("Master-register integration fixtures may run only with NODE_ENV=development or NODE_ENV=test.");
+}
 process.env.SKIP_SERVER_LISTEN = "true";
 process.env.JWT_SECRET = "master-register-integration-jwt-secret";
 process.env.BANK_DETAILS_ENCRYPTION_KEY = Buffer.alloc(32, 13).toString("hex");
@@ -10,7 +14,9 @@ process.env.MASTER_REGISTER_PYTHON = `${process.cwd()}/../.pythonlibs/bin/python
 
 const fixturePassword = process.env.MASTER_REGISTER_FIXTURE_PASSWORD || "test-only-master-register";
 const fixtureDir = "/tmp";
-const testMobile = "0799999998";
+const fixtureRun = randomBytes(4).readUInt32BE(0).toString().padStart(10, "0").slice(-7);
+const testMobile = `079${fixtureRun}`;
+const qaMobile = `078${fixtureRun}`;
 
 function passwordHeader(value: string) {
   return Buffer.from(value, "utf8").toString("base64");
@@ -24,9 +30,6 @@ async function main() {
 
   const prisma = (await import("../src/lib/prisma")).default;
   const { signToken } = await import("../src/lib/jwt");
-  await prisma.auditLog.deleteMany({ where: { entity: "HistoricalRegisterImport", entityId: { startsWith: "test-" } } });
-  const prior = await prisma.ambassador.findUnique({ where: { mobileNo: testMobile } });
-  if (prior) await prisma.ambassador.delete({ where: { id: prior.id } });
   const admin = await prisma.ambassador.create({
     data: {
       firstName: "Synthetic", lastName: "Archive Tester", mobileNo: testMobile, passwordHash: "not-used",
@@ -54,7 +57,7 @@ async function main() {
     ...(previewToken ? { "X-Master-Register-Preview-Token": previewToken } : {}),
   });
   const call = async (url: string, body?: Buffer, init: RequestInit = {}) => {
-    const response = await fetch(`${base}${url}`, { ...init, body, headers: { ...(init.headers || {}) } });
+    const response = await fetch(`${base}${url}`, { ...init, body: body as unknown as BodyInit, headers: { ...(init.headers || {}) } });
     return { status: response.status, json: await response.json() as any };
   };
   try {
@@ -62,7 +65,7 @@ async function main() {
     assert.equal(rejected.status, 400, "wrong password must not preview");
 
     const qa = await prisma.ambassador.create({
-      data: { firstName: "Synthetic", lastName: "QA", mobileNo: "0799999997", passwordHash: "not-used", province: "GAUTENG", department: "Test", acceptTerms: true, isActive: true, role: "QA_OFFICER" },
+      data: { firstName: "Synthetic", lastName: "QA", mobileNo: qaMobile, passwordHash: "not-used", province: "GAUTENG", department: "Test", acceptTerms: true, isActive: true, role: "QA_OFFICER" },
     });
     const qaToken = signToken({ id: qa.id, mobileNo: qa.mobileNo, role: "QA_OFFICER" });
     const roleRejected = await fetch(`${base}/preview`, { method: "POST", body: life, headers: { ...headers("LIFESAVER_24"), Authorization: `Bearer ${qaToken}` } });

@@ -13,4 +13,10 @@ Keep identifiers local, compute totals across the actual matching dataset, and u
 
 **Why:** Redaction can make different customer queries look identical, causing cache collisions. Spreadsheet text can also carry private data or instructions, including in object keys; source-sheet labels do not establish live policy state.
 
-**How to apply:** Hash the unredacted local lookup identity for cache separation, send only allowlisted structured model context, and preserve exact server-calculated facts separately from generated wording.
+**How to apply:** Never share results based on redacted prompts: different local lookup identities must remain separate. Send only allowlisted structured model context and preserve exact server-calculated facts separately from generated wording.
+
+Contextual follow-ups must preserve the complete approved scope unless the administrator explicitly changes it.
+
+**Why:** A plausible answer is still incorrect if a follow-up silently switches register, filter, time period, or customer identity.
+
+**How to apply:** Treat conversational continuations as changes to the approved scope, not fresh unscoped questions. Keep local customer identity separate from public/model context.

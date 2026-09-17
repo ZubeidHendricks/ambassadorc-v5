@@ -4,6 +4,7 @@ interface ApiResponse<T = unknown> {
   success: boolean
   data?: T
   error?: string
+  retryable?: boolean
   details?: string | string[]
 }
 
@@ -240,12 +241,36 @@ export interface RegisterAiCitation {
   registerType: MasterRegisterType
 }
 
+export interface RegisterAiTableSpec {
+  id: string
+  title: string
+  columns: Array<{ key: string; label: string; unit: 'text' | 'rows' | 'ZAR' }>
+  rows: Array<Record<string, string | number | null>>
+}
+
+export interface RegisterAiChartSpec {
+  id: string
+  title: string
+  kind: 'bar' | 'stacked-bar' | 'line'
+  scope: string
+  period?: string
+  unit: 'rows' | 'ZAR'
+  tableId: string
+  categoryKey: string
+  series: Array<{ key: string; label: string }>
+}
+
 export interface RegisterAiAnswer {
   answer: string
-  facts: Record<string, unknown>
+  facts: {
+    matchingDataRows: number
+    caveats: string[]
+    [key: string]: unknown
+  }
   citations: RegisterAiCitation[]
   provenance: {
     imports: number
+    importSet?: Array<{ id: number; contentHash: string; registerType: MasterRegisterType; committedAt: string }>
     dataRowsMatched: number
     sampleOnly: boolean
     historicalNotice: string
@@ -255,35 +280,74 @@ export interface RegisterAiAnswer {
     metric: string
     dimensions: string[]
     filters: Record<string, string>
-    month?: number
-    year?: number
+    registerTypes?: MasterRegisterType[]
+    premiumField?: 'GRPREMIUM' | 'PREMIUM'
+    period?: { start: string; end: string }
   }
+  presentation: {
+    directAnswer: string
+    observations: string[]
+    caveats: string[]
+    suggestions: string[]
+    kpis: Array<{ label: string; value: string; unit: 'rows' | 'ZAR' | 'text' }>
+    tables: RegisterAiTableSpec[]
+    charts: RegisterAiChartSpec[]
+    generated: boolean
+  }
+  specialists: Array<{ id: RegisterAiMode | 'PRESENTATION'; status: 'completed'; description: string }>
 }
 
-export interface AskRegistersResult {
-  answer: RegisterAiAnswer
-  synthesisError?: string
+export interface ConversationTurn {
+  conversationId: string
+  expiresAt: string
+  turn: number
+  status: 'complete' | 'facts_only' | 'clarification' | 'empty'
+  result?: RegisterAiAnswer
+  clarification?: { message: string; suggestions: string[] }
+  warning?: string
 }
 
 export async function getRegisterAiStatus() {
-  const response = await request<RegisterAiStatus>('/register-ai/status')
-  return response.data!
+  const token = getToken()
+  const response = await fetch(`${API_BASE}/register-ai/status`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  })
+  let payload: ApiResponse<RegisterAiStatus>
+  try { payload = await response.json() } catch { throw new RegisterAiRequestError('The server returned an invalid response.', response.status) }
+  if (response.ok && payload.success && payload.data) return payload.data
+  throw new RegisterAiRequestError(payload.error || `Request failed with status ${response.status}`, response.status)
 }
 
-export async function askRegisters(question: string, mode: RegisterAiMode): Promise<AskRegistersResult> {
+export class RegisterAiRequestError extends Error {
+  constructor(message: string, readonly status?: number, readonly retryable = true) {
+    super(message)
+    this.name = 'RegisterAiRequestError'
+  }
+}
+
+export async function askRegisters(question: string, mode: RegisterAiMode, conversationId?: string): Promise<ConversationTurn> {
   const token = getToken()
   const response = await fetch(`${API_BASE}/register-ai/ask`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    body: JSON.stringify({ question, mode }),
+    body: JSON.stringify({ question, mode, ...(conversationId ? { conversationId } : {}) }),
   })
-  let payload: ApiResponse<RegisterAiAnswer>
+  let payload: ApiResponse<ConversationTurn>
   try { payload = await response.json() } catch { throw new Error('The server returned an invalid response.') }
-  if (response.ok && payload.success && payload.data) return { answer: payload.data }
-  // Synthesis failures deliberately retain only server-computed historical
-  // evidence. Surface the error rather than silently presenting it as AI prose.
-  if (payload.data && payload.error) return { answer: payload.data, synthesisError: payload.error }
-  throw new Error(payload.error || `Request failed with status ${response.status}`)
+  if (response.ok && payload.success && payload.data) return payload.data
+  throw new RegisterAiRequestError(payload.error || `Request failed with status ${response.status}`, response.status, payload.retryable)
+}
+
+export async function resetRegisterAiConversation(conversationId: string): Promise<void> {
+  const token = getToken()
+  const response = await fetch(`${API_BASE}/register-ai/conversations/${encodeURIComponent(conversationId)}`, {
+    method: 'DELETE',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  })
+  let payload: ApiResponse<{ cleared: boolean }>
+  try { payload = await response.json() } catch { throw new Error('The server returned an invalid response.') }
+  if (response.ok && payload.success && payload.data?.cleared) return
+  throw new RegisterAiRequestError(payload.error || `Request failed with status ${response.status}`, response.status)
 }
 
 export interface Ambassador {

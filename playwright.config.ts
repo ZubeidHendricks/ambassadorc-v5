@@ -50,6 +50,11 @@ export default defineConfig({
   ],
 
   projects: [
+    {
+      name: 'register-conversation',
+      testMatch: /register-ai-conversation\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'] },
+    },
     // 1. Auth setup — runs once, mints an admin token via the API
     {
       name: 'setup',
