@@ -90,8 +90,9 @@ async function assertRoleNavigation(sections) {
   assertRouteHidden(adminRoutes, '/leads', 'ADMIN')
   for (const role of ['ADMIN', 'QA_OFFICER', 'AGENT']) {
     const routes = visibleRoutesForRole(sections, role)
-    for (const tab of ['dashboard', 'capture', 'pipeline']) {
-      assertRouteVisible(routes, `/admin/sales?tab=${tab}`, role)
+    assertRouteVisible(routes, '/admin/sales?tab=dashboard', role)
+    for (const tab of ['capture', 'pipeline']) {
+      assertRouteHidden(routes, `/admin/sales?tab=${tab}`, role)
     }
   }
   for (const tab of ['dashboard', 'capture', 'pipeline']) {
@@ -273,7 +274,7 @@ async function assertRenderedSidebar(vite, setRole) {
   assert(!ambassadorSidebar.includes('Ambassador Backend'), 'AMBASSADOR sidebar should not render Ambassador Backend')
 
   const qaSidebar = renderSidebar('QA_OFFICER')
-  assertIncludesAll(qaSidebar, 'QA_OFFICER sidebar', ['Sales Dashboard', 'Sales Capture', 'Sales Pipeline', 'QA Validation', 'Daily Export', 'Provider Feedback', 'Master Records', 'Pipeline Analytics', 'Document Delivery'])
+  assertIncludesAll(qaSidebar, 'QA_OFFICER sidebar', ['Sales Dashboard', 'QA Validation', 'Daily Export', 'Provider Feedback', 'Master Records', 'Pipeline Analytics', 'Document Delivery'])
   assert(!qaSidebar.includes('Bank Repair Queue'), 'QA_OFFICER sidebar should not render Bank Repair Queue')
   assert(!qaSidebar.includes('Submit Referrals'), 'QA_OFFICER sidebar should not render Submit Referrals')
   assert(!qaSidebar.includes('Submit Lead'), 'QA_OFFICER sidebar should not render Submit Lead')
@@ -281,10 +282,16 @@ async function assertRenderedSidebar(vite, setRole) {
   assert(!qaSidebar.includes('SMS Center'), 'QA_OFFICER sidebar should not render SMS Center')
 
   const adminSidebar = renderSidebar('ADMIN')
-  assertIncludesAll(adminSidebar, 'ADMIN sidebar', ['Operations Overview', 'Sales Dashboard', 'Sales Capture', 'Sales Pipeline', 'QA Validation', 'Daily Export', 'Provider Feedback', 'Master Records', 'Pipeline Analytics', 'SMS Center'])
+  assertIncludesAll(adminSidebar, 'ADMIN sidebar', ['Operations Overview', 'Sales Dashboard', 'QA Validation', 'Daily Export', 'Provider Feedback', 'Master Records', 'Pipeline Analytics', 'SMS Center'])
   assert(!adminSidebar.includes('Bank Repair Queue'), 'ADMIN sidebar should not render Bank Repair Queue')
   assert(!adminSidebar.includes('Submit Referrals'), 'ADMIN sidebar should not render Submit Referrals')
   assert(!adminSidebar.includes('Submit Lead'), 'ADMIN sidebar should not render Submit Lead')
+  for (const role of ['ADMIN', 'QA_OFFICER', 'AGENT']) {
+    const sidebar = renderSidebar(role)
+    assert(sidebar.includes('Sales Dashboard'), `${role} sidebar should retain Sales Dashboard`)
+    assert(!sidebar.includes('Sales Capture'), `${role} sidebar should not render Sales Capture`)
+    assert(!sidebar.includes('Sales Pipeline'), `${role} sidebar should not render Sales Pipeline`)
+  }
 }
 
 async function main() {

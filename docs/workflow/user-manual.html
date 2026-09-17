@@ -1,0 +1,284 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AmbassadorC | Sales Operations — User Manual</title><style>@page { size: A4; margin: 15mm 15mm 18mm; }
+* { box-sizing: border-box; }
+body { margin: 0; color: #1e293b; background: #eaf0f5; font: 14px/1.5 Arial, Helvetica, sans-serif; }
+.page { max-width: 900px; margin: 24px auto; padding: 48px; background: white; box-shadow: 0 8px 34px #17314d15; break-after: page; }
+.page:last-child { break-after: auto; }
+.eyebrow { margin: 0 0 12px; color: #087e91; font-size: 11px; font-weight: 700; letter-spacing: 1.8px; text-transform: uppercase; }
+h1 { margin: 0 0 18px; color: #102d49; font-size: 36px; line-height: 1.13; letter-spacing: -.9px; }
+h2 { color: #102d49; font-size: 24px; line-height: 1.2; margin: 0 0 16px; }
+h3 { font-size: 16px; margin: 20px 0 8px; color: #102d49; }
+p { margin: 0 0 12px; }
+.lead { font-size: 17px; color: #4d6478; line-height: 1.5; }
+.rule { width: 65px; height: 5px; margin: 26px 0; background: #0b92a6; border-radius: 5px; }
+.meta { display: flex; gap: 24px; margin: 24px 0; padding: 16px 0; border-block: 1px solid #dbe5ee; color: #52677a; font-size: 12px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+.card { border: 1px solid #dce6ee; background: #f8fafc; border-radius: 12px; padding: 16px; break-inside: avoid; }
+.card h3 { margin-top: 0; }
+.note, .warning, .good { padding: 13px 16px; border-radius: 9px; margin: 14px 0; border-left: 4px solid #16889b; background: #edf7fa; break-inside: avoid; }
+.warning { border-color: #b7791f; background: #fff6e6; color: #684315; }
+.good { border-color: #23816b; background: #eff9f4; }
+.badge { display: inline-block; font-weight: 700; font-size: 10px; padding: 3px 7px; margin-right: 5px; border-radius: 4px; background: #e6f4ee; color: #246552; }
+.badge.gap { background: #fff0d9; color: #875000; }
+.badge.manual { background: #eaf0ff; color: #3d5290; }
+table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: 12px; }
+th { text-align: left; background: #edf3f8; color: #173650; padding: 9px 10px; border-bottom: 2px solid #cbdce8; }
+td { vertical-align: top; border-bottom: 1px solid #e1e8ee; padding: 9px 10px; }
+tr { break-inside: avoid; }
+ul, ol { margin: 8px 0 14px; padding-left: 21px; }
+li { margin-bottom: 6px; }
+code { font-family: Consolas, monospace; font-size: .88em; overflow-wrap: anywhere; color: #174c70; }
+.sources { margin-top: 17px; color: #667b8d; font-size: 10px; line-height: 1.45; overflow-wrap: anywhere; border-top: 1px solid #dce6ee; padding-top: 9px; }
+.small { font-size: 12px; color: #52677a; }
+.diagram { margin: 14px 0; border: 1px solid #dbe5ed; border-radius: 12px; padding: 8px; background: #fcfdff; break-inside: avoid; }
+.diagram svg { display: block; width: 100%; height: auto; }
+.caption { margin: 6px 0 12px; color: #536b80; font-size: 11px; }
+.steps { list-style: none; padding: 0; counter-reset: step; }
+.steps li { counter-increment: step; padding: 9px 0 9px 38px; position: relative; border-bottom: 1px solid #e6edf3; }
+.steps li::before { content: counter(step); position: absolute; left: 0; top: 9px; border-radius: 50%; width: 25px; height: 25px; text-align: center; line-height: 25px; color: #fff; background: #116e91; font-weight: 700; font-size: 12px; }
+a { color: #086f91; }
+@media print {
+  body { background: white; font-size: 12px; line-height: 1.45; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .page { padding: 0; margin: 0; max-width: none; box-shadow: none; }
+  h1 { font-size: 34px; }
+  h2 { font-size: 24px; }
+  h3 { margin-top: 15px; font-size: 15px; }
+  table { font-size: 10.5px; }
+  th, td { padding: 7px 8px; }
+  .card { padding: 12px; }
+  .grid { gap: 12px; }
+  .lead { font-size: 16px; }
+  .sources { font-size: 9px; }
+  .small { font-size: 11px; }
+}</style></head><body><section class="page">
+  <p class="eyebrow">Sales operations · current-state manual</p>
+  <h1>From capture to controlled export</h1>
+  <p class="lead">A practical guide to the screens that currently support sales capture, quality review, private file generation, provider feedback, repairs, operational records, and historical registers.</p>
+  <div class="rule"></div>
+  <div class="meta">
+    <span><strong>Verified:</strong> 17 Sep 2026</span>
+    <span><strong>Evidence:</strong> source-code review</span>
+    <span><strong>Audience:</strong> authorised operators</span>
+  </div>
+  <div class="grid">
+    <div class="card">
+      <h3>Quick start</h3>
+      <ol class="steps">
+        <li>Open <code>Sales Dashboard</code> from the Sales Operations area.</li>
+        <li>Use <code>Sales Capture</code> to prepare and validate a worksheet.</li>
+        <li>Submit validation only after all review checks and the agent name are complete.</li>
+        <li>Use <code>QA Validation</code>, <code>Daily Export</code>, and feedback screens only within your assigned access.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h3>Scope and confidence</h3>
+      <p>This manual describes observed labels, controls, route guards, API calls, and backend branches. It is <strong>source-code-verified</strong>, not a production acceptance test. A UI promise is identified as a promise; a backend fact is identified as a fact.</p>
+      <p class="small">Records are sensitive. Use customer information only for authorised work. Keep credentials and unnecessary personal details out of notes; redact screenshots and support examples.</p>
+    </div>
+  </div>
+  <div class="warning">
+    <strong>Important limitation.</strong> Existing integration modules, a generated file, or a displayed success message is not proof that a provider received, accepted, or certified anything. The current export interface explicitly produces private downloads. Do not claim that files were sent or certified.
+  </div>
+  <p>Where a lane is disconnected, empty, denied, or inconsistent, treat that as an operational limitation. Do not alter the database, bypass a check, or invent provider contact instructions to compensate. Record the visible error and escalate through the organisation’s authorised support process.</p>
+</section>
+
+<section class="page">
+  <p class="eyebrow">01 · orientation</p>
+  <h2>Roles, navigation, and two data lanes</h2>
+  <p><code>Sales Dashboard</code> is the only sidebar entry for the three sales views. It is available to <code>AGENT</code>, <code>QA_OFFICER</code>, and <code>ADMIN</code>; <code>AMBASSADOR</code> is not granted this route. Inside it are <code>Sales Dashboard</code>, <code>Sales Capture</code>, and <code>Sales Pipeline</code> tabs. The menu opens Dashboard; a bare <code>/admin/sales</code> URL defaults to Capture. <code>QA Validation</code>, <code>Daily Export</code>, <code>Provider Feedback</code>, <code>Master Records</code>, and <code>Pipeline Analytics</code> are QA/ADMIN screens. <code>Historical Registers</code> and <code>Ask Historical Registers</code> are ADMIN-only.</p>
+  <div class="grid">
+    <div class="card">
+      <h3>Native lane</h3>
+      <p>Native capture saves through the sales API. A successful validation creates or updates a native client, creates a sale at <code>QA_PENDING</code>, and creates a pending quality check. Native QA verdicts update native quality and sale state. Native export eligibility requires the native sale to be <code>QA_APPROVED</code>, a passed quality check, and the applicable export guards.</p>
+    </div>
+    <div class="card">
+      <h3>FoxPro / sync lane</h3>
+      <p>When sync tables exist, the main QA mailbox reads FoxPro-backed <code>sync_sales_data</code> rows and a verdict writes back to the FoxPro source plus local staging/audit. The frontend does not label a row by source. A FoxPro verdict does not create or update a native sale, native quality check, or native export master record.</p>
+    </div>
+  </div>
+  <p>These lanes are not interchangeable. The mailbox’s source is selected by deployment configuration, not by an operator toggle. A FoxPro <code>SUBMIT</code> may write a FoxPro “QA Validation Passed” result while still leaving no native sale eligible for the native midnight export. Conversely, a native record may be present while the sync-backed mailbox has no matching row.</p>
+  <div class="note"><strong>Bank Repair Queue:</strong> the marketing section is hidden, so this entry is not in the normal sidebar. A role-protected <code>/admin/my-repairs</code> route exists for AGENT, QA_OFFICER and ADMIN. Use it only if assigned to that work; backend record-access checks still apply.</div>
+  <p>Sidebar filtering is generic, and route protection is independent. Seeing a control does not prove that the backend will accept the action: for example, pipeline status changes are restricted server-side to operations roles even where a UI selector appears.</p>
+  <p class="sources">Sources: <code>frontend/src/App.tsx:122-145,326-375</code>; <code>frontend/src/components/layout/navConfig.ts:80-130</code>; <code>frontend/src/components/layout/Sidebar.tsx:36-43</code>; <code>frontend/src/lib/sales-navigation.ts:1-12</code>; <code>backend/src/routes/sales.ts:319-462,771-829</code>; <code>backend/src/routes/qa.ts:29-31,314-461</code>; <code>backend/src/exports/eligibility.ts:6-46</code>.</p>
+</section>
+
+<section class="page">
+  <p class="eyebrow">02 · capture</p>
+  <h2>Sales capture: prepare, review, then save</h2>
+  <p>In <code>Sales Capture</code>, choose Product and one of two collection methods: <b>Persal (Q-Link)</b>, the default, or <b>Debit Order (Netcash)</b>. Complete the client worksheet, then review it. Q-Link and Netcash are not separate additional collection-method choices.</p>
+  <div class="warning"><strong>Save distinction.</strong> <code>Submit Sale</code> does not save anything. It checks Product, first name, ID/mobile lengths, and the spelling/address checks, then advances the screen from capture to validation and displays the review instruction. Only <code>Submit Validation</code> calls <code>captureSale</code> and persists the sale.</div>
+  <ol class="steps">
+    <li>Select the product and collection method, then complete the client worksheet. Frontend payload values trim names, keep digits only for ID and mobile, and send optional values only when present.</li>
+    <li>Click <code>Submit Sale</code>. Review the right-hand summary and the three checks: 13-digit ID, 10-digit mobile, and spelling/address. Use <code>Edit</code> if the stage is not capture.</li>
+    <li>Enter a nonblank <code>Validation Agent Name</code>. Click <code>Submit Validation</code> only when the stage is <code>validation</code>.</li>
+  </ol>
+  <table><thead><tr><th>Required to complete capture</th><th>Rule</th></tr></thead><tbody>
+    <tr><td>Product, first name, surname, address</td><td>Choose a product. Surname must have at least 2 characters and address at least 6 for the UI spelling check; avoid repeated whitespace.</td></tr>
+    <tr><td>ID, mobile, Validation Agent Name</td><td>13-digit ID, 10-digit mobile and nonblank verification-agent name. The server additionally validates the SA ID and mobile format.</td></tr>
+    <tr><td>Persal number and department</td><td><b>Required by the server when Persal is selected</b>, even if the screen does not show a required marker.</td></tr>
+    <tr><td>First debit date and dependants</td><td>Optional in the current schema. If dependants are entered, use one name per line; maximum 20.</td></tr>
+  </tbody></table>
+  <p>Saving upserts the client by unique ID (an existing client's submitted details may be updated), creates a native <code>QA_PENDING</code> sale with raw marker <code>T</code>, and attempts to create its pending quality check. Capture/QA creation is not one all-or-nothing transaction in the inspected route. If an error occurs, check for an existing saved sale before retrying to avoid duplication. Referral attribution can be cleared using the banner control.</p>
+  <p class="sources">Sources: <code>frontend/src/pages/admin/SalesCapture.tsx:7-40,71-95,102-180</code>; <code>frontend/src/pages/admin/Sales.tsx:86-104</code>; <code>backend/src/routes/sales.ts:83-84,165-300</code>; <code>backend/src/lib/validators.ts</code>; <code>backend/src/index.ts:146</code>.</p>
+</section>
+
+<section class="page">
+  <p class="eyebrow">03 · quality assurance</p>
+  <h2>QA Mailbox: one action, one status consequence</h2>
+  <p>Authorised users open <code>/admin/qa</code> and select one of the exact filters: <code>Pending</code>, <code>Passed</code>, <code>Repair</code>, <code>Failed</code>, or <code>All</code>. The page size is 20. Columns are <code>#</code>, <code>Client ID</code>, <code>Client Name</code>, <code>Date Of Sale</code>, <code>Sales Verification Agent</code>, <code>SUBMIT</code>, <code>REPAIR</code>, <code>CANCEL</code>, and <code>Status</code>. Only pending rows enable action buttons.</p>
+  <table>
+    <thead><tr><th>Button</th><th>Immediate UI wording</th><th>Concrete backend meaning</th></tr></thead>
+    <tbody>
+      <tr><td><code>SUBMIT</code></td><td>Enters the daily export queue</td><td>Verdict alias <code>passed</code>; native becomes PASSED / <code>QA_APPROVED</code>.</td></tr>
+      <tr><td><code>REPAIR</code></td><td>Remains in operations for correction</td><td>Verdict alias <code>repair</code>; native becomes ESCALATED / <code>QA_PENDING</code>.</td></tr>
+      <tr><td><code>CANCEL</code></td><td>Stops before collection</td><td>Verdict alias <code>cancel</code>; native becomes FAILED / <code>QA_REJECTED</code>.</td></tr>
+    </tbody>
+  </table>
+  <p>These buttons act immediately: there is no QA confirmation dialog and no repair-instruction or cancellation-notes field. Each frontend call sends <code>notes: ''</code>. The backend accepts notes but does not require them and rejects already-processed checks. Do not confuse native <code>QA_REJECTED</code> with a separate operational policy cancellation: <code>CANCEL</code> is the QA verdict path that maps to FAILED and cancellation writeback. The screen’s descriptive copy is not evidence of provider transmission.</p>
+  <h3>Two mailbox sources</h3>
+  <p>If sync tables exist, the main mailbox reads FoxPro rows and effective status from source status plus the latest QA audit decision. A verdict writes FoxPro <code>SalesData</code>, local sync staging, and an audit. It does not bridge the row into native sales or native export eligibility. Without sync tables, the mailbox reads native quality checks joined to native sale, client, product, and agent. The frontend does not identify which source supplied a row.</p>
+  <p><strong>Empty diagnosis:</strong> <code>No QA mailbox rows found</code> means no rows matched the current backend branch, status filter, and page. It does not prove that no captured records exist globally. Reload the screen to retry; action errors are shown on the page. A separate pending endpoint is native-only, even in a sync deployment.</p>
+  <p class="sources">Sources: <code>frontend/src/pages/admin/QualityAssurance.tsx:37-57,59-184,195-220</code>; <code>backend/src/routes/qa.ts:29-123,130-171,296-461</code>; <code>backend/src/lib/foxproStatus.ts:150-173</code>; <code>backend/src/sync/foxpro-writeback.ts:31-70</code>.</p>
+</section>
+
+<section class="page">
+  <p class="eyebrow">04 · export</p>
+  <h2>Export schedule and private file generation</h2>
+  <p>The scheduler runs at <strong>22:00 UTC / 00:00 SAST</strong>. It selects current native database state at run time; there is no verified business-day, weekday, holiday, or “captured before” cutoff. Native eligibility requires the passed QA state and export guards. The scheduler is not evidence that a provider received a file.</p>
+  <div class="grid">
+    <div class="card">
+      <h3>Manual generation</h3>
+      <ol class="steps">
+        <li>In <code>Daily Export</code>, authorised QA or admin staff click <code>Generate call files</code>.</li>
+        <li>Wait for the result stating that downloads are private and nothing was sent.</li>
+        <li>Use the download control for the generated private file.</li>
+        <li>Use <code>Refresh</code> or <code>Try again</code> if the status is stale or loading fails.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h3>Interpretation</h3>
+      <p>Files are internal formats, not certified Netcash or Q-Link layouts. They are generated for download only, not sent to a provider. Initial debit files omit bank details; repaired records include securely saved details. Do not describe a download as submission, acceptance, settlement, or certification.</p>
+    </div>
+  </div>
+  <p>The backend manual endpoint is authenticated, restricted to <code>ADMIN</code> and <code>QA_OFFICER</code>, uses the same export engine as the scheduler, records an export-run audit, and returns metadata. It has no date, cutoff, or provider parameter. The engine creates PERSAL-to-Q-Link and non-Persal-to-Netcash groups from currently eligible native sales.</p>
+  <h3>Visible states</h3>
+  <p>Expect <code>Loading export status</code>, <code>Could not load latest export status</code> with <code>Try again</code>, an empty result, or a generated-file result. Keep the private download in the approved secure location. If an expected sale is absent, check its native QA state, repair/export markers, and the current operational filters; do not force eligibility.</p>
+  <div class="warning"><strong>Scope boundary.</strong> The QA text may say <code>SUBMIT</code> loads a sale for midnight export. That is only true for the native path. A sync/FoxPro verdict writes FoxPro and staging data and has no verified bridge to native export.</div>
+  <p class="sources">Sources: <code>frontend/src/pages/admin/ExportStatus.tsx:474-580</code>; <code>backend/src/index.ts:276-280</code>; <code>backend/src/exports/engine.ts:195-207,340-363</code>; <code>backend/src/exports/eligibility.ts:6-46</code>; <code>backend/src/routes/sales.ts:464-565</code>.</p>
+</section>
+
+<section class="page">
+  <p class="eyebrow">05 · provider feedback</p>
+  <h2>Preview first; commit only a valid feedback file</h2>
+  <p>In <code>Provider Feedback</code>, choose <code>NETCASH</code> or <code>Guardrisk (Q-Link)</code>, then choose <code>CSV</code> or paste CSV. An explicit template can be downloaded. Use <code>Preview validation</code> before committing. No file or pasted content produces an explicit error; <code>Commit</code> is blocked unless the preview is valid.</p>
+  <table>
+    <thead><tr><th>Normalized CSV header</th><th>Rule</th></tr></thead>
+    <tbody>
+      <tr><td><code>saleId</code> or exact <code>policyNumber</code></td><td>Identifies the sale; use one accepted identifier.</td></tr>
+      <tr><td><code>status</code></td><td>Must be exactly <code>SUCCESS</code> or <code>FAILURE</code>.</td></tr>
+      <tr><td><code>feedbackDate</code></td><td>Required valid feedback date; must not precede the relevant export.</td></tr>
+      <tr><td><code>externalReference</code>, <code>reason</code>, <code>sequence</code></td><td>Included in the recommended template. Reference and reason are optional in the parser. Sequence is optional (defaults to 0); if supplied, it must be a non-negative integer.</td></tr>
+    </tbody>
+  </table>
+  <p>Rows must match the last generated provider and be newer than previously processed feedback. Unknown, ambiguous, malformed, conflicting, or stale rows reject the complete file. Never “fix” an ambiguous identity by guessing a client or policy. Obtain an authorised corrected source instead.</p>
+  <ol class="steps">
+    <li>Select the provider and input mode; load the approved CSV or paste it without adding secrets or unrelated customer data.</li>
+    <li>Click <code>Preview validation</code>. Read every error and warning, and replace the source if the complete-file validation rejects it.</li>
+    <li>Only when the preview is valid, click <code>Commit</code>. The interface says valid outcomes are written atomically; a duplicate file writes nothing, and policy activation and earnings remain unchanged.</li>
+  </ol>
+  <p>Use the provider feedback page as an import-and-review tool, not as proof of provider connectivity. The backend accepts operations access and the providers <code>NETCASH</code> and <code>QLINK</code>. A successful commit records feedback outcomes; it does not mean an external provider accepted the preceding call file or that a policy became active.</p>
+  <div class="note"><strong>Data discipline.</strong> Records are sensitive. Do not paste credentials, access tokens, full unrelated customer lists, or invented provider instructions into the feedback area. Preserve the approved original file and the system’s validation result according to internal controls.</div>
+  <p class="sources">Sources: <code>frontend/src/pages/admin/ExportStatus.tsx:242-283,585-660</code>; <code>backend/src/routes/export-feedback.ts:134-226,283-406</code>; <code>frontend/src/pages/admin/ExportStatus.tsx:521-560</code>.</p>
+</section>
+
+<section class="page">
+  <p class="eyebrow">06 · repairs</p>
+  <h2>Repair, contact, consent, QA, and re-export</h2>
+  <p>QA/ADMIN staff review repairs in the operational Master Records screen. The separate <code>/admin/my-repairs</code> route permits AGENT, QA_OFFICER and ADMIN at the UI boundary, subject to backend record-access checks. Its normal menu section is hidden. Agents cannot approve their repairs.</p>
+  <h3>Before saving bank details</h3>
+  <p>Validate bank name (at least 2 characters), account number (6–20 digits), and branch code (6–10 digits). Before saving, record a <code>CONTACTED</code> outcome, customer consent, and an authorisation reference. Treat these as controlled customer data; do not invent a contact number or provider instruction. If the approved internal contact channel is unavailable, leave the record open and escalate.</p>
+  <ol class="steps">
+    <li>Open the repair and record the call outcome. A call requires an open repair, a selected outcome, and notes. For <code>CALLBACK</code>, add a future date and time.</li>
+    <li>Enter or correct bank details only from an authorised customer interaction, then record consent and the authorisation reference.</li>
+    <li>Use the resolution action only after the reason, <code>CONTACTED</code>, consent, and reference are present. Submission sends the repair to QA.</li>
+    <li>A QA reviewer supplies a reason. <code>Approve</code> moves the item to ready for re-export; <code>Reject</code> returns it to <code>OPEN</code>.</li>
+  </ol>
+  <table>
+    <thead><tr><th>Status</th><th>Operational meaning</th></tr></thead>
+    <tbody>
+      <tr><td><code>QA_PENDING</code></td><td>Review is required; agents cannot approve.</td></tr>
+      <tr><td><code>READY_FOR_REEXPORT</code></td><td>Eligible for the next generated file, subject to native export guards.</td></tr>
+      <tr><td><code>REEXPORTED</code></td><td>Included in a later generated file; still not proof of provider receipt.</td></tr>
+      <tr><td><code>CLOSED</code></td><td>Operationally closed according to the record.</td></tr>
+    </tbody>
+  </table>
+  <p>Re-export remains a private file-generation operation. No instruction in this manual authorises changing a database directly or bypassing consent, QA, validation, or route checks.</p>
+  <p class="sources">Sources: <code>frontend/src/pages/admin/ExportStatus.tsx:68-109,306-318,364-471,781-783,1148-1161</code>; <code>frontend/src/components/layout/navConfig.ts:88,98-101</code>; <code>frontend/src/App.tsx:326-333</code>.</p>
+</section>
+
+<section class="page">
+  <p class="eyebrow">07 · operational view</p>
+  <h2>Master Records and Pipeline Analytics</h2>
+  <p><code>Master Records</code> is the operational export master, not the historical register archive. The screen loads export master data and bank repairs. Use its controls to inspect a record’s audit and apply the available server-backed filters; do not infer a result merely because another screen contains a similarly named record.</p>
+  <div class="grid">
+    <div class="card">
+      <h3>Current counters</h3>
+      <p>The screen displays <code>Filtered total</code>, <code>Provider success</code>, <code>Provider failure</code>, and <code>Open repairs</code>. A second row shows <code>QA pending</code>, <code>Callbacks due</code>, <code>Ready for re-export</code>, and <code>Re-exported</code>.</p>
+    </div>
+    <div class="card">
+      <h3>Record controls</h3>
+      <p>Use <code>Search records</code> with placeholder <code>Sale, client, or exact policy</code>. Filters include <code>All outcomes</code>, <code>SUCCESS</code>, <code>FAILURE</code>, <code>PENDING</code>, repair-status choices, and sort choices including <code>Newest feedback</code>. Rows expose <code>Detail</code>.</p>
+    </div>
+  </div>
+  <p>If any repair is <code>QA_PENDING</code>, a full-width notice reads <code>QA_PENDING requires review…Agents cannot approve repairs</code> and links the view to that filter. The table includes sale/client, policy, outcome, call/callback, provider reference, feedback, repair, and actions. Empty results say <code>No records match these filters</code>; pagination says <code>Page X of Y</code> with <code>Previous</code> and <code>Next</code>.</p>
+  <h3>Analytics is a native operational map</h3>
+  <p><code>Pipeline Analytics</code> reports native operational sales. Its stages overlap and must not be read as conversion rates. The click destinations are: captured → Sales; awaiting QA and QA approved → QA; ready/files → Daily Export; awaiting feedback → Provider Feedback; provider success → Master Records; provider failure → Provider Feedback; live master records → Master Records. Provider metrics show <code>Total</code>, <code>Awaiting</code>, <code>SUCCESS</code>, <code>FAILURE</code>, and a generated timestamp. Use <code>Retry</code> when the analytics request errors.</p>
+  <div class="warning"><strong>Do not overread dashboards.</strong> The Sales Dashboard is a loaded-record aggregate in the current view, not a company-wide total. It computes counts and premium by product and agent; clicking an agent filters the view. There are no edit or action buttons there.</div>
+  <p class="sources">Sources: <code>frontend/src/pages/admin/ExportStatus.tsx:189-223,758-935</code>; <code>frontend/src/pages/admin/PipelineAnalytics.tsx:7-17,31-48</code>; <code>frontend/src/pages/admin/SalesDashboard.tsx:23-110</code>.</p>
+</section>
+
+<section class="page">
+  <p class="eyebrow">08 · historical evidence</p>
+  <h2>Historical registers and Ask Registers</h2>
+  <p>ADMIN users open <b>Historical Registers</b> (<code>/admin/master-registers</code>) to retain and search encrypted historical workbooks. Importing changes the archive only—not clients, policies, collections or earnings. Retained rows are read-only evidence, not live operational records.</p>
+  <ol class="steps">
+    <li>Select a category: <code>LifeSaver 24</code> or <code>Legal</code>. Provide the password for the encrypted XLSX; preview requires both a password and an <code>.xlsx</code> file.</li>
+    <li>Inspect retained rows and warnings. Before committing, check the explicit confirmation that all rows—including malformed, duplicate, hidden, and formula-warning rows—will be retained.</li>
+    <li>Click <code>Confirm</code> to retain all historical rows. A duplicate workbook commits no rows; otherwise the import reports atomic retained rows and no operational changes.</li>
+  </ol>
+  <p>Search retained data by ID, name, Persal, phone, email, register, or sheet. <code>Detail</code> is read-only and preserves original cells, formulas, types, and formatting. The screen distinguishes <code>no matching rows</code> from <code>no imports</code>; record which condition you saw.</p>
+  <h3>Ask Registers overview</h3>
+  <p>ADMIN users open <b>Ask Historical Registers</b> (<code>/admin/ask-registers</code>). Choose <b>Auto</b>, <b>Register analyst</b>, <b>Record researcher</b> or <b>Data quality</b>; type a question and press <b>Ask archive</b>. For example: “Count rows by product across both registers” or “Total and average GRPREMIUM by register.”</p>
+  <p>Results provide historical scope, citations, exact server-calculated tables and supported charts with a table toggle. Follow-ups keep the approved filters and register selection. Suggestions fill the question box; edit and submit them. A mode suggestion changes the specialist. Use <b>Start new conversation</b> to clear context and capture a new archive snapshot.</p>
+  <p>Exact ID, cellphone, email and PERSAL research is supported; unsupported name/policy-reference requests ask for clarification. Choose an explicit premium field or month range when asked. Duplicate columns within one row produce an unsupported-ambiguity error rather than guessed totals. “Facts-only” means deterministic evidence was returned without generated AI wording—not live provider verification.</p>
+  <div class="note"><strong>Privacy.</strong> Search only for an authorised business purpose. Do not reproduce real customer records in this manual, tickets, screenshots, or examples. If a workbook cannot be decrypted or previewed, report the exact visible error and preserve the source securely; never remove encryption or edit the workbook to force an import.</div>
+  <p class="sources">Sources: <code>frontend/src/pages/admin/MasterRegisters.tsx:125-337</code>; <code>frontend/src/App.tsx:359-375</code>; <code>frontend/src/pages/admin/AskRegisters.tsx</code>; <code>backend/src/services/register-ai/{planner,analysis,conversations,presentation}.ts</code>.</p>
+</section>
+
+<section class="page">
+  <p class="eyebrow">09 · daily practice</p>
+  <h2>Troubleshooting, checklist, and glossary</h2>
+  <h3>Daily checklist</h3>
+  <ul>
+    <li>Confirm your role and use only the sidebar or direct route that your organisation has authorised.</li>
+    <li>For each capture, distinguish <code>Submit Sale</code> (review stage) from <code>Submit Validation</code> (save attempt).</li>
+    <li>Review all three validation checks and the agent name before final submission.</li>
+    <li>In QA, choose one enabled action and remember that <code>CANCEL</code> is a native <code>QA_REJECTED</code>/FAILED verdict path, not a separate policy-cancellation workflow.</li>
+    <li>Before any export, confirm the lane: native eligibility is not established by a FoxPro mailbox verdict.</li>
+    <li>Download files only to approved private storage; never call a download a provider submission.</li>
+    <li>For feedback, preview the complete file and commit only after validation is valid.</li>
+    <li>For repairs, record contact outcome, consent, authorisation reference, and required notes before resolution.</li>
+  </ul>
+  <h3>Quick diagnosis</h3>
+  <table>
+    <thead><tr><th>Symptom</th><th>Safe next step</th></tr></thead>
+    <tbody>
+      <tr><td><code>No QA mailbox rows found</code></td><td>Check filter and reload. Empty means no match in the active native or FoxPro branch, not no sales anywhere.</td></tr>
+      <tr><td>Sale absent from export</td><td>Check native QA/eligibility state and repair guards. Do not force status or assume a sync verdict bridged.</td></tr>
+      <tr><td>Feedback preview rejects</td><td>Correct the authorised source for headers, identity, status, freshness, provider, or conflicts; preview again.</td></tr>
+      <tr><td>Access denied or action fails</td><td>Record route, role, label, and visible error; ask an authorised administrator. Do not bypass guards.</td></tr>
+    </tbody>
+  </table>
+  <h3>Glossary</h3>
+  <p><strong>Native lane:</strong> Prisma-backed operational sales and QA. <strong>FoxPro/sync lane:</strong> synchronised source rows and writeback. <strong>QA_PENDING:</strong> review or repair still required. <strong>QA_REJECTED:</strong> native failed/rejected QA state; it is not a promise about policy cancellation. <strong>Private download:</strong> generated internal file not sent or certified by the application. <strong>Export Master:</strong> operational export/feedback records. <strong>Master Registers:</strong> retained historical XLSX archive.</p>
+  <p class="sources">Sources: <code>frontend/src/pages/admin/QualityAssurance.tsx:65-80,127-184</code>; <code>frontend/src/pages/admin/ExportStatus.tsx:474-580,585-660</code>; <code>backend/src/routes/qa.ts:314-461</code>; <code>backend/src/exports/eligibility.ts:6-46</code>.</p>
+</section></body></html>

@@ -1,0 +1,133 @@
+<section class="page">
+  <p class="eyebrow">AmbassadorC / current-state documentation</p>
+  <h1>Sales operations<br>C4 architecture<br>&amp; workflow</h1>
+  <p class="lead">What exists today, how the pieces connect, and where the current workflow stops.</p>
+  <div class="rule"></div>
+  <div class="meta"><span><b>Baseline</b><br>17 September 2026</span><span><b>Method</b><br>Source-code inspection</span><span><b>Scope</b><br>Sales → QA → export → feedback</span></div>
+  <div class="warning"><b>The key architectural distinction</b><br>The QA mailbox can operate on FoxPro staging data, while the midnight exporter operates on native sales. A FoxPro QA approval does not, by itself, enter a native export queue. Generated files are not automatically transmitted to providers.</div>
+  <div class="grid">
+    <div class="card"><h3>Included</h3><p>C4 system context, containers and components; native and legacy workflows; state mappings; data ownership; security boundaries; current gaps and a proposed completion sequence.</p></div>
+    <div class="card"><h3>Evidence boundary</h3><p>This is an as-built code baseline, not a live production audit. Provider credentials, network reachability, deployment scale, database contents and successful end-to-end collection were not tested.</p></div>
+  </div>
+  <h3>Reading guide</h3>
+  <p>01 · Workflow at a glance<br>02 · C4 level 1: system context<br>03 · C4 level 2: containers<br>04 · C4 level 3: backend components<br>05 · State and data ownership<br>06 · Export, feedback and repair rules<br>07 · Controls and outstanding work<br>08 · Evidence index and definitions</p>
+  <p class="small">Companion: <b>Sales Operations User Manual</b>. These documents describe the current application; they do not change its workflow or approve provider file formats. The older architecture document remains available as historical documentation.</p>
+</section>
+<section class="page">
+  <p class="eyebrow">01 / actual workflow</p><h2>Two data lanes—not one continuous queue</h2>
+  <div class="diagram" data-diagram="workflow"></div>
+  <div class="grid">
+    <div class="card"><h3>Native application lane</h3><p><b>Submit Sale</b> validates the form locally. <b>Submit Validation</b> saves a native sale with <code>QA_PENDING</code>, raw marker <code>T</code>, and a pending quality check. A native QA pass can satisfy export eligibility.</p></div>
+    <div class="card"><h3>Legacy FoxPro lane</h3><p>When sync tables exist, the main Sales list and QA mailbox switch to staged FoxPro rows. A QA verdict writes back to SQL Server, updates local staging and records an audit decision. It does not update a native sale.</p></div>
+  </div>
+  <div class="warning"><b>Why a captured sale may not appear in QA:</b> capture writes native tables, but the mailbox may be reading the FoxPro lane. An empty mailbox is not proof that no native sales or pending checks exist. Do not recapture a sale merely to make it appear.</div>
+  <p><b>Provider success is not activation.</b> Feedback updates operational export-master records and repair state. Policy activation is a separate lifecycle operation and is the authority for activation earnings.</p>
+  <div class="sources">Evidence: frontend/src/pages/admin/Sales.tsx:86–104; backend/src/routes/sales.ts:171–305,319–462; backend/src/routes/qa.ts:29–123,314–461; backend/src/exports/eligibility.ts:6–46; backend/src/services/policy-activation.ts:28–63.</div>
+</section>
+<section class="page">
+  <p class="eyebrow">02 / C4 level 1</p><h2>System context</h2>
+  <p>AmbassadorC is the system of interest. The diagram shows human responsibilities and external dependencies for the sales operations workflow.</p>
+  <div class="diagram" data-diagram="context"></div>
+  <table><thead><tr><th>Actor / dependency</th><th>Current responsibility</th></tr></thead><tbody>
+    <tr><td>Sales agent</td><td>Capture and inspect sales. The Sales UI also permits QA officers and administrators; it does not permit the AMBASSADOR role.</td></tr>
+    <tr><td>QA officer / administrator</td><td>QA decisions, internal export-file generation/download, provider CSV preview/commit and operational review.</td></tr>
+    <tr><td>Legacy FoxPro / SQL Server</td><td>Source of staged legacy sales; destination for explicit QA writeback.</td></tr>
+    <tr><td>Netcash / Q-Link / Guardrisk</td><td>External collection/feedback ecosystem. The inspected daily workflow accepts operator-supplied feedback; its generated call files are not certified provider uploads.</td></tr>
+  </tbody></table>
+  <p class="small"><b>Separate integration code exists:</b> Q-Link SOAP operations, Netcash validation/lookups and a Guardrisk HTTP-bridge path. Their presence does not establish that the midnight exporter calls them or that live credentials work. Guardrisk is the Q-Link feedback source in this workflow, not a third export branch.</p>
+  <div class="sources">Evidence: frontend/src/App.tsx:122–164; backend/src/routes/export-feedback.ts:37–74,257–287; backend/src/sync/foxpro-writeback.ts:31–70; backend/src/integrations/qlink.ts:75–266; netcash.ts:51–194; guardrisk.ts:151–189.</div>
+</section>
+<section class="page">
+  <p class="eyebrow">03 / C4 level 2</p><h2>Containers and runtime boundaries</h2>
+  <p>A C4 container is a runnable application or data store—not necessarily a Docker container. This application uses a browser SPA, a Node/Express API runtime and PostgreSQL.</p>
+  <div class="diagram" data-diagram="containers"></div>
+  <div class="grid">
+    <div class="card"><h3>Development</h3><p>Vite serves the frontend on port 5000; the API normally listens on port 3001. Browser API calls use the same-origin <code>/api</code> path. The backend can also serve the copied static build.</p></div>
+    <div class="card"><h3>Built application</h3><p>The Express server serves compiled frontend files from <code>backend/public</code>. Export/sync timers execute inside that backend process; they are not separate workers or an external durable job queue.</p></div>
+  </div>
+  <p><b>Storage domains share a logical PostgreSQL boundary:</b> native operational entities, legacy <code>sync_*</code> staging, encrypted historical register rows, encrypted private export content and audit records. This diagram does not assert a live production host, number of instances or availability design.</p>
+  <div class="sources">Evidence: backend/src/index.ts:59–60,135–183,245–283; frontend/package.json; backend/prisma/schema.prisma; backend/src/sync/engine.ts:28–98,224–270; backend/src/exports/engine.ts:340–363.</div>
+</section>
+<section class="page">
+  <p class="eyebrow">04 / C4 level 3</p><h2>Components inside the backend</h2>
+  <p>The component view focuses on the sales/QA/export workflow. These are logical modules in one backend runtime, not independently deployed services.</p>
+  <div class="diagram" data-diagram="components"></div>
+  <table><thead><tr><th>Entry point</th><th>Responsibility / boundary</th></tr></thead><tbody>
+    <tr><td><code>POST /api/sales/capture</code></td><td>Validate capture, upsert a client and create native sale/QA data.</td></tr>
+    <tr><td><code>GET /api/qa</code><br><code>POST /api/qa/:id/verdict</code></td><td>Choose native or sync-backed mailbox and apply the matching lane's verdict. <code>GET /api/qa/pending</code> is native-only.</td></tr>
+    <tr><td><code>POST /api/sales/export/run</code></td><td>Manually invoke the same native export builder used by the midnight timer. No provider/date parameter.</td></tr>
+    <tr><td>Export-feedback router</td><td>Validate operator CSVs, commit outcomes and enforce contact/authorization/QA rules for bank repairs.</td></tr>
+  </tbody></table>
+  <div class="sources">Evidence: backend/src/routes/sales.ts:171–305,464–498; backend/src/routes/qa.ts:15–171,277–461; backend/src/routes/export-feedback.ts:134–406; backend/src/exports/eligibility.ts; backend/src/exports/engine.ts:90–129,247–323.</div>
+</section>
+<section class="page">
+  <p class="eyebrow">05 / states and ownership</p><h2>One label can mean different things</h2>
+  <table><thead><tr><th>Action</th><th>Native application lane</th><th>FoxPro lane</th></tr></thead><tbody>
+    <tr><td>Submit Validation</td><td>Sale <code>QA_PENDING</code>; raw <code>foxStatus=T</code>; pending QualityCheck.</td><td>Not a verified write into the FoxPro source.</td></tr>
+    <tr><td>QA SUBMIT</td><td>QualityCheck <code>PASSED</code>; Sale <code>QA_APPROVED</code>.</td><td><code>Status=QA Validation Passed</code>; same SubStatus; local staging and audit updated.</td></tr>
+    <tr><td>QA REPAIR</td><td>QualityCheck <code>ESCALATED</code>; Sale <code>QA_PENDING</code>.</td><td><code>Status=INCOMPLETE</code>; <code>SubStatus=QA Repair Required</code>.</td></tr>
+    <tr><td>QA CANCEL</td><td>QualityCheck <code>FAILED</code>; Sale <code>QA_REJECTED</code>. Not an active-policy cancellation.</td><td><code>Status=Client Cancelled - Other</code>; <code>SubStatus=Client Cancelled - QA</code>.</td></tr>
+    <tr><td>Generate call files</td><td>Private file content/metadata and export master created. Raw marker becomes <code>u</code> for PERSAL, <code>t1</code> otherwise. Native Sale remains <code>QA_APPROVED</code>.</td><td>No verified staging-to-native export bridge.</td></tr>
+    <tr><td>Provider SUCCESS</td><td>Export-master outcome updated; active bank repairs closed. No policy activation or earnings credit.</td><td>Not established as a FoxPro policy-status writeback.</td></tr>
+    <tr><td>Activate linked policy</td><td>Policy lifecycle updates linked sale and activation ledger; this is the activation authority.</td><td>No implicit activation from a sheet label or source status.</td></tr>
+  </tbody></table>
+  <h3>Logical data ownership</h3>
+  <div class="grid">
+    <div class="card"><b>Operational system</b><p>Client → Sale → QualityCheck; Sale → optional Policy; Sale → SaleExportMaster → feedback/repair history. FileExport links to encrypted downloadable content.</p></div>
+    <div class="card"><b>Staging and historical evidence</b><p><code>sync_sales_data</code> is legacy staging, not a native Sale. Historical workbook imports retain original evidence separately; their rows are not operational master records.</p></div>
+  </div>
+  <div class="note">Database row IDs from different lanes are not interchangeable. Sync mailbox IDs are staging <code>_sync_id</code> values; the writeback module separately resolves the source SalesData ID.</div>
+  <div class="sources">Evidence: backend/src/routes/qa.ts:49–77,296–461; backend/src/lib/foxproStatus.ts:150–173; backend/src/sync/foxpro-writeback.ts:31–70; backend/src/exports/engine.ts:247–323; backend/prisma/schema.prisma:500–548,1045–1184; backend/src/services/policy-activation.ts:28–63.</div>
+</section>
+<section class="page">
+  <p class="eyebrow">06 / execution rules</p><h2>Export, feedback and repair</h2>
+  <h3>At midnight—what actually happens</h3>
+  <ol class="steps">
+    <li>The in-process timer targets <b>22:00 UTC / 00:00 SAST</b>, daily. No business-day/holiday or capture-before-cutoff filter is implemented; selection uses current eligibility at execution.</li>
+    <li>Eligible native sales require <code>QA_APPROVED</code>, a passed native quality check and first-export/repair safeguards. The transaction locks candidate sales using <code>FOR UPDATE SKIP LOCKED</code>.</li>
+    <li>PERSAL sales enter the <b>QLINK</b> file group; other supported collection methods enter <b>NETCASH</b>. Content is generated, encrypted, stored and marked completed locally.</li>
+    <li>Authorized staff download files. No transmission, provider acceptance or debit execution is established by the completed-file flag.</li>
+  </ol>
+  <h3>Feedback is an explicit operator import</h3>
+  <p>CSV preview and confirmed commit support <b>NETCASH</b> and <b>QLINK</b> (labelled Guardrisk/Q-Link feedback). Matching sale/policy, last generated provider, feedback date and ordering are validated. Unknown, ambiguous or stale/conflicting rows reject the file; a repeated provider/content hash is idempotent. Accepted updates and audit records are committed together.</p>
+  <h3>Failure-to-re-export loop</h3>
+  <p><code>FAILURE → OPEN repair → client contact + authorization + secure bank details → QA_PENDING → QA approval → READY_FOR_REEXPORT → generated file → REEXPORTED</code>.</p>
+  <p>Only approved repair readiness can enable the controlled debit-order re-export path. Callback/no-answer/declined outcomes do not authorize collection. A new provider failure invalidates prior readiness; provider success closes active repairs.</p>
+  <div class="warning"><b>Unattended operation caveat:</b> the timer depends on a running backend process. Durable missed-run recovery and a verified external delivery/acknowledgement path were not established. Row locks reduce duplicate selection, but do not make the scheduler durable.</div>
+  <div class="sources">Evidence: backend/src/index.ts:276–280; backend/src/exports/eligibility.ts:6–46; backend/src/exports/engine.ts:104–129,195–207,247–363; backend/src/routes/export-feedback.ts:134–226,283–406 and repair handlers; frontend/src/pages/admin/ExportStatus.tsx:97–109,306–471.</div>
+</section>
+<section class="page">
+  <p class="eyebrow">07 / controls and gaps</p><h2>What is implemented—and what is not</h2>
+  <table><thead><tr><th>Status</th><th>Capability / observation</th></tr></thead><tbody>
+    <tr><td><span class="badge">Implemented</span></td><td>Sales capture/review, role-restricted operations UI, native and FoxPro QA paths, private call-file generation and download, CSV feedback preview/commit, operational master/repair records.</td></tr>
+    <tr><td><span class="badge">Implemented</span></td><td>Export selection locks, feedback deduplication/staleness controls, encrypted bank/export data, audited decisions and a separate policy/activation ledger boundary.</td></tr>
+    <tr><td><span class="badge manual">Operator driven</span></td><td>Internal-file download and feedback upload; bank-repair contact/authorization and QA review. These are not proof of automatic provider connectivity.</td></tr>
+    <tr><td><span class="badge gap">Missing bridge</span></td><td>FoxPro mailbox decisions do not populate native export eligibility. Capture and mailbox source selection can therefore disagree.</td></tr>
+    <tr><td><span class="badge gap">Not wired here</span></td><td>Vendor-certified Netcash/Q-Link file formats and automatic submission/acknowledgement are not part of the inspected midnight exporter. True Guardrisk SFTP remains a manual/logged placeholder.</td></tr>
+    <tr><td><span class="badge gap">Atomicity risk</span></td><td>Native QA check and sale updates are separate writes; policy-linked checks exist, but concurrent policy setup/QA is not one transaction in the inspected handlers.</td></tr>
+    <tr><td><span class="badge gap">UX gap</span></td><td>QA buttons submit immediately with blank notes and no confirmation. Native REPAIR leaves an escalated check; do not assume that editing a sale automatically creates a fresh pending review.</td></tr>
+  </tbody></table>
+  <h3>Security and operational boundaries</h3>
+  <p>Bearer JWT authentication fronts APIs; role enforcement must be checked per handler, not inferred from menu visibility. The main QA GET endpoints are authenticated but not QA-role restricted in the inspected router. Export/feedback operations have explicit staff-role checks; feedback additionally revalidates account status. Private downloads are authenticated, <code>no-store</code> and integrity checked. Protect downloaded customer files outside the application too.</p>
+  <h3>Recommended completion order—not implemented by this document</h3>
+  <ol><li>Agree native versus FoxPro ownership; expose the lane and define any explicit, reconciled bridge.</li><li>Make QA/policy transitions atomic; define a safe repair-and-resubmit loop and confirmation/reason capture.</li><li>Validate provider formats and transmission contracts; add delivery/acknowledgement states.</li><li>Add durable scheduling, failure alerts and end-to-end acceptance tests before describing unattended collection as live.</li></ol>
+  <div class="sources">Evidence: backend/src/routes/qa.ts:10–13,277–565; backend/src/agents/qa-auto-checker.ts:254–270; backend/src/routes/sales.ts:464–565; backend/src/routes/export-feedback.ts:15–35,283–406; backend/src/integrations/guardrisk.ts:151–189; frontend/src/pages/admin/QualityAssurance.tsx:37–43,143–176.</div>
+</section>
+<section class="page">
+  <p class="eyebrow">08 / traceability</p><h2>Evidence index and terminology</h2>
+  <p>References are workspace-relative and describe the 17 September 2026 source baseline. Line numbers can shift as code changes. These are code observations—not logs of a completed production sale.</p>
+  <table><thead><tr><th>Area</th><th>Primary evidence</th></tr></thead><tbody>
+    <tr><td>Runtime / mounted APIs</td><td><code>backend/src/index.ts:59–120,135–183,245–283</code></td></tr>
+    <tr><td>Sales UI / roles</td><td><code>frontend/src/App.tsx:122–164</code><br><code>frontend/src/components/layout/navConfig.ts:92–101</code><br><code>frontend/src/pages/admin/Sales.tsx:86–104</code></td></tr>
+    <tr><td>Capture / source selection</td><td><code>backend/src/routes/sales.ts:171–305,319–462</code><br><code>backend/src/lib/validators.ts:255</code> onwards</td></tr>
+    <tr><td>QA / writeback</td><td><code>backend/src/routes/qa.ts:15–171,277–565</code><br><code>backend/src/lib/foxproStatus.ts:150–173</code><br><code>backend/src/sync/foxpro-writeback.ts:31–70</code></td></tr>
+    <tr><td>Export generation</td><td><code>backend/src/exports/eligibility.ts:6–46</code><br><code>backend/src/exports/engine.ts:90–363</code><br><code>backend/src/routes/sales.ts:464–565</code></td></tr>
+    <tr><td>Feedback / repair</td><td><code>backend/src/routes/export-feedback.ts</code><br><code>frontend/src/pages/admin/ExportStatus.tsx:242–500,585–660,758–935</code></td></tr>
+    <tr><td>Policy / earnings</td><td><code>backend/src/services/policy-activation.ts:6–66</code><br><code>backend/prisma/schema.prisma:1045–1047</code></td></tr>
+    <tr><td>Historical archive</td><td><code>backend/src/routes/master-registers.ts</code><br><code>frontend/src/pages/admin/MasterRegisters.tsx:168–337</code><br><code>backend/src/services/register-ai/</code></td></tr>
+  </tbody></table>
+  <h3>C4 scope and supporting views</h3>
+  <p><b>Level 1:</b> system context. <b>Level 2:</b> applications and stores. <b>Level 3:</b> backend modules and their dependencies. A code/class-level C4 Level 4 diagram is optional and is not claimed here. The two-lane workflow and state table are supporting dynamic/data views, not substitutes for the C4 levels.</p>
+  <p><b>Native</b> = operational Prisma entities. <b>Sync</b> = staged FoxPro data. <b>Operational Master Records</b> = current export/feedback/repair outcomes. <b>Historical Registers</b> = retained workbook evidence. <b>Completed file</b> = generated locally. <b>SUCCESS</b> = accepted imported provider outcome. <b>ACTIVE policy</b> = separate activation authority. <b>SAST</b> = UTC+02:00.</p>
+  <div class="note"><b>Maintenance rule:</b> revise these documents whenever source ownership, QA transitions, export eligibility, scheduling or provider delivery changes. Do not silently promote proposed behavior to “implemented.”</div>
+</section>

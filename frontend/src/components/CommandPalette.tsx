@@ -9,7 +9,6 @@ import {
   Shield,
   Package,
   FileText,
-  ShoppingCart,
   CheckSquare,
   UserCheck,
   Bot,
@@ -26,7 +25,6 @@ import {
   FileDown,
   Database,
   BarChart3,
-  Kanban,
 } from 'lucide-react'
 
 interface CommandItem {
@@ -48,8 +46,6 @@ const allCommands: CommandItem[] = [
   { id: 'admin', label: 'Operations Overview', icon: LayoutDashboard, path: '/admin', section: 'Sales Operations', roles: ['ADMIN', 'QA_OFFICER'] },
   { id: 'clients', label: 'Clients', icon: Users, path: '/admin/clients', section: 'Admin', roles: ['AGENT', 'QA_OFFICER', 'ADMIN'] },
   { id: 'sales-dashboard', label: 'Sales Dashboard', icon: LayoutDashboard, path: '/admin/sales?tab=dashboard', section: 'Sales Operations', roles: ['AGENT', 'QA_OFFICER', 'ADMIN'] },
-  { id: 'sales-capture', label: 'Sales Capture', icon: ShoppingCart, path: '/admin/sales?tab=capture', section: 'Sales Operations', roles: ['AGENT', 'QA_OFFICER', 'ADMIN'] },
-  { id: 'sales-pipeline', label: 'Sales Pipeline', icon: Kanban, path: '/admin/sales?tab=pipeline', section: 'Sales Operations', roles: ['AGENT', 'QA_OFFICER', 'ADMIN'] },
   { id: 'qa', label: 'Quality Assurance', icon: CheckSquare, path: '/admin/qa', section: 'Admin', roles: ['QA_OFFICER', 'ADMIN'] },
   { id: 'daily-export', label: 'Daily Export', icon: FileDown, path: '/admin/daily-export', section: 'Sales Operations', roles: ['QA_OFFICER', 'ADMIN'] },
   { id: 'provider-feedback', label: 'Provider Feedback', icon: FileDown, path: '/admin/provider-feedback', section: 'Sales Operations', roles: ['QA_OFFICER', 'ADMIN'] },

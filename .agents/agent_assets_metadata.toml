@@ -400,3 +400,31 @@ mtime_ms = 1789653932674
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:26919ee1-38c8-46a6-81f4-60f156efec59/234343f1-f697-4915-b09e-867843e989e8/6ed3c30e-a4a6-4f86-9f0d-85999774a29f"
 storage_version_token = "1789653997048045"
 content_type = "image/png"
+
+[[outputs]]
+id = "IIsOisq4sRQNtjSkx_vqB"
+uri = "file://docs/workflow/architecture.pdf"
+type = "pdf"
+title = "Sales Workflow — C4 Architecture"
+description = "9-page current-state architecture with C4 context, container and component diagrams, native/FoxPro workflows, state mappings, implementation gaps and source references."
+logical_id = "546ecb41-91de-47f5-93ee-fcf556419835"
+content_hash = "sha256:6a3b1e10dc6494287bf2462f006cc9366f249ef43df0418b80d777d49829318f"
+size = 371592
+mtime_ms = 1789669270489
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:26919ee1-38c8-46a6-81f4-60f156efec59/546ecb41-91de-47f5-93ee-fcf556419835/c4ca3b9a-8e21-4237-b582-7aaf7c6f448f"
+storage_version_token = "1789669303060237"
+content_type = "application/pdf"
+
+[[outputs]]
+id = "JdCPzHwve2MgK_f1d7vJr"
+uri = "file://docs/workflow/user-manual.pdf"
+type = "pdf"
+title = "Sales Operations — User Manual"
+description = "10-page operator guide covering Sales Capture, QA Mailbox, exports, feedback, repairs, master records, historical register questions and troubleshooting."
+logical_id = "d1037d3a-9fde-4a30-9676-2fd47fb51c18"
+content_hash = "sha256:722fc288e9c05fed9c300b8e994bca5374b3b0e89d14342855dcc68ab88e94c9"
+size = 301446
+mtime_ms = 1789669270905
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:26919ee1-38c8-46a6-81f4-60f156efec59/d1037d3a-9fde-4a30-9676-2fd47fb51c18/875a9077-235a-4f4f-8527-5f1996aad2df"
+storage_version_token = "1789669303862832"
+content_type = "application/pdf"
