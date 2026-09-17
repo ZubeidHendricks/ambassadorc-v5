@@ -11,3 +11,7 @@ export function useLocation() {
 export function useNavigate() {
   return () => {}
 }
+
+export function useSearchParams() {
+  return [new URLSearchParams(), () => {}]
+}

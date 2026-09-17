@@ -4,6 +4,7 @@ import { parseString } from "fast-csv";
 import prisma from "../lib/prisma";
 import { decryptBankValue, encryptBankValue, getBankDetailsEncryptionKey } from "../lib/bank-crypto";
 import { authenticate, AuthRequest } from "../middleware/auth";
+import { nativeSaleExportEligibilityWhere } from "../exports/eligibility";
 
 const router = Router();
 router.use(authenticate);
@@ -34,6 +35,30 @@ router.use(async (req: AuthRequest, res: Response, next) => {
 });
 
 type Provider = "NETCASH" | "QLINK";
+type PipelineStageCounts = {
+  captured: number;
+  qaPending: number;
+  qaApproved: number;
+  readyForExport: number;
+  filesGenerated: number;
+  awaitingFeedback: number;
+  providerSuccess: number;
+  providerFailure: number;
+  masterRecords: number;
+};
+
+export const PIPELINE_PROVIDER_LABELS: Record<Provider, string> = {
+  NETCASH: "Netcash",
+  QLINK: "Guardrisk (Q-Link feedback)",
+};
+
+export const PIPELINE_NOTICES = [
+  "Scope is native operational sales only; historical master-register archives and sync data are excluded.",
+  "Stage counts are cumulative or current operational counts and intentionally overlap; they are not a conversion funnel.",
+  "Ready for export uses the same QA and export eligibility rules as daily file generation. A raw FoxPro status T alone is not export-ready.",
+  "Generated files are internal call files only; generated does not mean sent to a provider.",
+  "QLINK is the internal export branch; Guardrisk is its feedback source.",
+] as const;
 export type FeedbackRow = { rowNumber: number; saleId: number; policyNumber?: string; outcome: "SUCCESS" | "FAILURE"; externalReference?: string; reason?: string; feedbackAt: Date; sequence: number; agentId: number };
 type SaleLookup = { id: number; agentId: number };
 type PolicyLookup = { saleId: number | null };
@@ -387,6 +412,93 @@ router.get("/imports", async (req: FeedbackRequest, res: Response) => {
   res.json({ success: true, data: { imports } });
 });
 
+// ─── GET /api/export-feedback/pipeline — native operational pipeline summary ──
+router.get("/pipeline", async (req: FeedbackRequest, res: Response) => {
+  if (!isOperations(req.feedbackAmbassador?.role)) {
+    res.status(403).json({ success: false, error: "Only admin or QA users can view the operational pipeline." });
+    return;
+  }
+  try {
+    // The CTE is deliberately the same eligibility predicate used by
+    // buildMidnightExport.  In particular, a raw FoxPro T marker does not
+    // override the QA-approved/PASSED and repair safeguards.
+    const [stageRows, providerRows] = await Promise.all([
+      prisma.$queryRawUnsafe<PipelineStageCounts[]>(`
+        WITH eligible AS (
+          SELECT s."id"
+            FROM "sales" s
+           WHERE ${nativeSaleExportEligibilityWhere("s")}
+        ),
+        exported_masters AS (
+          SELECT m."saleId",m."provider",m."outcome"
+            FROM "sale_export_masters" m
+            JOIN "sales" s ON s."id"=m."saleId"
+           WHERE m."lastExportedAt" IS NOT NULL
+             AND m."provider" IN ('NETCASH','QLINK')
+        )
+        SELECT
+          (SELECT COUNT(*)::int FROM "sales") AS "captured",
+          (SELECT COUNT(*)::int FROM "sales" s WHERE s."status"='QA_PENDING') AS "qaPending",
+          (SELECT COUNT(*)::int FROM "sales" s WHERE s."status"='QA_APPROVED'
+             AND EXISTS (SELECT 1 FROM "quality_checks" q WHERE q."saleId"=s."id" AND q."status"='PASSED')) AS "qaApproved",
+          (SELECT COUNT(*)::int FROM eligible) AS "readyForExport",
+          (SELECT COUNT(*)::int FROM "file_exports"
+             WHERE "direction"='OUTBOUND' AND "importType" IN ('NETCASH','QLINK') AND "status"='COMPLETED') AS "filesGenerated",
+          (SELECT COUNT(DISTINCT "saleId")::int FROM exported_masters WHERE "outcome" IS NULL) AS "awaitingFeedback",
+          (SELECT COUNT(DISTINCT "saleId")::int FROM exported_masters WHERE "outcome"='SUCCESS') AS "providerSuccess",
+          (SELECT COUNT(DISTINCT "saleId")::int FROM exported_masters WHERE "outcome"='FAILURE') AS "providerFailure",
+          (SELECT COUNT(DISTINCT "saleId")::int FROM exported_masters) AS "masterRecords"
+      `),
+      prisma.$queryRawUnsafe<Array<{ provider: Provider; total: number; pending: number; success: number; failure: number }>>(`
+        WITH providers AS (
+          SELECT 'NETCASH'::text AS "provider"
+          UNION ALL SELECT 'QLINK'::text
+        ),
+        exported_masters AS (
+          SELECT m."saleId",m."provider",m."outcome"
+            FROM "sale_export_masters" m
+            JOIN "sales" s ON s."id"=m."saleId"
+           WHERE m."lastExportedAt" IS NOT NULL
+             AND m."provider" IN ('NETCASH','QLINK')
+        )
+        SELECT p."provider",
+               COUNT(DISTINCT m."saleId")::int AS "total",
+               COUNT(DISTINCT m."saleId") FILTER (WHERE m."outcome" IS NULL)::int AS "pending",
+               COUNT(DISTINCT m."saleId") FILTER (WHERE m."outcome"='SUCCESS')::int AS "success",
+               COUNT(DISTINCT m."saleId") FILTER (WHERE m."outcome"='FAILURE')::int AS "failure"
+          FROM providers p
+          LEFT JOIN exported_masters m ON m."provider"=p."provider"
+         GROUP BY p."provider"
+         ORDER BY CASE p."provider" WHEN 'NETCASH' THEN 1 ELSE 2 END
+      `),
+    ]);
+    const stages = stageRows[0];
+    if (!stages || providerRows.length !== 2) {
+      throw new Error("Pipeline aggregation returned an incomplete result.");
+    }
+    res.json({
+      success: true,
+      data: {
+        generatedAt: new Date().toISOString(),
+        scope: "native operational sales",
+        stages,
+        providers: providerRows.map((row) => ({
+          provider: row.provider,
+          label: PIPELINE_PROVIDER_LABELS[row.provider],
+          total: Number(row.total),
+          pending: Number(row.pending),
+          success: Number(row.success),
+          failure: Number(row.failure),
+        })),
+        notices: [...PIPELINE_NOTICES],
+      },
+    });
+  } catch {
+    // Never substitute mock zeroes when an operational database query fails.
+    res.status(503).json({ success: false, error: "Operational pipeline summary is currently unavailable." });
+  }
+});
+
 router.get("/master", async (req: FeedbackRequest, res: Response) => {
   const role = req.feedbackAmbassador?.role;
   if (!(isOperations(role) || role === "AGENT")) { res.status(403).json({ success: false, error: "Master records are restricted to operations and assigned agents." }); return; }
@@ -397,8 +509,16 @@ router.get("/master", async (req: FeedbackRequest, res: Response) => {
   const limit = Math.min(100, limitResult.value!);
   const offset = (page - 1) * limit;
   if (!Number.isSafeInteger(offset)) { res.status(400).json({ success: false, error: "page is too large." }); return; }
-  const search = text(req.query.search, 100); const outcome = text(req.query.outcome, 20).toUpperCase(); const provider = text(req.query.provider, 20).toUpperCase(); const repair = text(req.query.repair, 20).toUpperCase();
+  const search = text(req.query.search, 100); const outcome = text(req.query.outcome, 20).toUpperCase(); const provider = text(req.query.provider, 20).toUpperCase(); const repair = text(req.query.repair, 30).toUpperCase();
   if (provider && !["NETCASH", "QLINK"].includes(provider)) { res.status(400).json({ success: false, error: "Provider must be NETCASH or QLINK." }); return; }
+  // READY remains the UI-friendly alias. Filter the lateral latest-repair row
+  // below rather than any historical repair: an old CLOSED row must not make a
+  // currently QA_PENDING repair appear in the closed queue (or vice versa).
+  const repairStatus = repair === "READY" ? "READY_FOR_REEXPORT" : repair;
+  if (repairStatus && !["OPEN", "QA_PENDING", "READY_FOR_REEXPORT", "REEXPORTED", "CLOSED"].includes(repairStatus)) {
+    res.status(400).json({ success: false, error: "Repair must be OPEN, QA_PENDING, READY, REEXPORTED, or CLOSED." });
+    return;
+  }
   const sortBy = ["updatedAt", "lastFeedbackAt", "clientName", "outcome"].includes(text(req.query.sortBy, 30)) ? text(req.query.sortBy, 30) : "updatedAt";
   const direction = text(req.query.direction, 4).toUpperCase() === "ASC" ? "ASC" : "DESC";
   const values: any[] = []; const conditions: string[] = [];
@@ -409,8 +529,7 @@ router.get("/master", async (req: FeedbackRequest, res: Response) => {
   }
   if (outcome && ["SUCCESS", "FAILURE", "PENDING"].includes(outcome)) add(`COALESCE(m."outcome",'PENDING')=?`, outcome);
   if (provider) add(`m."provider"=?`, provider);
-  if (repair === "OPEN") conditions.push(`EXISTS (SELECT 1 FROM "bank_detail_repairs" rr WHERE rr."saleId"=s."id" AND rr."status"='OPEN')`);
-  if (repair === "READY") conditions.push(`EXISTS (SELECT 1 FROM "bank_detail_repairs" rr WHERE rr."saleId"=s."id" AND rr."status"='READY_FOR_REEXPORT')`);
+  if (repairStatus) add(`COALESCE(r."status",'')=?`, repairStatus);
   if (role === "AGENT") add(`s."agentId"=?`, req.feedbackAmbassador!.id);
   conditions.push(`m."lastExportedAt" IS NOT NULL AND m."provider" IN ('NETCASH','QLINK')`);
   const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";

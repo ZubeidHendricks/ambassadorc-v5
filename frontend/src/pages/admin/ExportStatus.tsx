@@ -1,4 +1,6 @@
 import { ChangeEvent, useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { getPipelineSummary, type PipelineSummary } from '@/lib/pipelineApi'
 import {
   AlertCircle,
   CheckCircle2,
@@ -142,7 +144,7 @@ function NoticeBanner({ notice, onDismiss }: { notice: Notice; onDismiss: () => 
   )
 }
 
-export default function ExportStatus() {
+export default function ExportStatus({ view = 'combined' }: { view?: 'daily-export' | 'provider-feedback' | 'master-records' | 'combined' }) {
   const { user } = useAuth()
   const isQaReviewer = user?.role === 'ADMIN' || user?.role === 'QA_OFFICER'
   const [provider, setProvider] = useState<FeedbackProvider>('NETCASH')
@@ -182,28 +184,34 @@ export default function ExportStatus() {
   const [resolving, setResolving] = useState<number | null>(null)
   const [downloadingFile, setDownloadingFile] = useState<number | null>(null)
   const [downloadingTemplate, setDownloadingTemplate] = useState(false)
+  const [pipeline, setPipeline] = useState<PipelineSummary | null>(null)
 
   const refresh = useCallback(async () => {
     setRefreshing(true)
     setLoadError(null)
     try {
-      const [history, records, queue, exports] = await Promise.all([
-        getFeedbackImports(),
-        getExportMaster({
-          search,
-          outcome,
-          repair: repairFilter,
-          sortBy,
-          page,
-          limit: 20,
-        }),
-        getBankRepairs(),
-        getExportFiles(),
-      ])
-      setImports(history)
-      setMaster(records)
-      setRepairs(queue)
-      setFiles(exports)
+      if (view === 'daily-export') {
+        const [exports, pipelineSummary] = await Promise.all([getExportFiles(), getPipelineSummary()])
+        setFiles(exports)
+        setPipeline(pipelineSummary)
+      } else if (view === 'provider-feedback') {
+        setImports(await getFeedbackImports())
+      } else if (view === 'master-records') {
+        const [records, queue] = await Promise.all([
+          getExportMaster({ search, outcome, repair: repairFilter, sortBy, page, limit: 20 }),
+          getBankRepairs(),
+        ])
+        setMaster(records)
+        setRepairs(queue)
+      } else {
+        const [history, records, queue, exports] = await Promise.all([
+          getFeedbackImports(),
+          getExportMaster({ search, outcome, repair: repairFilter, sortBy, page, limit: 20 }),
+          getBankRepairs(),
+          getExportFiles(),
+        ])
+        setImports(history); setMaster(records); setRepairs(queue); setFiles(exports)
+      }
       setHasLoaded(true)
     } catch (error) {
       setLoadError(errorMessage(error, 'Could not load export status.'))
@@ -212,7 +220,7 @@ export default function ExportStatus() {
       setRefreshing(false)
       setLoading(false)
     }
-  }, [outcome, page, repairFilter, search, sortBy])
+  }, [outcome, page, repairFilter, search, sortBy, view])
 
   useEffect(() => {
     void refresh().catch(() => undefined)
@@ -510,22 +518,25 @@ export default function ExportStatus() {
     <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-primary">Export &amp; Q-Link</p>
-          <h1 className="text-2xl font-bold">Provider feedback and repairs</h1>
-          <p className="max-w-3xl text-sm text-gray-600">
+          <p className="text-xs font-semibold uppercase tracking-widest text-primary">LifeSaver daily processing</p>
+          <h1 className="text-2xl font-bold">{view === 'daily-export' ? 'Daily Export' : view === 'provider-feedback' ? 'Provider Feedback' : view === 'master-records' ? 'Master Records' : 'Export & provider operations'}</h1>
+            <p className="max-w-3xl text-sm text-gray-600">
             QA-passed sales create downloadable call files. Provider <b>SUCCESS</b> is processing
             feedback only: it does not activate a policy or create earnings.
           </p>
         </div>
-        <div className="flex gap-2">
-          <Button
+        <div className="flex flex-wrap gap-2">
+          <Link to="/admin/daily-export" className="rounded border px-3 py-2 text-sm font-medium">Daily export</Link>
+          <Link to="/admin/provider-feedback" className="rounded border px-3 py-2 text-sm font-medium">Provider feedback</Link>
+          <Link to="/admin/master-records" className="rounded border px-3 py-2 text-sm font-medium">Master records</Link>
+          {(view === 'daily-export' || view === 'combined') && <Button
             onClick={() => void runExport()}
             disabled={isBusy || loading || Boolean(loadError)}
             title="Generate private call files; this does not upload or send them."
           >
             <FileDown className="h-4 w-4" aria-hidden="true" />
             {action === 'export' ? 'Generating…' : 'Generate call files'}
-          </Button>
+          </Button>}
           <Button
             variant="outline"
             onClick={() => void refresh().catch(() => undefined)}
@@ -571,7 +582,7 @@ export default function ExportStatus() {
 
       {hasLoaded && (
         <>
-          <section className="rounded-xl border bg-white p-5 shadow-sm">
+          <section className={`rounded-xl border bg-white p-5 shadow-sm ${view === 'daily-export' || view === 'master-records' ? 'hidden' : ''}`}>
             <h2 className="font-semibold">1. Import provider feedback</h2>
             <p className="mt-1 text-sm text-gray-600">
               Supported normalized headers: <code>saleId</code> or exact known <code>policyNumber</code>,
@@ -596,7 +607,7 @@ export default function ExportStatus() {
                   disabled={action !== null}
                 >
                   <option value="NETCASH">NETCASH</option>
-                  <option value="QLINK">QLINK</option>
+                  <option value="QLINK">Guardrisk (Q-Link)</option>
                 </select>
               </div>
               <div>
@@ -710,7 +721,13 @@ export default function ExportStatus() {
             )}
           </section>
 
-          <section className="rounded-xl border bg-white p-5 shadow-sm">
+          <section className={`rounded-xl border bg-white p-5 shadow-sm ${view === 'provider-feedback' || view === 'master-records' ? 'hidden' : ''}`}>
+            {view === 'daily-export' && pipeline && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/20 bg-primary/5 p-3">
+                <div><p className="text-xs font-bold uppercase tracking-wider text-primary">T — QA validated, ready for export</p><p className="text-2xl font-black text-gray-900">{pipeline.stages.readyForExport.toLocaleString()}</p></div>
+                <p className="max-w-lg text-xs text-gray-600">This native operational count is live. Generated files remain private downloads and are not uploaded or accepted by a provider.</p>
+              </div>
+            )}
             <h2 className="font-semibold">Generated call files</h2>
             <p className="text-sm text-gray-600">
               These are private generated files only. Downloading does not transmit a file, mark it sent,
@@ -738,7 +755,7 @@ export default function ExportStatus() {
             </div>
           </section>
 
-          <section className="rounded-xl border bg-white p-5 shadow-sm">
+          <section className={`rounded-xl border bg-white p-5 shadow-sm ${view === 'daily-export' || view === 'provider-feedback' ? 'hidden' : ''}`}>
             <h2 className="font-semibold">2. Operational master records</h2>
             <div className="mt-3 grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
               <Count label="Filtered total" value={master.counts.total} />
@@ -918,7 +935,7 @@ export default function ExportStatus() {
             </div>
           </section>
 
-          <section className="rounded-xl border bg-white p-5 shadow-sm">
+          <section className={`rounded-xl border bg-white p-5 shadow-sm ${view === 'daily-export' || view === 'provider-feedback' ? 'hidden' : ''}`}>
             <h2 className="font-semibold">3. Bank-detail repair queue</h2>
             <p className="text-sm text-gray-600">
               A provider failure creates a repair for the sale’s call-centre agent. Only OPEN repairs can
@@ -961,7 +978,7 @@ export default function ExportStatus() {
             </div>
           </section>
 
-          <section className="rounded-xl border bg-white p-5 shadow-sm">
+          <section className={`rounded-xl border bg-white p-5 shadow-sm ${view === 'daily-export' || view === 'master-records' ? 'hidden' : ''}`}>
             <h2 className="font-semibold">Import history</h2>
             <div className="mt-2 overflow-auto">
               <table className="w-full text-sm">

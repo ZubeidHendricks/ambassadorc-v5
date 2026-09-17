@@ -208,12 +208,20 @@ async function main() {
   try {
     // Dynamic imports are intentional: auth/jwt reads JWT_SECRET at module
     // evaluation time, after the test-only secret has been installed.
-    const [{ default: express }, jwtModule, { default: prisma }, { default: exportFeedbackRouter }, { default: salesRouter }] = await Promise.all([
+    const [
+      { default: express },
+      jwtModule,
+      { default: prisma },
+      { default: exportFeedbackRouter },
+      { default: salesRouter },
+      { nativeSaleExportEligibilityWhere },
+    ] = await Promise.all([
       import("express"),
       import("jsonwebtoken"),
       import("../src/lib/prisma"),
       import("../src/routes/export-feedback"),
       import("../src/routes/sales"),
+      import("../src/exports/eligibility"),
     ]);
     const jwt = jwtModule.default;
 
@@ -295,9 +303,9 @@ async function main() {
     });
 
     const saleDefinitions = [
-      { label: "atomic", saleStatus: "QA_PENDING" as const, collectionMethod: "PERSAL" },
-      { label: "concurrency", saleStatus: "QA_PENDING" as const, collectionMethod: "DEBIT_ORDER" },
-      { label: "export", saleStatus: "QA_APPROVED" as const, collectionMethod: "DEBIT_ORDER" },
+      { label: "atomic", saleStatus: "QA_PENDING" as const, collectionMethod: "PERSAL", foxStatus: "t" },
+      { label: "concurrency", saleStatus: "QA_PENDING" as const, collectionMethod: "DEBIT_ORDER", foxStatus: "t" },
+      { label: "export", saleStatus: "QA_APPROVED" as const, collectionMethod: "DEBIT_ORDER", foxStatus: null },
     ];
     const sales: Array<{ id: number; label: string; policyId: number }> = [];
     for (const [index, definition] of saleDefinitions.entries()) {
@@ -320,7 +328,7 @@ async function main() {
           status: definition.saleStatus,
           source: sourcePrefix,
           capturedBy: `feedback-regression-${runId}`,
-          foxStatus: null,
+          foxStatus: definition.foxStatus,
           premiumAmount: 25,
           collectionMethod: definition.collectionMethod,
           firstDebitDate: new Date("2026-07-01T00:00:00.000Z"),
@@ -371,6 +379,64 @@ async function main() {
     const ownAgentToken = jwtFor(jwt, testJwtSecret, { id: agentOne.id, mobileNo: agentOne.mobileNo, role: "AGENT" });
     const otherAgentToken = jwtFor(jwt, testJwtSecret, { id: agentTwo.id, mobileNo: agentTwo.mobileNo, role: "AGENT" });
 
+    // Pipeline is a read-only, full-native-dataset summary. Compare its stage
+    // counts to independent SQL over the same isolated development database,
+    // then verify its GET did not create an audit or operational record.
+    const auditCountBeforePipelineRead = await prisma.auditLog.count();
+    const initialPipeline = expectSuccess(
+      await request(baseUrl, "GET", "/api/export-feedback/pipeline", adminToken),
+      200,
+    );
+    const expectedPipelineStages = (await prisma.$queryRawUnsafe<any[]>(`
+      WITH eligible AS (
+        SELECT s."id" FROM "sales" s
+         WHERE ${nativeSaleExportEligibilityWhere("s")}
+      ),
+      exported_masters AS (
+        SELECT m."saleId",m."outcome"
+          FROM "sale_export_masters" m
+          JOIN "sales" s ON s."id"=m."saleId"
+         WHERE m."lastExportedAt" IS NOT NULL
+           AND m."provider" IN ('NETCASH','QLINK')
+      )
+      SELECT
+        (SELECT COUNT(*)::int FROM "sales") AS "captured",
+        (SELECT COUNT(*)::int FROM "sales" WHERE "status"='QA_PENDING') AS "qaPending",
+        (SELECT COUNT(*)::int FROM "sales" s WHERE s."status"='QA_APPROVED'
+           AND EXISTS (SELECT 1 FROM "quality_checks" q WHERE q."saleId"=s."id" AND q."status"='PASSED')) AS "qaApproved",
+        (SELECT COUNT(*)::int FROM eligible) AS "readyForExport",
+        (SELECT COUNT(*)::int FROM "file_exports" WHERE "direction"='OUTBOUND' AND "importType" IN ('NETCASH','QLINK') AND "status"='COMPLETED') AS "filesGenerated",
+        (SELECT COUNT(DISTINCT "saleId")::int FROM exported_masters WHERE "outcome" IS NULL) AS "awaitingFeedback",
+        (SELECT COUNT(DISTINCT "saleId")::int FROM exported_masters WHERE "outcome"='SUCCESS') AS "providerSuccess",
+        (SELECT COUNT(DISTINCT "saleId")::int FROM exported_masters WHERE "outcome"='FAILURE') AS "providerFailure",
+        (SELECT COUNT(DISTINCT "saleId")::int FROM exported_masters) AS "masterRecords"
+    `))[0];
+    assert.equal(initialPipeline.data.scope, "native operational sales");
+    assert.ok(Number.isFinite(new Date(initialPipeline.data.generatedAt).getTime()));
+    assert.deepEqual(initialPipeline.data.stages, expectedPipelineStages);
+    assert.deepEqual(
+      initialPipeline.data.providers.map((provider: JsonRecord) => [provider.provider, provider.label]),
+      [["NETCASH", "Netcash"], ["QLINK", "Guardrisk (Q-Link feedback)"]],
+    );
+    assert.ok(initialPipeline.data.notices.some((notice: string) => /not a conversion funnel/i.test(notice)));
+    assert.equal(initialPipeline.data.stages.qaPending >= 2, true);
+    // Both fixtures have raw T, but neither can enter readyForExport while
+    // QA_PENDING; only the independently QA-passed fixture is eligible.
+    const rawTPendingEligible = await prisma.$queryRawUnsafe<Array<{ count: number }>>(
+      `SELECT COUNT(*)::int AS "count"
+         FROM "sales" s
+        WHERE s."id"=ANY($1::int[]) AND ${nativeSaleExportEligibilityWhere("s")}`,
+      [atomicSale.id, concurrencySale.id],
+    );
+    assert.equal(rawTPendingEligible[0]?.count, 0);
+    assert.equal(initialPipeline.data.stages.readyForExport, expectedPipelineStages.readyForExport);
+    assert.equal(await prisma.auditLog.count(), auditCountBeforePipelineRead);
+    const invalidRepairFilter = expectJson(
+      await request(baseUrl, "GET", "/api/export-feedback/master?repair=NOT_A_REPAIR_STATUS", adminToken),
+      400,
+    );
+    assert.match(String(invalidRepairFilter.error), /repair must be/i);
+
     const previewCsv = feedbackCsv(atomicSale.id, "FAILURE", dateAfter(fixtureExportedAt, 60), 1, "Initial provider rejection", "preview-ref");
     const previewBody = expectSuccess(
       await request(baseUrl, "POST", "/api/export-feedback/preview", adminToken, {
@@ -418,6 +484,11 @@ async function main() {
     // feedback router must authorize against the fresh database role.
     await prisma.ambassador.update({ where: { id: admin.id }, data: { role: "AGENT" } });
     try {
+      const stalePipelineRole = expectJson(
+        await request(baseUrl, "GET", "/api/export-feedback/pipeline", adminToken),
+        403,
+      );
+      assert.match(String(stalePipelineRole.error), /admin or QA/i);
       const staleRole = expectJson(
         await request(baseUrl, "POST", "/api/export-feedback/commit", adminToken, {
           provider: "NETCASH",
@@ -577,6 +648,12 @@ async function main() {
     assert.equal(ready.data.status, "QA_PENDING");
     assert.equal((await prisma.sale.findUniqueOrThrow({ where: { id: atomicSale.id } })).collectionMethod, "PERSAL");
     assert.equal((await prisma.saleExportMaster.findUniqueOrThrow({ where: { saleId: atomicSale.id } })).readyForReexport, false);
+    const qaPendingMasters = expectSuccess(
+      await request(baseUrl, "GET", `/api/export-feedback/master?repair=QA_PENDING&search=${atomicSale.id}`, adminToken),
+      200,
+    );
+    assert.ok(qaPendingMasters.data.records.some((record: JsonRecord) => record.saleId === atomicSale.id));
+    assert.ok(qaPendingMasters.data.records.every((record: JsonRecord) => record.repairStatus === "QA_PENDING"));
     const agentQaForbidden = expectJson(
       await request(baseUrl, "POST", `/api/export-feedback/repairs/${atomicRepair.id}/qa`, ownAgentToken, {
         decision: "APPROVE",
@@ -610,6 +687,12 @@ async function main() {
     );
     assert.equal(approved.data.status, "READY_FOR_REEXPORT");
     assert.equal((await prisma.sale.findUniqueOrThrow({ where: { id: atomicSale.id } })).collectionMethod, "DEBIT_ORDER");
+    const readyMasters = expectSuccess(
+      await request(baseUrl, "GET", `/api/export-feedback/master?repair=READY&search=${atomicSale.id}`, adminToken),
+      200,
+    );
+    assert.ok(readyMasters.data.records.some((record: JsonRecord) => record.saleId === atomicSale.id));
+    assert.ok(readyMasters.data.records.every((record: JsonRecord) => record.repairStatus === "READY_FOR_REEXPORT"));
     const eventDetail = expectSuccess(
       await request(baseUrl, "GET", `/api/export-feedback/master/${atomicSale.id}`, adminToken),
       200,
@@ -664,6 +747,23 @@ async function main() {
     const closedRepair = await prisma.bankDetailRepair.findUniqueOrThrow({ where: { id: atomicRepair.id } });
     assert.equal(closedRepair.status, "CLOSED");
     assert.equal((await prisma.saleExportMaster.findUniqueOrThrow({ where: { saleId: atomicSale.id } })).outcome, "SUCCESS");
+    const closedMasters = expectSuccess(
+      await request(baseUrl, "GET", `/api/export-feedback/master?repair=CLOSED&search=${atomicSale.id}`, adminToken),
+      200,
+    );
+    assert.ok(closedMasters.data.records.some((record: JsonRecord) => record.saleId === atomicSale.id));
+    assert.ok(closedMasters.data.records.every((record: JsonRecord) => record.repairStatus === "CLOSED"));
+    const pipelineAfterSuccess = expectSuccess(
+      await request(baseUrl, "GET", "/api/export-feedback/pipeline", adminToken),
+      200,
+    );
+    const netcashPipeline = (pipelineAfterSuccess.data.providers as JsonRecord[]).find((provider) => provider.provider === "NETCASH");
+    assert.ok(netcashPipeline);
+    assert.equal(netcashPipeline.success >= 1, true);
+    assert.equal(
+      pipelineAfterSuccess.data.stages.providerSuccess,
+      (pipelineAfterSuccess.data.providers as JsonRecord[]).reduce((total, provider) => total + provider.success, 0),
+    );
 
     const concurrentCsv = feedbackCsv(concurrencySale.id, "SUCCESS", dateAfter(fixtureExportedAt, 60), 1, "", "concurrent-ref");
     const concurrentResults = await Promise.all([
@@ -812,6 +912,12 @@ async function main() {
     assert.ok(correctedMaster.lastExportedAt instanceof Date);
     const reexportedRepair = await prisma.bankDetailRepair.findUniqueOrThrow({ where: { id: exportRepair.id } });
     assert.equal(reexportedRepair.status, "REEXPORTED");
+    const reexportedMasters = expectSuccess(
+      await request(baseUrl, "GET", `/api/export-feedback/master?repair=REEXPORTED&search=${exportSale.id}`, adminToken),
+      200,
+    );
+    assert.ok(reexportedMasters.data.records.some((record: JsonRecord) => record.saleId === exportSale.id));
+    assert.ok(reexportedMasters.data.records.every((record: JsonRecord) => record.repairStatus === "REEXPORTED"));
 
     const successAfterReexportCsv = feedbackCsv(
       exportSale.id,
@@ -848,7 +954,7 @@ async function main() {
     assert.equal(await prisma.commission.count({ where: { saleId: { in: saleIds } } }), 0);
 
     console.log("export-feedback development integration regression passed");
-    console.log("Coverage: HTTP preview, wrong-provider/unexported rejection, atomic rejection, fresh-role revocation, failure/repair, agent ownership, bank encryption, authorized resolve, concurrent idempotency, stale conflict, isolated exports, all-file encryption, retained corrected CSV/download, success after REEXPORTED, and no activation/earnings.");
+    console.log("Coverage: pipeline contract/full-native counts/read-only behavior, raw-T QA-pending exclusion, Guardrisk QLINK label, fresh-role denial, feedback success reflection; HTTP preview, wrong-provider/unexported rejection, atomic rejection, failure/repair, agent ownership, bank encryption, authorized resolve, concurrent idempotency, stale conflict, isolated exports, all-file encryption, retained corrected CSV/download, success after REEXPORTED, and no activation/earnings.");
     console.log("Limitation: export candidate selection is parameter-isolated to these seeded sale IDs; the test does not run against or mutate unrelated eligible development sales.");
   } finally {
     if (server) {

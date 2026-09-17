@@ -9,6 +9,12 @@ The supplied Book2 spreadsheet specifies an operational process, not Netcash or 
 
 **How to apply:** Preserve explicit preview/confirmation, provenance and duplicate/stale protections. Label files as generated, not sent. Provider success updates operational records only; the policy lifecycle remains the activation/earnings authority.
 
+In Book2, Guardrisk names the feedback source for the Q-Link branch, not a third export path.
+
+**Why:** The workbook explicitly places “Success feedback file (Guardrisk)” after “Q-Link Success.” Treating it as another provider would disconnect feedback from the exported sale.
+
+**How to apply:** Label that feedback choice “Guardrisk (Q-Link)” while retaining QLINK matching. Keep the feedback-updated operational master distinct from immutable historical workbook imports.
+
 Bank data uses a dedicated stable encryption key, not the JWT/session secret. Keep encrypted data decryptable when authentication keys rotate; do not replace the encryption key without a planned data re-encryption process.
 
 **Why:** Authentication secret rotation must not silently destroy access to saved bank repairs and retained sensitive export files.

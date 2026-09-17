@@ -22,6 +22,9 @@ import {
   User,
   Search,
   Archive,
+  FileDown,
+  Database,
+  BarChart3,
 } from 'lucide-react'
 
 interface CommandItem {
@@ -35,15 +38,19 @@ interface CommandItem {
 }
 
 const allCommands: CommandItem[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, path: '/dashboard', section: 'Navigation' },
-  { id: 'referrals', label: 'Submit Referrals', icon: Send, path: '/referrals', section: 'Actions' },
-  { id: 'referral-history', label: 'Referral History', icon: History, path: '/referrals/history', section: 'Navigation' },
-  { id: 'leaderboard', label: 'Leaderboard', icon: Trophy, path: '/leaderboard', section: 'Navigation' },
-  { id: 'profile', label: 'Profile', icon: User, path: '/profile', section: 'Navigation' },
-  { id: 'admin', label: 'Admin Dashboard', icon: LayoutDashboard, path: '/admin', section: 'Admin', roles: ['ADMIN', 'QA_OFFICER'] },
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, path: '/dashboard', section: 'Navigation', roles: ['AGENT', 'AMBASSADOR'] },
+  { id: 'referrals', label: 'Submit Referrals', icon: Send, path: '/referrals', section: 'Actions', roles: ['AGENT', 'AMBASSADOR'] },
+  { id: 'referral-history', label: 'Referral History', icon: History, path: '/referrals/history', section: 'Navigation', roles: ['AGENT', 'AMBASSADOR'] },
+  { id: 'leaderboard', label: 'Leaderboard', icon: Trophy, path: '/leaderboard', section: 'Navigation', roles: ['AGENT', 'AMBASSADOR'] },
+  { id: 'profile', label: 'Profile', icon: User, path: '/profile', section: 'Navigation', roles: ['AGENT', 'AMBASSADOR'] },
+  { id: 'admin', label: 'Operations Overview', icon: LayoutDashboard, path: '/admin', section: 'Sales Operations', roles: ['ADMIN', 'QA_OFFICER'] },
   { id: 'clients', label: 'Clients', icon: Users, path: '/admin/clients', section: 'Admin', roles: ['AGENT', 'QA_OFFICER', 'ADMIN'] },
   { id: 'sales', label: 'Sales Pipeline', icon: ShoppingCart, path: '/admin/sales', section: 'Admin', roles: ['AGENT', 'QA_OFFICER', 'ADMIN'] },
   { id: 'qa', label: 'Quality Assurance', icon: CheckSquare, path: '/admin/qa', section: 'Admin', roles: ['QA_OFFICER', 'ADMIN'] },
+  { id: 'daily-export', label: 'Daily Export', icon: FileDown, path: '/admin/daily-export', section: 'Sales Operations', roles: ['QA_OFFICER', 'ADMIN'] },
+  { id: 'provider-feedback', label: 'Provider Feedback', icon: FileDown, path: '/admin/provider-feedback', section: 'Sales Operations', roles: ['QA_OFFICER', 'ADMIN'] },
+  { id: 'master-records', label: 'Master Records', icon: Database, path: '/admin/master-records', section: 'Sales Operations', roles: ['QA_OFFICER', 'ADMIN'] },
+  { id: 'pipeline-analytics', label: 'Pipeline Analytics', icon: BarChart3, path: '/admin/analytics', section: 'Sales Operations', roles: ['QA_OFFICER', 'ADMIN'] },
   { id: 'policies', label: 'Policies', icon: Shield, path: '/admin/policies', section: 'Admin', roles: ['QA_OFFICER', 'ADMIN'] },
   { id: 'products', label: 'Products', icon: Package, path: '/admin/products', section: 'Admin', roles: ['ADMIN'] },
   { id: 'agents', label: 'Agent Management', icon: UserCheck, path: '/admin/agents', section: 'Admin', roles: ['ADMIN'], hidden: true },
@@ -53,7 +60,7 @@ const allCommands: CommandItem[] = [
   { id: 'integrations', label: 'Integrations', icon: Plug, path: '/admin/integrations', section: 'Admin', roles: ['ADMIN'] },
   { id: 'documents', label: 'Documents', icon: FileText, path: '/admin/documents', section: 'Admin', roles: ['QA_OFFICER', 'ADMIN'] },
   { id: 'premium-changes', label: 'Premium Changes', icon: DollarSign, path: '/admin/premium-changes', section: 'Admin', roles: ['ADMIN'] },
-  { id: 'master-registers', label: 'Master Registers', icon: Archive, path: '/admin/master-registers', section: 'Admin', roles: ['ADMIN'] },
+  { id: 'master-registers', label: 'Historical Registers', icon: Archive, path: '/admin/master-registers', section: 'Admin', roles: ['ADMIN'] },
 ]
 
 interface CommandPaletteProps {

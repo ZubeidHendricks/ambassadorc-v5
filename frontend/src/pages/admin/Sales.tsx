@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { Link } from 'react-router-dom'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ClipboardCheck, Edit3, LayoutGrid, List, Send, ShieldCheck, UserCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -327,12 +328,17 @@ export default function Sales() {
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Sales Dashboard</h1>
           <p className="mt-1 text-sm text-gray-500">
-            Follow the FoxPro operations flow from sales capture through QA, export, Q-Link upload, repair, and cancellation.
+            Step 1 of 6: capture a sale, then send it to QA Validation for the operational processing workflow.
           </p>
           <p className="mt-1 text-xs text-gray-400">
             Native records use best-effort stages; exact export outcome granularity is available when FoxPro sync status is present.
           </p>
         </div>
+        {user?.role === 'AGENT' ? (
+          <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">Submitted sales are awaiting QA Validation.</p>
+        ) : (
+          <Link to="/admin/qa" className="inline-flex rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm font-semibold text-primary hover:bg-primary/10">Next: QA Validation</Link>
+        )}
         <div className="flex items-center gap-2">
           <select
             value={agentFilter}

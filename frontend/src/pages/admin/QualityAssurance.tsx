@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { Link } from 'react-router-dom'
 import { AlertTriangle, CheckCircle, Clock, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/status-badge'
@@ -64,9 +65,10 @@ export default function QualityAssurance() {
           <p className="text-xs font-semibold uppercase tracking-[0.25em] text-primary">QA MAILBOX</p>
           <h1 className="mt-1 text-2xl font-bold text-gray-900">Quality Assurance</h1>
           <p className="mt-1 text-sm text-gray-500">
-            Mailbox-style queue for sales waiting on Quality Assurance before export.
+            Step 2 of 6: approve validation before a sale can enter the daily export queue.
           </p>
         </div>
+        <Link to="/admin/daily-export" className="inline-flex rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm font-semibold text-primary hover:bg-primary/10">Next: Daily Export</Link>
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">
           <Clock className="mr-2 inline h-4 w-4" />
           If SUBMIT the sale is loaded for export @ midnight sales export to Netcash or Q-Link.

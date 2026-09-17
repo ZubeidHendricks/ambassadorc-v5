@@ -41,6 +41,7 @@ import LeadsAll from '@/pages/admin/LeadsAll'
 import LeadDetail from '@/pages/admin/LeadDetail'
 import MasterRegisters from '@/pages/admin/MasterRegisters'
 import AskRegisters from '@/pages/admin/AskRegisters'
+import PipelineAnalytics from '@/pages/admin/PipelineAnalytics'
 
 export default function App() {
   return (
@@ -287,10 +288,14 @@ export default function App() {
           path="/admin/export-status"
           element={
             <ProtectedRoute allowedRoles={['ADMIN', 'QA_OFFICER']}>
-              <ExportStatus />
+              <ExportStatus view="combined" />
             </ProtectedRoute>
           }
         />
+        <Route path="/admin/daily-export" element={<ProtectedRoute allowedRoles={['ADMIN', 'QA_OFFICER']}><ExportStatus view="daily-export" /></ProtectedRoute>} />
+        <Route path="/admin/provider-feedback" element={<ProtectedRoute allowedRoles={['ADMIN', 'QA_OFFICER']}><ExportStatus view="provider-feedback" /></ProtectedRoute>} />
+        <Route path="/admin/master-records" element={<ProtectedRoute allowedRoles={['ADMIN', 'QA_OFFICER']}><ExportStatus view="master-records" /></ProtectedRoute>} />
+        <Route path="/admin/analytics" element={<ProtectedRoute allowedRoles={['ADMIN', 'QA_OFFICER']}><PipelineAnalytics /></ProtectedRoute>} />
         <Route
           path="/admin/ambassador-backend"
           element={

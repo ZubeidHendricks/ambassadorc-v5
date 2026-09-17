@@ -9,10 +9,14 @@ async function main() {
   const {
     canAccessRepair,
     isFeedbackNewer,
+    isOperations,
     parseCsv,
     parseFeedbackDate,
+    PIPELINE_NOTICES,
+    PIPELINE_PROVIDER_LABELS,
     validate,
   } = await import("../src/routes/export-feedback");
+  const { nativeSaleExportEligibilityWhere } = await import("../src/exports/eligibility");
   const sales = new Map([
     [101, { id: 101, agentId: 7 }],
     [202, { id: 202, agentId: 8 }],
@@ -121,6 +125,27 @@ async function main() {
   assert.equal(canAccessRepair({ assignedToId: 8, agentId: 7 }, 7, "AGENT"), false);
   assert.equal(canAccessRepair({ assignedToId: null, agentId: 7 }, 7, "AGENT"), false);
   assert.equal(canAccessRepair({ assignedToId: 8, agentId: 7 }, 99, "ADMIN"), true);
+
+  // The pipeline has only two export branches. Guardrisk is a QLINK feedback
+  // label, never a third provider branch.
+  assert.deepEqual(PIPELINE_PROVIDER_LABELS, {
+    NETCASH: "Netcash",
+    QLINK: "Guardrisk (Q-Link feedback)",
+  });
+  assert.ok(PIPELINE_NOTICES.some((notice: string) => notice.includes("not a conversion funnel")));
+  assert.ok(PIPELINE_NOTICES.some((notice: string) => notice.includes("FoxPro status T alone is not export-ready")));
+  assert.equal(isOperations("ADMIN"), true);
+  assert.equal(isOperations("QA_OFFICER"), true);
+  assert.equal(isOperations("AGENT"), false);
+
+  // This predicate is shared by the daily exporter and the read-only pipeline
+  // count. It must retain both export branches and never make raw T sufficient.
+  const eligibility = nativeSaleExportEligibilityWhere("native_sale");
+  assert.match(eligibility, /native_sale\."status"='QA_APPROVED'/);
+  assert.match(eligibility, /q\."status"='PASSED'/);
+  assert.match(eligibility, /NOT IN \('u','t1'\)/);
+  assert.match(eligibility, /"readyForReexport"=true/);
+  assert.match(eligibility, /"status"='READY_FOR_REEXPORT'/);
 
   console.log("export-feedback regression tests passed");
 }

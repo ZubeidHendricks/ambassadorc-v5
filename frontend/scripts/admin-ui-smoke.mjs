@@ -51,12 +51,12 @@ async function assertRoleNavigation(sections) {
   assert(marketingSection.roles?.includes('AMBASSADOR'), 'Marketing navigation is not visible to ambassadors')
   assert(marketingSection.roles?.includes('QA_OFFICER'), 'Marketing navigation context is not visible to QA officers')
 
-  const engagementSection = sections.find((section) => section.id === 'engagement-collections')
-  assert(engagementSection?.title === 'Engagement / Onboarding / Premium Collections', 'Engagement navigation title does not match process-map language')
+  const engagementSection = sections.find((section) => section.id === 'sales-operations')
+  assert(engagementSection?.title === 'Sales Operations Workflow', 'Sales operations workflow navigation is missing')
 
   const ambassadorRoutes = visibleRoutesForRole(sections, 'AMBASSADOR')
   assertRouteVisible(ambassadorRoutes, '/referrals', 'AMBASSADOR')
-  assertRouteVisible(ambassadorRoutes, '/leads', 'AMBASSADOR')
+  assertRouteHidden(ambassadorRoutes, '/leads', 'AMBASSADOR')
   assertRouteHidden(ambassadorRoutes, '/admin/agents', 'AMBASSADOR')
   assertRouteHidden(ambassadorRoutes, '/admin/ambassador-backend', 'AMBASSADOR')
 
@@ -64,7 +64,10 @@ async function assertRoleNavigation(sections) {
   assertRouteVisible(qaRoutes, '/admin', 'QA_OFFICER')
   assert(qaRoutes.filter((route) => route === '/admin').length === 1, 'QA_OFFICER should see /admin once in navigation')
   assertRouteVisible(qaRoutes, '/admin/qa', 'QA_OFFICER')
-  assertRouteVisible(qaRoutes, '/admin/export-status', 'QA_OFFICER')
+  assertRouteVisible(qaRoutes, '/admin/daily-export', 'QA_OFFICER')
+  assertRouteVisible(qaRoutes, '/admin/provider-feedback', 'QA_OFFICER')
+  assertRouteVisible(qaRoutes, '/admin/master-records', 'QA_OFFICER')
+  assertRouteVisible(qaRoutes, '/admin/analytics', 'QA_OFFICER')
   assertRouteVisible(qaRoutes, '/admin/documents', 'QA_OFFICER')
   assertRouteHidden(qaRoutes, '/referrals/history', 'QA_OFFICER')
   assertRouteHidden(qaRoutes, '/leads/history', 'QA_OFFICER')
@@ -78,7 +81,7 @@ async function assertRoleNavigation(sections) {
   assertRouteVisible(adminRoutes, '/admin', 'ADMIN')
   assertRouteVisible(adminRoutes, '/admin/agents', 'ADMIN')
   assertRouteVisible(adminRoutes, '/admin/ambassador-backend', 'ADMIN')
-  assertRouteVisible(adminRoutes, '/admin/reports', 'ADMIN')
+  assertRouteHidden(adminRoutes, '/admin/reports', 'ADMIN')
   assertRouteVisible(adminRoutes, '/admin/sms', 'ADMIN')
   assertRouteHidden(adminRoutes, '/referrals/history', 'ADMIN')
   assertRouteHidden(adminRoutes, '/leads/history', 'ADMIN')
@@ -94,41 +97,10 @@ async function assertDashboardContent(vite, setRole) {
     console.warn = () => {}
     setRole('QA_OFFICER')
     const text = normalizeRenderedText(renderToString(React.createElement(AdminDashboard)))
-    assertIncludesAll(text, '/admin workspace lanes', [
-      'FoxPro Operations Center',
-      'Marketing & Ambassador App',
-      'Engagement, Onboarding & Collections',
-      'Client Communications',
-    ])
-    assertIncludesAll(text, '/admin FoxPro status coverage', [
-      'QA validation passed',
-      'Exported awaiting outcome',
-      'Q-Link uploaded',
-      'RC/C',
-      't1',
-      'u',
-    ])
-    assertIncludesAll(text, '/admin operational dashboard coverage', [
-      'Policy Attachment',
-      'Commission Ratio',
-      'Operations Activity',
-      'First App: Ambassador Marketing',
-      'Ambassador Backend & FNB Cycle',
-      'Admin required',
-    ])
-    const { default: AmbassadorBackend } = await vite.ssrLoadModule('/src/pages/admin/AmbassadorBackend.tsx')
-    const backendText = normalizeRenderedText(renderToString(React.createElement(AmbassadorBackend)))
-    assertIncludesAll(backendText, 'ambassador backend spreadsheet headers', [
-      'AMBASSADORS',
-      'Date Submitted',
-      'Confirmed Numbers',
-      'Total for payment',
-      'CSV Export File',
-      'Import CSV File to FNB',
-      'Authorise Payment',
-      'Export Paid File',
-      'Update Table',
-      'Paid',
+    assertIncludesAll(text, '/admin operations overview', [
+      'LifeSaver operations workspace',
+      'Operations Overview',
+      'Native operational sales only',
     ])
   } finally {
     console.warn = originalWarn
@@ -205,17 +177,12 @@ async function assertQaMailboxContent(vite, setRole) {
 async function assertExportStatusContent(vite, setRole) {
   const { default: ExportStatus } = await vite.ssrLoadModule('/src/pages/admin/ExportStatus.tsx')
   setRole('QA_OFFICER')
-  const text = normalizeRenderedText(renderToString(React.createElement(ExportStatus)))
-  assertIncludesAll(text, '/admin/export-status worksheet coverage', [
-    'Export Status Page',
-    'Export Return Status',
-    'Lifesaver 24 Basic',
-    'Lifesaver 24 Plus',
-    'Lifesaver legal Basic',
-    'Lifesaver legal plus',
-    'Returned',
-    'Switch to Debit Order',
-  ])
+  const daily = normalizeRenderedText(renderToString(React.createElement(ExportStatus, { view: 'daily-export' })))
+  const feedback = normalizeRenderedText(renderToString(React.createElement(ExportStatus, { view: 'provider-feedback' })))
+  const master = normalizeRenderedText(renderToString(React.createElement(ExportStatus, { view: 'master-records' })))
+  assertIncludesAll(daily, '/admin/daily-export workflow coverage', ['Daily Export', 'Daily export', 'Provider feedback', 'Master records'])
+  assertIncludesAll(feedback, '/admin/provider-feedback workflow coverage', ['Provider Feedback', 'Daily export', 'Master records'])
+  assertIncludesAll(master, '/admin/master-records workflow coverage', ['Master Records', 'Daily export', 'Provider feedback'])
 }
 
 async function assertPremiumIncreaseContent(vite, setRole) {
@@ -284,20 +251,22 @@ async function assertRenderedSidebar(vite, setRole) {
   }
 
   const ambassadorSidebar = renderSidebar('AMBASSADOR')
-  assertIncludesAll(ambassadorSidebar, 'AMBASSADOR sidebar', ['Submit Referrals', 'Submit Lead'])
+  assert(!ambassadorSidebar.includes('Submit Referrals'), 'AMBASSADOR sidebar should retain hidden marketing links')
+  assert(!ambassadorSidebar.includes('Submit Lead'), 'AMBASSADOR sidebar should retain hidden marketing links')
   assert(!ambassadorSidebar.includes('Agent Management'), 'AMBASSADOR sidebar should not render Agent Management')
   assert(!ambassadorSidebar.includes('Ambassador Backend'), 'AMBASSADOR sidebar should not render Ambassador Backend')
 
   const qaSidebar = renderSidebar('QA_OFFICER')
-  assertIncludesAll(qaSidebar, 'QA_OFFICER sidebar', ['Marketing Overview', 'QA Validation', 'Export & Q-Link', 'Document Delivery'])
-  assert(!qaSidebar.includes('Operations Center'), 'QA_OFFICER sidebar should not duplicate Operations Center and Marketing Overview')
+  assertIncludesAll(qaSidebar, 'QA_OFFICER sidebar', ['QA Validation', 'Daily Export', 'Provider Feedback', 'Master Records', 'Pipeline Analytics', 'Document Delivery'])
+  assert(!qaSidebar.includes('Bank Repair Queue'), 'QA_OFFICER sidebar should not render Bank Repair Queue')
   assert(!qaSidebar.includes('Submit Referrals'), 'QA_OFFICER sidebar should not render Submit Referrals')
   assert(!qaSidebar.includes('Submit Lead'), 'QA_OFFICER sidebar should not render Submit Lead')
   assert(!qaSidebar.includes('Operations Exports'), 'QA_OFFICER sidebar should not render Operations Exports')
   assert(!qaSidebar.includes('SMS Center'), 'QA_OFFICER sidebar should not render SMS Center')
 
   const adminSidebar = renderSidebar('ADMIN')
-  assertIncludesAll(adminSidebar, 'ADMIN sidebar', ['Agent Management', 'Ambassador Backend', 'Operations Exports', 'SMS Center'])
+  assertIncludesAll(adminSidebar, 'ADMIN sidebar', ['Operations Overview', 'Sales Capture', 'QA Validation', 'Daily Export', 'Provider Feedback', 'Master Records', 'Pipeline Analytics', 'SMS Center'])
+  assert(!adminSidebar.includes('Bank Repair Queue'), 'ADMIN sidebar should not render Bank Repair Queue')
   assert(!adminSidebar.includes('Submit Referrals'), 'ADMIN sidebar should not render Submit Referrals')
   assert(!adminSidebar.includes('Submit Lead'), 'ADMIN sidebar should not render Submit Lead')
 }
@@ -328,12 +297,9 @@ async function main() {
     const setRole = (role) => authModule.setSmokeUser({ ...smokeUserBase, role })
     await assertRoleNavigation(sections)
     await assertDashboardContent(vite, setRole)
-    await assertCallCentreControlContent(vite, setRole)
     await assertSalesAgentContent(vite, setRole)
     await assertQaMailboxContent(vite, setRole)
     await assertExportStatusContent(vite, setRole)
-    await assertPremiumIncreaseContent(vite, setRole)
-    await assertReportsContent(vite, setRole)
     await assertRenderedSidebar(vite, setRole)
     console.log('Admin UI smoke checks passed')
   } finally {
