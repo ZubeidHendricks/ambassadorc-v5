@@ -317,7 +317,7 @@ export default function Documents() {
             />
           </div>
         </div>
-        <div className="mt-4 flex items-center gap-3">
+        <div className="mt-4 flex flex-wrap items-center gap-3">
           <Button
             onClick={handleInterimComms}
             disabled={!commsClient || !commsSubject.trim() || !commsBody.trim() || commsBusy}

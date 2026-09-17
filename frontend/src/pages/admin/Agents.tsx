@@ -371,7 +371,7 @@ export default function Agents() {
         </form>
       </section>
 
-      <section className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <div className="rounded-xl border border-gray-300 bg-white p-5 shadow-sm">
           <div className="flex items-center gap-2">
             <ClipboardList className="h-5 w-5 text-primary" />
@@ -420,16 +420,16 @@ export default function Agents() {
             <KeyRound className="h-5 w-5 text-primary" />
             <h2 className="text-sm font-bold uppercase tracking-wide text-gray-900">Select Campaigns</h2>
           </div>
-          <div className="mt-4 grid grid-cols-[1fr_120px_160px] px-4 text-xs font-bold uppercase tracking-wide text-gray-500">
+          <div className="mt-4 grid grid-cols-[minmax(0,1fr)_auto] gap-2 px-4 text-xs font-bold uppercase tracking-wide text-gray-500 sm:grid-cols-[1fr_120px_160px]">
             <span>Campaign</span>
-            <span>Leads/Day</span>
+            <span className="hidden sm:block">Leads/Day</span>
             <span className="text-right">5 / 10 / 15 / 20</span>
           </div>
           <div className="mt-5 overflow-hidden border-l-2 border-gray-900">
             {campaigns.filter((campaign) => campaign.isActive !== false).map((campaign) => (
-              <label key={campaign.id} className="grid cursor-pointer grid-cols-[1fr_120px_160px] items-center border-b border-gray-200 px-4 py-2 text-sm hover:bg-gray-50">
+              <label key={campaign.id} className="grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-b border-gray-200 px-4 py-2 text-sm hover:bg-gray-50 sm:grid-cols-[1fr_120px_160px]">
                 <span className="font-medium text-gray-800">{campaign.name}</span>
-                <span className="text-gray-600">Leads/Day</span>
+                <span className="hidden text-gray-600 sm:block">Leads/Day</span>
                 <span className="flex justify-end gap-2 text-gray-700">
                   {leadTargets.map((target) => (
                     <button
@@ -517,7 +517,7 @@ export default function Agents() {
             {leaderboard.map((agent, idx) => (
               <div
                 key={agent.id}
-                className="flex items-center gap-4 rounded-lg px-3 py-2 transition-colors hover:bg-gray-50"
+                className="flex flex-wrap items-center gap-4 rounded-lg px-3 py-2 transition-colors hover:bg-gray-50"
               >
                 <span
                   className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${

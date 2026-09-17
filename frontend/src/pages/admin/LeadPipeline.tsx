@@ -177,7 +177,7 @@ export default function LeadPipeline() {
         </div>
 
         {/* Flow step tracker (visual pipeline labels) */}
-        <div className="mt-5 flex items-center gap-0">
+        <div className="mt-5 flex items-center gap-0 overflow-x-auto">
           {STAGES.map((stage, i) => (
             <div key={stage.id} className="flex flex-1 items-center">
               <div className={cn(

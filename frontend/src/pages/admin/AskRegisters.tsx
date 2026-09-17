@@ -45,7 +45,7 @@ export default function AskRegisters() {
   }
 
   return (
-    <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
+    <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-primary">Admin archive</p>
@@ -99,7 +99,7 @@ export default function AskRegisters() {
           {answer.citations.map((item) => <li key={item.number} className="flex flex-wrap items-center justify-between gap-2 rounded border p-3 text-sm"><span><b>[{item.number}]</b> {item.registerType === 'LIFESAVER_24' ? 'LifeSaver 24' : 'Legal'} · source sheet <b>{item.sourceSheet}</b> · row {item.sourceRowNumber}</span><Button asChild size="sm" variant="outline"><Link to={`/admin/master-registers?rowId=${item.rowId}`}>Open retained row <ExternalLink className="h-3.5 w-3.5" /></Link></Button></li>)}
         </ol>
       </section>}
-    </main>
+    </div>
   )
 }
 

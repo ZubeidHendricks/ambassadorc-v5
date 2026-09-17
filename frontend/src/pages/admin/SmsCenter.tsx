@@ -110,7 +110,7 @@ function WhatsAppTab() {
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_1.2fr]">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
       {/* Left — template selector + send form */}
       <div className="space-y-4">
 
@@ -386,7 +386,7 @@ export default function SmsCenter() {
       </div>
 
       <Tabs.Root defaultValue="whatsapp">
-        <Tabs.List className="flex border-b border-gray-200">
+        <Tabs.List className="flex overflow-x-auto border-b border-gray-200">
           <Tabs.Trigger value="whatsapp" className={tabTriggerClass}>
             <span className="flex items-center gap-2">
               <MessageCircle className="h-4 w-4" />

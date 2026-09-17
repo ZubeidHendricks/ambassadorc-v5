@@ -124,11 +124,12 @@ export function DataTable<T extends Record<string, any>>({
             setPage(0)
           }}
           placeholder={searchPlaceholder}
+          aria-label={searchPlaceholder}
           className="w-full max-w-sm rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm shadow-sm placeholder:text-gray-400 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
         />
       )}
       <div className="overflow-x-auto rounded-xl border border-gray-200">
-        <table className="w-full text-left text-sm" role="table">
+        <table className="w-full bg-white text-left text-sm" role="table">
           <thead>
             <tr className="border-b border-gray-200 bg-gray-50/80">
               {columns.map((col) => (
@@ -139,7 +140,6 @@ export function DataTable<T extends Record<string, any>>({
                     col.sortable !== false && 'cursor-pointer select-none hover:text-gray-700',
                     col.className
                   )}
-                  onClick={col.sortable !== false ? () => handleSort(col.key) : undefined}
                   role="columnheader"
                   aria-sort={
                     sortKey === col.key
@@ -149,10 +149,14 @@ export function DataTable<T extends Record<string, any>>({
                       : 'none'
                   }
                 >
-                  <span className="flex items-center gap-1">
-                    {col.header}
-                    {col.sortable !== false && (
-                      <span className="inline-flex">
+                  {col.sortable !== false ? (
+                    <button
+                      type="button"
+                      onClick={() => handleSort(col.key)}
+                      className="flex w-full items-center gap-1 rounded text-left text-inherit uppercase tracking-wider focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                    >
+                      {col.header}
+                      <span className="inline-flex" aria-hidden="true">
                         {sortKey === col.key ? (
                           sortDir === 'asc' ? (
                             <ChevronUp className="h-3.5 w-3.5" />
@@ -163,8 +167,8 @@ export function DataTable<T extends Record<string, any>>({
                           <ChevronsUpDown className="h-3.5 w-3.5 text-gray-300" />
                         )}
                       </span>
-                    )}
-                  </span>
+                    </button>
+                  ) : col.header}
                 </th>
               ))}
             </tr>
@@ -210,7 +214,7 @@ export function DataTable<T extends Record<string, any>>({
         </table>
       </div>
       {activeTotalPages > 1 && (
-        <div className="flex items-center justify-between text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
           <p className="text-gray-500">
             Showing {currentPage * activePageSize + 1}–{Math.min((currentPage + 1) * activePageSize, activeTotal)} of{' '}
             {activeTotal}
@@ -238,6 +242,8 @@ export function DataTable<T extends Record<string, any>>({
               return (
                 <button
                   key={pageNum}
+                  aria-label={`Page ${pageNum + 1}`}
+                  aria-current={currentPage === pageNum ? 'page' : undefined}
                   onClick={() => handlePageChange(pageNum)}
                   className={cn(
                     'h-8 w-8 rounded-lg text-sm font-medium transition-colors',

@@ -1,5 +1,16 @@
 @import "tailwindcss";
 
+@layer base {
+  table {
+    position: relative;
+  }
+
+  thead > tr > :is(th, td),
+  tbody > tr:not(:last-child) > :is(th, td) {
+    border-bottom: 1px solid var(--color-gray-300);
+  }
+}
+
 @theme {
   /* LifeSaver operational blue — calm, legible, South African financial-services tone */
   --color-primary: #075E80;
