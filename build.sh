@@ -1,6 +1,9 @@
 #!/bin/bash
 set -e
 
+# Shared runtime SDK dependencies are resolved from the project root by backend.
+npm ci --omit=dev --ignore-scripts
+
 echo "=== [1/6] Installing locked Python workbook parser ==="
 # The master-register route invokes this project-local interpreter directly.
 # --frozen prevents deploys from silently resolving a different parser version.

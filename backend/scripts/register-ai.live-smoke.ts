@@ -8,7 +8,7 @@ import { getRegisterAiStatus, planRegisterQuestion, synthesizeGroundedAnswer } f
 async function run() {
   if (!process.argv.includes("--live")) throw new Error("Pass --live to authorize a small number of billable provider requests.");
   const status = getRegisterAiStatus();
-  assert.equal(status.provider, "Groq");
+  assert.equal(status.provider, "Grok (xAI)");
   assert.equal(status.configured, true);
   const count = await planRegisterQuestion("How many records?", "REGISTER_ANALYST");
   assert.equal(count.intent, "REGISTER_ANALYST");
@@ -25,7 +25,7 @@ async function run() {
     plan: count,
   });
   assert(answer.includes("42") && answer.includes("[1]"));
-  console.log(`PASS: live ${status.provider} (${status.model}) — analyst, quality, researcher planning and validated synthesis. Synthetic data only; no database access.`);
+  console.log(`PASS: live ${status.provider} (${getRegisterAiStatus().model}) — analyst, quality, researcher planning and validated synthesis. Synthetic data only; no database access.`);
 }
 
 run().catch((error) => {

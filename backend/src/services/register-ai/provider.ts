@@ -1,6 +1,18 @@
+import { currentXaiModel } from "./xai";
+
 /** Server-only provider selection. Credentials never enter the status response. */
 export function registerAiProvider() {
   const selected = process.env.REGISTER_AI_PROVIDER || "replit";
+  if (selected === "xai") {
+    return {
+      name: "Grok (xAI)",
+      connector: "xai",
+      baseUrl: undefined,
+      apiKey: undefined,
+      model: currentXaiModel(),
+      setupMessage: "Connect xAI in Integrations. The server uses the managed connector, never GROQ_API_KEY.",
+    };
+  }
   if (selected === "groq") {
     return {
       name: "Groq",
@@ -24,7 +36,7 @@ export function registerAiProvider() {
     baseUrl: undefined,
     apiKey: undefined,
     model: "",
-    setupMessage: "Unsupported REGISTER_AI_PROVIDER. Select groq or replit; no provider fallback is used.",
+    setupMessage: "Unsupported REGISTER_AI_PROVIDER. Select xai, groq or replit; no provider fallback is used.",
   };
 }
 

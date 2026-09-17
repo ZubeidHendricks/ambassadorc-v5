@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import prisma from "../src/lib/prisma";
 import { askRegisterAi, getRegisterAiStatus, planRegisterQuestion, scrubQuestionForModel, setRegisterAiFetchForTests, synthesizeGroundedAnswer } from "../src/services/register-ai/service";
+import { setXaiTransportForTests } from "../src/services/register-ai/xai";
 
 async function run() {
   const selectedProvider = process.env.REGISTER_AI_PROVIDER;
@@ -101,6 +102,49 @@ async function run() {
     setRegisterAiFetchForTests(async () => new Response("DO NOT EXPOSE provider body", { status: httpStatus }));
     await assert.rejects(() => planRegisterQuestion("count rows", "AUTO"), expected);
   }
+  process.env.REGISTER_AI_PROVIDER = "xai";
+  const previousXaiModel = process.env.XAI_MODEL;
+  delete process.env.XAI_MODEL;
+  let modelDiscoveries = 0;
+  setRegisterAiFetchForTests(async () => { throw new Error("xAI must never call a direct provider transport"); });
+  setXaiTransportForTests(async (path, init) => {
+    assert(!new Headers(init?.headers).has("Authorization"), "xAI authentication belongs to the SDK, not saved Groq credentials");
+    assert(init?.signal, "proxy transport must preserve timeout cancellation");
+    if (path === "/v1/models") {
+      modelDiscoveries++;
+      return new Response(JSON.stringify({ data: [{ id: "grok-test-non-reasoning" }, { id: "grok-imagine-image" }] }));
+    }
+    assert.equal(path, "/v1/chat/completions");
+    const request = JSON.parse(String(init?.body));
+    assert.equal(request.model, "grok-test-non-reasoning", "model must be discovered, not assumed");
+    assert.equal(request.max_completion_tokens, 400);
+    assert.equal(request.response_format.type, "json_schema");
+    assert.equal(request.response_format.json_schema.strict, true);
+    assert.equal(request.response_format.json_schema.schema.additionalProperties, false);
+    const synthesis = request.messages[0].content.includes("factIds");
+    return new Response(JSON.stringify({ choices: [{ message: { content: synthesis
+      ? '{"intro":"The server-computed historical result is summarized below.","factIds":["F_TOTAL"],"citations":[1]}'
+      : '{"intent":"REGISTER_ANALYST","metric":"count","dimensions":[],"filters":{}}'
+    } }] }));
+  });
+  assert.equal(getRegisterAiStatus().provider, "Grok (xAI)");
+  const xaiPlan = await planRegisterQuestion("Count rows", "AUTO");
+  const xaiAnswer = await synthesizeGroundedAnswer({
+    answer: "", facts: { matchingDataRows: 42 }, plan: xaiPlan,
+    citations: [{ number: 1, rowId: 1, sourceSheet: "fixture", sourceRowNumber: 2, registerType: "LEGAL" }],
+    provenance: { imports: 1, dataRowsMatched: 42, sampleOnly: true, historicalNotice: "fixture" },
+  });
+  assert(xaiAnswer.includes("42") && xaiAnswer.includes("[1]"));
+  assert.equal(modelDiscoveries, 1, "cache public model metadata, not SDK authentication");
+  process.env.XAI_MODEL = "unavailable-fixture-model";
+  await assert.rejects(() => planRegisterQuestion("Count rows", "AUTO"), /No substitute model/);
+  delete process.env.XAI_MODEL;
+  setXaiTransportForTests(async () => new Response("", { status: 401 }));
+  await assert.rejects(() => planRegisterQuestion("Count rows", "AUTO"), /HTTP 401/);
+  setXaiTransportForTests(async () => { throw new DOMException("Aborted", "AbortError"); });
+  await assert.rejects(() => planRegisterQuestion("Count rows", "AUTO"), /timed out/);
+  setXaiTransportForTests();
+  if (previousXaiModel) process.env.XAI_MODEL = previousXaiModel; else delete process.env.XAI_MODEL;
   process.env.REGISTER_AI_PROVIDER = "unknown";
   assert.equal(getRegisterAiStatus().configured, false, "unknown provider must fail closed");
   if (groqKey) process.env.GROQ_API_KEY = groqKey; else delete process.env.GROQ_API_KEY;
