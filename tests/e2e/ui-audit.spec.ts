@@ -148,6 +148,31 @@ test('operations export tabs contain wide tables in keyboard-accessible scroller
   }
 })
 
+test('sales menu and tabs preserve the capture draft and referral attribution', async ({ page }, testInfo) => {
+  await page.goto('/admin/sales?leadId=42&name=UI+Fixture&contact=0000000000', { waitUntil: 'networkidle' })
+  await expect(page.getByRole('tab', { name: 'Sales Capture', exact: true })).toHaveAttribute('aria-selected', 'true')
+  const firstName = page.getByLabel(/^Client first name$/i)
+  await firstName.fill('Unsaved UI draft')
+  for (const name of ['Sales Dashboard', 'Sales Pipeline', 'Sales Capture']) {
+    await page.getByRole('tab', { name, exact: true }).click()
+    await expectContainedLayout(page)
+    expect(new URL(page.url()).searchParams.get('leadId')).toBe('42')
+    await expect(page.locator('header h1')).toHaveText(name)
+  }
+  await expect(firstName).toHaveValue('Unsaved UI draft')
+  if (testInfo.project.name === 'mobile') await page.getByRole('button', { name: 'Toggle menu' }).click()
+  const sidebar = page.locator('aside:visible')
+  await sidebar.getByRole('link', { name: 'Sales Dashboard', exact: true }).click()
+  await expect(page.getByRole('tab', { name: 'Sales Dashboard', exact: true })).toHaveAttribute('aria-selected', 'true')
+  expect(new URL(page.url()).searchParams.get('leadId')).toBe('42')
+  await page.getByRole('tab', { name: 'Sales Capture', exact: true }).click()
+  await expect(firstName).toHaveValue('Unsaved UI draft')
+  await page.goBack()
+  await expect(page.getByRole('tab', { name: 'Sales Dashboard', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await page.goForward()
+  await expect(firstName).toHaveValue('Unsaved UI draft')
+})
+
 test('populated table: dividers, keyboard sorting, pagination, search and empty state', async ({ page }, testInfo) => {
   await fixtureClients(page)
   await expectTableSeparators(page)

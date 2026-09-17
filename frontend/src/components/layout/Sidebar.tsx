@@ -3,6 +3,7 @@ import { useAuth } from '@/context/AuthContext'
 import { cn } from '@/lib/utils'
 import { Logo, LogoMark } from '@/components/ui/Logo'
 import { sections } from './navConfig'
+import { getSalesTab, salesNavigationTarget } from '@/lib/sales-navigation'
 import { LogOut, ChevronLeft, ChevronRight, X } from 'lucide-react'
 
 interface SidebarProps {
@@ -24,8 +25,13 @@ export default function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose
     navigate('/login')
   }
 
-  const isActive = (path: string) =>
-    location.pathname === path || (path !== '/admin' && location.pathname.startsWith(path + '/'))
+  const isActive = (target: string) => {
+    const [path, search = ''] = target.split('?')
+    if (path === '/admin/sales') {
+      return location.pathname === path && getSalesTab(location.search) === getSalesTab(search)
+    }
+    return location.pathname === path || (path !== '/admin' && location.pathname.startsWith(path + '/'))
+  }
 
   const visibleSections = sections
     .filter(s => !s.hidden)
@@ -71,7 +77,8 @@ export default function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose
                 return (
                   <Link
                     key={item.to}
-                    to={item.to}
+                    to={salesNavigationTarget(item.to, location)}
+                    aria-current={active ? 'page' : undefined}
                     onClick={onMobileClose}
                     title={collapsed ? item.label : undefined}
                     className={cn(

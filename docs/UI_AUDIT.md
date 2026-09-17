@@ -38,7 +38,7 @@ than GET/HEAD/OPTIONS are blocked by this suite.
 
 ## Verification
 
-- `npm run test:ui`: 86 checks (38 routes + 5 interaction scenarios, at two sizes).
+- `npm run test:ui`: 88 checks (38 routes + 6 interaction scenarios, at two sizes).
 - `SMOKE_BASE_URL=http://localhost:5000 npm run test:e2e`: existing 23-check smoke suite.
 - `npx playwright test --project=auth-tests --reporter=list`: login form, invalid
   credentials, and successful login.
@@ -48,6 +48,10 @@ than GET/HEAD/OPTIONS are blocked by this suite.
 The operations-export scenario opens Monthly Premium and Global Book rather than
 checking only the default tab. It checks that each wide table scrolls inside an
 accessible, focusable region, so outer-layout clipping cannot disguise overflow.
+
+The sales-navigation scenario switches all three Sales tabs, uses the sidebar
+and browser history, and checks that the unsaved capture draft and referral
+attribution survive without submitting a sale.
 
 The production build reports the existing large-bundle warning (roughly 2 MB of
 JavaScript before gzip). Route-level code splitting is a worthwhile performance

@@ -71,7 +71,7 @@ test('Production data audit', async ({ page }) => {
     detail: agentRows > 0 ? `${agentRows} rows` : agentTotal ? `Total: ${agentTotal}` : 'No data' })
 
   // ── SALES (kanban default view — cards are plain divs) ───────────────────
-  await page.goto('/admin/sales', { waitUntil: 'networkidle' })
+  await page.goto('/admin/sales?tab=pipeline', { waitUntil: 'networkidle' })
   await page.waitForTimeout(4000)
   const salesRows = await countRows(page)
   // Kanban cards: each sale is a rounded-xl div inside a space-y-3 container

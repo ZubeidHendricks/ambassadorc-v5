@@ -1,6 +1,7 @@
 import { useLocation } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import { Menu, Search, Bell } from 'lucide-react'
+import { getSalesTab, salesTabs } from '@/lib/sales-navigation'
 
 const routeTitles: Record<string, string> = {
   '/dashboard': 'Dashboard',
@@ -48,8 +49,10 @@ export default function Header({ onMobileMenuToggle, onCommandPaletteOpen }: Hea
   const { user } = useAuth()
   const location = useLocation()
 
-  const pageTitle = routeTitles[location.pathname]
-    ?? (location.pathname.startsWith('/admin/leads/') ? 'Lead Journey' : 'AmbassadorC')
+  const pageTitle = location.pathname === '/admin/sales'
+    ? salesTabs.find(tab => tab.value === getSalesTab(location.search))!.label
+    : routeTitles[location.pathname]
+      ?? (location.pathname.startsWith('/admin/leads/') ? 'Lead Journey' : 'AmbassadorC')
 
   if (!user) return null
 

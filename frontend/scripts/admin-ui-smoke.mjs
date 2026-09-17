@@ -88,6 +88,32 @@ async function assertRoleNavigation(sections) {
   assertRouteHidden(adminRoutes, '/payments', 'ADMIN')
   assertRouteHidden(adminRoutes, '/referrals', 'ADMIN')
   assertRouteHidden(adminRoutes, '/leads', 'ADMIN')
+  for (const role of ['ADMIN', 'QA_OFFICER', 'AGENT']) {
+    const routes = visibleRoutesForRole(sections, role)
+    for (const tab of ['dashboard', 'capture', 'pipeline']) {
+      assertRouteVisible(routes, `/admin/sales?tab=${tab}`, role)
+    }
+  }
+  for (const tab of ['dashboard', 'capture', 'pipeline']) {
+    assertRouteHidden(ambassadorRoutes, `/admin/sales?tab=${tab}`, 'AMBASSADOR')
+  }
+}
+
+async function assertSalesTabNavigation(vite) {
+  const { getSalesTab, salesTabSearch, salesNavigationTarget, salesTabs } = await vite.ssrLoadModule('/src/lib/sales-navigation.ts')
+  assert(salesTabs.length === 3, 'Sales must expose exactly three tabs')
+  assert(getSalesTab('') === 'capture', 'Legacy sales links must open capture')
+  assert(getSalesTab('?tab=invalid&leadId=42') === 'capture', 'Unknown tabs must default to capture')
+  const original = new URLSearchParams('leadId=42&name=UI+Fixture&contact=0000000000')
+  for (const tab of salesTabs) {
+    const next = salesTabSearch(original, tab.value)
+    assert(getSalesTab(next) === tab.value, 'Each tab must be directly addressable')
+    assert(next.get('leadId') === '42' && next.get('name') === 'UI Fixture' && next.get('contact') === '0000000000', 'Tab changes must retain referral attribution')
+    const target = salesNavigationTarget(`/admin/sales?tab=${tab.value}`, { pathname: '/admin/sales', search: `?${original}` })
+    assert(target === `/admin/sales?${next}`, 'Sidebar and commands must preserve attribution')
+  }
+  assert(!original.has('tab'), 'Tab navigation must not mutate the current query')
+  assert(salesNavigationTarget('/admin/qa', { pathname: '/admin/sales', search: `?${original}` }) === '/admin/qa', 'Sales context must not leak to unrelated routes')
 }
 
 async function assertDashboardContent(vite, setRole) {
@@ -124,37 +150,27 @@ async function assertCallCentreControlContent(vite, setRole) {
 
 async function assertSalesAgentContent(vite, setRole) {
   const { default: Sales } = await vite.ssrLoadModule('/src/pages/admin/Sales.tsx')
+  const { setSmokeLocation } = await vite.ssrLoadModule('/scripts/smoke-router-dom.mjs')
+  setSmokeLocation('/admin/sales')
   setRole('AGENT')
   const text = normalizeRenderedText(renderToString(React.createElement(Sales)))
   assertIncludesAll(text, '/admin/sales sales agent capture coverage', [
     'Sales Dashboard',
-    'Product spread',
-    'Active Agents',
-    'Click link & see Product spread',
-    'Lifesaver 24 Basic',
-    'Lifesaver 24 Plus',
-    'Lifesaver legal Basic',
-    'Lifesaver legal Plus',
-    'Agent 1',
-    '117,279',
-    'Sales agents page',
-    'Client Surname',
+    'Sales Capture',
+    'Sales Pipeline',
+    'Product',
+    'Collection method',
+    'Client surname',
     'Client ID',
-    'Client Address',
+    'Client address',
     'Client Persal',
-    'Client Department',
-    'Client First Debit Date',
+    'Client department',
+    'Client first debit date',
     'Dependants',
     'Submit Sale',
-    'Validate ID',
-    'Validate only 10 digits in Mobile Number',
-    'If possible Spelling Validation',
-    'Next page displays all details for Validation Agent',
-    'Edit',
-    'Validation Agent Name:',
-    'Submit Validation',
-    'Sale gets a T status and lies in the QA Bay for second check',
   ])
+  assert(!text.includes('117,279'), 'Capture must not show fabricated worksheet totals')
+  setSmokeLocation('/admin')
 }
 
 async function assertQaMailboxContent(vite, setRole) {
@@ -257,7 +273,7 @@ async function assertRenderedSidebar(vite, setRole) {
   assert(!ambassadorSidebar.includes('Ambassador Backend'), 'AMBASSADOR sidebar should not render Ambassador Backend')
 
   const qaSidebar = renderSidebar('QA_OFFICER')
-  assertIncludesAll(qaSidebar, 'QA_OFFICER sidebar', ['QA Validation', 'Daily Export', 'Provider Feedback', 'Master Records', 'Pipeline Analytics', 'Document Delivery'])
+  assertIncludesAll(qaSidebar, 'QA_OFFICER sidebar', ['Sales Dashboard', 'Sales Capture', 'Sales Pipeline', 'QA Validation', 'Daily Export', 'Provider Feedback', 'Master Records', 'Pipeline Analytics', 'Document Delivery'])
   assert(!qaSidebar.includes('Bank Repair Queue'), 'QA_OFFICER sidebar should not render Bank Repair Queue')
   assert(!qaSidebar.includes('Submit Referrals'), 'QA_OFFICER sidebar should not render Submit Referrals')
   assert(!qaSidebar.includes('Submit Lead'), 'QA_OFFICER sidebar should not render Submit Lead')
@@ -265,7 +281,7 @@ async function assertRenderedSidebar(vite, setRole) {
   assert(!qaSidebar.includes('SMS Center'), 'QA_OFFICER sidebar should not render SMS Center')
 
   const adminSidebar = renderSidebar('ADMIN')
-  assertIncludesAll(adminSidebar, 'ADMIN sidebar', ['Operations Overview', 'Sales Capture', 'QA Validation', 'Daily Export', 'Provider Feedback', 'Master Records', 'Pipeline Analytics', 'SMS Center'])
+  assertIncludesAll(adminSidebar, 'ADMIN sidebar', ['Operations Overview', 'Sales Dashboard', 'Sales Capture', 'Sales Pipeline', 'QA Validation', 'Daily Export', 'Provider Feedback', 'Master Records', 'Pipeline Analytics', 'SMS Center'])
   assert(!adminSidebar.includes('Bank Repair Queue'), 'ADMIN sidebar should not render Bank Repair Queue')
   assert(!adminSidebar.includes('Submit Referrals'), 'ADMIN sidebar should not render Submit Referrals')
   assert(!adminSidebar.includes('Submit Lead'), 'ADMIN sidebar should not render Submit Lead')
@@ -296,6 +312,7 @@ async function main() {
     ])
     const setRole = (role) => authModule.setSmokeUser({ ...smokeUserBase, role })
     await assertRoleNavigation(sections)
+    await assertSalesTabNavigation(vite)
     await assertDashboardContent(vite, setRole)
     await assertSalesAgentContent(vite, setRole)
     await assertQaMailboxContent(vite, setRole)

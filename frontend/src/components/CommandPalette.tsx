@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { salesNavigationTarget } from '@/lib/sales-navigation'
 import { useAuth } from '@/context/AuthContext'
 import { Command } from 'cmdk'
 import {
@@ -25,6 +26,7 @@ import {
   FileDown,
   Database,
   BarChart3,
+  Kanban,
 } from 'lucide-react'
 
 interface CommandItem {
@@ -45,7 +47,9 @@ const allCommands: CommandItem[] = [
   { id: 'profile', label: 'Profile', icon: User, path: '/profile', section: 'Navigation', roles: ['AGENT', 'AMBASSADOR'] },
   { id: 'admin', label: 'Operations Overview', icon: LayoutDashboard, path: '/admin', section: 'Sales Operations', roles: ['ADMIN', 'QA_OFFICER'] },
   { id: 'clients', label: 'Clients', icon: Users, path: '/admin/clients', section: 'Admin', roles: ['AGENT', 'QA_OFFICER', 'ADMIN'] },
-  { id: 'sales', label: 'Sales Pipeline', icon: ShoppingCart, path: '/admin/sales', section: 'Admin', roles: ['AGENT', 'QA_OFFICER', 'ADMIN'] },
+  { id: 'sales-dashboard', label: 'Sales Dashboard', icon: LayoutDashboard, path: '/admin/sales?tab=dashboard', section: 'Sales Operations', roles: ['AGENT', 'QA_OFFICER', 'ADMIN'] },
+  { id: 'sales-capture', label: 'Sales Capture', icon: ShoppingCart, path: '/admin/sales?tab=capture', section: 'Sales Operations', roles: ['AGENT', 'QA_OFFICER', 'ADMIN'] },
+  { id: 'sales-pipeline', label: 'Sales Pipeline', icon: Kanban, path: '/admin/sales?tab=pipeline', section: 'Sales Operations', roles: ['AGENT', 'QA_OFFICER', 'ADMIN'] },
   { id: 'qa', label: 'Quality Assurance', icon: CheckSquare, path: '/admin/qa', section: 'Admin', roles: ['QA_OFFICER', 'ADMIN'] },
   { id: 'daily-export', label: 'Daily Export', icon: FileDown, path: '/admin/daily-export', section: 'Sales Operations', roles: ['QA_OFFICER', 'ADMIN'] },
   { id: 'provider-feedback', label: 'Provider Feedback', icon: FileDown, path: '/admin/provider-feedback', section: 'Sales Operations', roles: ['QA_OFFICER', 'ADMIN'] },
@@ -71,6 +75,7 @@ interface CommandPaletteProps {
 
 export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const navigate = useNavigate()
+  const location = useLocation()
   const { user } = useAuth()
   const [search, setSearch] = useState('')
 
@@ -81,10 +86,10 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const sections = [...new Set(commands.map((c) => c.section))]
 
   const handleSelect = useCallback((path: string) => {
-    navigate(path)
+    navigate(salesNavigationTarget(path, location))
     onClose()
     setSearch('')
-  }, [navigate, onClose])
+  }, [navigate, onClose, location])
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {

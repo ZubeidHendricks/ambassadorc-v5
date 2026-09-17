@@ -94,7 +94,9 @@ export const sections: NavSectionConfig[] = [
     title: 'Sales Operations Workflow',
     roles: ['AGENT', 'QA_OFFICER', 'ADMIN'],
     items: [
-      { to: '/admin/sales', label: 'Sales Capture', icon: ShoppingCart },
+      { to: '/admin/sales?tab=dashboard', label: 'Sales Dashboard', icon: LayoutDashboard },
+      { to: '/admin/sales?tab=capture', label: 'Sales Capture', icon: ShoppingCart },
+      { to: '/admin/sales?tab=pipeline', label: 'Sales Pipeline', icon: Kanban },
       { to: '/admin/qa', label: 'QA Validation', icon: ClipboardCheck, roles: ['QA_OFFICER', 'ADMIN'] },
       { to: '/admin/daily-export', label: 'Daily Export', icon: FileCheck2, roles: ['QA_OFFICER', 'ADMIN'] },
       { to: '/admin/provider-feedback', label: 'Provider Feedback', icon: FileDown, roles: ['QA_OFFICER', 'ADMIN'] },

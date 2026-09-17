@@ -41,20 +41,20 @@ async function gotoAdmin(page: Page, path: string) {
 test.describe('FoxPro · Product Capture', () => {
   test('capture page renders the agent capture form + controls', async ({ page }) => {
     await gotoAdmin(page, '/admin/sales')
-    await expect(page.getByText('Sales Agent Capture & Validation')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByRole('heading', { name: 'Client record worksheet' })).toBeVisible({ timeout: 20_000 })
     // "Product" also appears as a dashboard table header — assert the capture label specifically.
-    await expect(page.getByText('Collection Method')).toBeVisible()
-    await expect(page.getByText('Product', { exact: true }).first()).toBeVisible()
+    await expect(page.getByLabel('Collection method', { exact: true })).toBeVisible()
+    await expect(page.getByLabel('Product', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Submit Sale' })).toBeVisible()
     // The three FoxPro capture validations are surfaced
-    await expect(page.getByText('Validate ID')).toBeVisible()
-    await expect(page.getByText(/only 10 digits in Mobile Number/i)).toBeVisible()
+    await expect(page.getByText('Validate 13 digit ID')).toBeVisible()
+    await expect(page.getByText(/Validate 10 digit mobile number/i)).toBeVisible()
   })
 
   test('happy-path capture submits and lands in the QA Bay (T status)', async ({ page }) => {
     test.skip(!MUTATE, 'mutates data — enable with E2E_ALLOW_MUTATIONS=1 in CI')
     await gotoAdmin(page, '/admin/sales')
-    await expect(page.getByText('Sales Agent Capture & Validation')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByRole('heading', { name: 'Client record worksheet' })).toBeVisible({ timeout: 20_000 })
 
     // Pick the first real product (option 0 is the "Select product…" placeholder).
     const productSelect = page.locator('select').filter({ has: page.locator('option', { hasText: /Select product/ }) }).first()
