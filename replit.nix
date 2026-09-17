@@ -1,5 +1,6 @@
 {pkgs}: {
   deps = [
+    pkgs.codex
     pkgs.cups
     pkgs.alsa-lib
     pkgs.pango
