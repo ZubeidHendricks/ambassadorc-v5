@@ -59,6 +59,7 @@ export default function AdminDashboard() {
   const processColumns: ProcessColumn[] = [
     {
       title: 'Marketing & Ambassador App',
+      hidden: true,
       icon: Building,
       cards: [
         {
@@ -174,7 +175,7 @@ export default function AdminDashboard() {
           <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-primary mb-1">Operations Workspace</p>
           <h1 className="text-2xl font-black tracking-tight text-gray-900">FoxPro Operations Center</h1>
           <p className="text-sm text-gray-500 mt-1 max-w-2xl">
-            Centralized routing for South African insurance operations, starting with the ambassador marketing app and flowing through onboarding, collections, and client communications.
+            Centralized routing for South African insurance operations, covering onboarding, collections, and client communications.
           </p>
         </div>
       </div>
@@ -218,8 +219,8 @@ export default function AdminDashboard() {
         />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {processColumns.map((column) => {
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {processColumns.filter(column => !column.hidden).map((column) => {
           const Icon = column.icon
           const cards = column.cards.filter(canOrientToCard)
           return (
@@ -354,6 +355,7 @@ interface ProcessCardConfig {
 
 interface ProcessColumn {
   title: string
+  hidden?: boolean
   icon: LucideIcon
   cards: ProcessCardConfig[]
 }

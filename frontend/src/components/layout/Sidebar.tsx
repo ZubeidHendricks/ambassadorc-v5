@@ -28,6 +28,7 @@ export default function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose
     location.pathname === path || (path !== '/admin' && location.pathname.startsWith(path + '/'))
 
   const visibleSections = sections
+    .filter(s => !s.hidden)
     .filter(s => !s.roles || s.roles.includes(user.role))
     .map(section => ({
       ...section,

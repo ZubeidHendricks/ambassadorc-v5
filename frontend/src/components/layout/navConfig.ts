@@ -43,6 +43,7 @@ export interface NavItemConfig {
 export interface NavSectionConfig {
   id: string
   title: string
+  hidden?: boolean
   items: NavItemConfig[]
   roles?: AppRole[]
 }
@@ -70,6 +71,7 @@ export const sections: NavSectionConfig[] = [
   {
     id: 'marketing-agents',
     title: 'Marketing & Ambassador App',
+    hidden: true,
     roles: ['ADMIN', 'QA_OFFICER', 'AGENT', 'AMBASSADOR'],
     items: [
       { to: '/admin', label: 'Marketing Overview', icon: LayoutDashboard, roles: ['QA_OFFICER'] },

@@ -26,6 +26,7 @@ import {
 
 interface CommandItem {
   id: string
+  hidden?: boolean
   label: string
   icon: any
   path: string
@@ -45,7 +46,7 @@ const allCommands: CommandItem[] = [
   { id: 'qa', label: 'Quality Assurance', icon: CheckSquare, path: '/admin/qa', section: 'Admin', roles: ['QA_OFFICER', 'ADMIN'] },
   { id: 'policies', label: 'Policies', icon: Shield, path: '/admin/policies', section: 'Admin', roles: ['QA_OFFICER', 'ADMIN'] },
   { id: 'products', label: 'Products', icon: Package, path: '/admin/products', section: 'Admin', roles: ['ADMIN'] },
-  { id: 'agents', label: 'Agent Management', icon: UserCheck, path: '/admin/agents', section: 'Admin', roles: ['ADMIN'] },
+  { id: 'agents', label: 'Agent Management', icon: UserCheck, path: '/admin/agents', section: 'Admin', roles: ['ADMIN'], hidden: true },
   { id: 'ai-agents', label: 'AI Agents', icon: Bot, path: '/admin/ai-agents', section: 'Admin', roles: ['ADMIN'] },
   { id: 'workflows', label: 'Workflows', icon: GitBranch, path: '/admin/workflows', section: 'Admin', roles: ['ADMIN'] },
   { id: 'sms', label: 'SMS Center', icon: MessageSquare, path: '/admin/sms', section: 'Admin', roles: ['ADMIN'] },
@@ -66,7 +67,7 @@ export default function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const [search, setSearch] = useState('')
 
   const commands = allCommands.filter(
-    (cmd) => !cmd.roles || (user && cmd.roles.includes(user.role))
+    (cmd) => !cmd.hidden && (!cmd.roles || (user && cmd.roles.includes(user.role)))
   )
 
   const sections = [...new Set(commands.map((c) => c.section))]
