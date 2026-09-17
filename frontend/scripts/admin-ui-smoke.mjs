@@ -81,7 +81,7 @@ async function assertRoleNavigation(sections) {
   assertRouteVisible(adminRoutes, '/admin', 'ADMIN')
   assertRouteVisible(adminRoutes, '/admin/agents', 'ADMIN')
   assertRouteVisible(adminRoutes, '/admin/ambassador-backend', 'ADMIN')
-  assertRouteHidden(adminRoutes, '/admin/reports', 'ADMIN')
+  assertRouteVisible(adminRoutes, '/admin/reports', 'ADMIN')
   assertRouteVisible(adminRoutes, '/admin/sms', 'ADMIN')
   assertRouteHidden(adminRoutes, '/referrals/history', 'ADMIN')
   assertRouteHidden(adminRoutes, '/leads/history', 'ADMIN')

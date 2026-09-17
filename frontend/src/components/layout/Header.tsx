@@ -23,7 +23,7 @@ const routeTitles: Record<string, string> = {
   '/admin/premium-changes': 'Premium Changes',
   '/admin/sql': 'SQL Console',
   '/admin/sync': 'FoxPro Sync',
-  '/admin/reports': 'Reports',
+  '/admin/reports': 'Operations Exports',
   '/admin/export-status': 'Export & Provider Operations',
   '/admin/daily-export': 'Daily Export',
   '/admin/provider-feedback': 'Provider Feedback',

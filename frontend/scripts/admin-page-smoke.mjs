@@ -78,9 +78,10 @@ async function checkReportsDownloadControls(token) {
     })
 
     await page.goto(`${FRONTEND_BASE}/admin/reports`, { waitUntil: 'networkidle' })
-    await page.getByRole('main').getByRole('heading', { name: 'Reports', exact: true }).waitFor()
+    await page.getByRole('main').getByRole('heading', { name: 'Operations Exports', exact: true }).waitFor()
 
     for (const report of operationsReportDownloads) {
+      await page.getByRole('tab', { name: report.button.replace('Download ', ''), exact: true }).click()
       const button = page.getByRole('button', { name: report.button })
       await button.waitFor()
       assert(await button.isVisible(), `${report.button} control is not visible`)

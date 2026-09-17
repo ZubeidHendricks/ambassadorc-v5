@@ -1,4 +1,6 @@
 import { Fragment, useState, useEffect } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
+import * as Tabs from '@radix-ui/react-tabs'
 import { downloadEarningsReport, downloadOperationsReport, type OperationsReportType } from '@/lib/api'
 import {
   Card,
@@ -9,6 +11,13 @@ import {
 } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { FileDown, Users, CheckCircle2, FileSpreadsheet, BarChart3, BookOpen, Gauge } from 'lucide-react'
+
+const reportTabs = [
+  { value: 'export-status', label: 'Export Status', icon: Gauge },
+  { value: 'monthly-premium', label: 'Monthly Premium', icon: BarChart3 },
+  { value: 'global-book', label: 'Global Book', icon: BookOpen },
+  { value: 'activation-ledger', label: 'Activation Ledger', icon: FileSpreadsheet },
+] as const
 
 const monthlyPremiumRows = [
   {
@@ -137,6 +146,13 @@ function globalBookValue(values: Array<{ count: number; value: number }>, index:
 }
 
 export default function Reports() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const { hash } = useLocation()
+  const requestedTab = searchParams.get('tab')
+  const legacyTab = hash === '#monthly-premium-preview' ? 'monthly-premium'
+    : hash === '#global-book-preview' ? 'global-book' : 'export-status'
+  const activeTab = reportTabs.find((tab) => tab.value === requestedTab)?.value ?? legacyTab
+
   useEffect(() => {
     if (window.location.hash) {
       const id = window.location.hash.replace('#', '')
@@ -146,7 +162,7 @@ export default function Reports() {
       }, 300)
       return () => clearTimeout(timer)
     }
-  }, [])
+  }, [activeTab, hash])
 
   const [downloading, setDownloading] = useState(false)
   const [operationsDownload, setOperationsDownload] = useState<OperationsReportType | null>(null)
@@ -213,16 +229,62 @@ export default function Reports() {
     }
   }
 
+  function operationsDownloadButton(type: OperationsReportType, label: string) {
+    return (
+      <Button onClick={() => handleOperationsDownload(type)} disabled={operationsDownload !== null}>
+        <FileDown className="mr-2 h-4 w-4" />
+        {operationsDownload === type ? 'Generating...' : `Download ${label}`}
+      </Button>
+    )
+  }
+
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
       <div className="mb-8">
-        <h1 className="text-2xl font-bold text-gray-900">Reports</h1>
+        <h1 className="text-2xl font-bold text-gray-900">Operations Exports</h1>
         <p className="mt-1 text-sm text-gray-500">
           Generate operational reports and audit activation-ledger remuneration
         </p>
       </div>
 
-      <div className="grid gap-6">
+      <Tabs.Root value={activeTab} onValueChange={(value) => {
+        const next = new URLSearchParams(searchParams)
+        next.set('tab', value)
+        setSearchParams(next)
+      }}>
+        <Tabs.List aria-label="Operations export reports" className="mb-6 grid grid-cols-2 gap-1 rounded-xl border bg-gray-100 p-1 sm:grid-cols-4">
+          {reportTabs.map(({ value, label, icon: Icon }) => (
+            <Tabs.Trigger key={value} value={value} className="flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-gray-600 transition-colors hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary data-[state=active]:bg-white data-[state=active]:text-primary data-[state=active]:shadow-sm">
+              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              {label}
+            </Tabs.Trigger>
+          ))}
+        </Tabs.List>
+
+        <div className="mb-6 rounded-xl border border-gray-200 bg-gray-50 p-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-sm font-medium text-gray-700" htmlFor="operations-report-month">Reporting month</label>
+              <select id="operations-report-month" value={reportMonth} onChange={(event) => setReportMonth(Number(event.target.value))}
+                className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary">
+                <option value={0}>All months in selected year</option>
+                {monthOptions.map((month) => <option key={month.value} value={month.value}>{month.label}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-sm font-medium text-gray-700" htmlFor="operations-report-year">Reporting year</label>
+              <input id="operations-report-year" type="number" min={2000} max={2100} value={reportYear}
+                onChange={(event) => setReportYear(Number(event.target.value) || new Date().getFullYear())}
+                className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary" />
+            </div>
+          </div>
+          <p className="mt-3 text-sm text-gray-600">Downloads will use: <span className="font-medium text-gray-900">{selectedPeriodLabel}</span></p>
+        </div>
+
+        {downloadError && <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{downloadError}</div>}
+
+      <div className="grid min-w-0 gap-6">
+        <Tabs.Content value="activation-ledger">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -274,80 +336,30 @@ export default function Reports() {
             </Button>
           </CardContent>
         </Card>
+        </Tabs.Content>
 
-        <Card>
+        <Card hidden={activeTab === 'activation-ledger'}>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <FileSpreadsheet className="h-5 w-5 text-emerald-600" />
-              Operations Workbook Reports
+              {reportTabs.find((tab) => tab.value === activeTab)?.label}
             </CardTitle>
             <CardDescription>
-              Excel downloads matching the Export Status, Monthly Premium, and Global Book workbook views using live operations data.
+              Download an Excel workbook using live operations data for {selectedPeriodLabel}.
+              Workbook previews show illustrative layout values, not live totals.
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="mb-6 grid gap-3 sm:grid-cols-3">
-              <div className="rounded-lg border bg-emerald-50 p-4 text-center">
+            <Tabs.Content value="export-status" className="space-y-6">
+              <div className="rounded-lg border bg-emerald-50 p-6">
                 <Gauge className="mx-auto mb-1 h-5 w-5 text-emerald-600" />
-                <p className="text-sm font-semibold text-emerald-700">Export Status</p>
-                <p className="text-xs text-gray-500 mt-1">FoxPro groups, raw statuses, and status dictionary</p>
+                <p className="text-center text-sm font-semibold text-emerald-700">Export Status Workbook</p>
+                <p className="mt-2 text-center text-sm text-gray-600">FoxPro groups, raw statuses, and the status dictionary for the selected reporting period.</p>
               </div>
-              <div className="rounded-lg border bg-indigo-50 p-4 text-center">
-                <BarChart3 className="mx-auto mb-1 h-5 w-5 text-indigo-600" />
-                <p className="text-sm font-semibold text-indigo-700">Monthly Premium</p>
-                <p className="text-xs text-gray-500 mt-1">Exported sales, successful collections, and lost revenue</p>
-              </div>
-              <div className="rounded-lg border bg-orange-50 p-4 text-center">
-                <BookOpen className="mx-auto mb-1 h-5 w-5 text-orange-600" />
-                <p className="text-sm font-semibold text-orange-700">Global Book</p>
-                <p className="text-xs text-gray-500 mt-1">QREC/QNEW/QTOS monthly summaries by year</p>
-              </div>
-            </div>
+              {operationsDownloadButton('export-status', 'Export Status')}
+            </Tabs.Content>
 
-            <div className="mb-4 rounded-lg border border-gray-200 bg-gray-50 p-4">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-gray-700" htmlFor="operations-report-month">
-                    Reporting month
-                  </label>
-                  <select
-                    id="operations-report-month"
-                    value={reportMonth}
-                    onChange={(event) => setReportMonth(Number(event.target.value))}
-                    className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                  >
-                    <option value={0}>All months in selected year</option>
-                    {monthOptions.map((month) => (
-                      <option key={month.value} value={month.value}>{month.label}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-gray-700" htmlFor="operations-report-year">
-                    Reporting year
-                  </label>
-                  <input
-                    id="operations-report-year"
-                    type="number"
-                    min={2000}
-                    max={2100}
-                    value={reportYear}
-                    onChange={(event) => setReportYear(Number(event.target.value) || new Date().getFullYear())}
-                    className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm shadow-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                  />
-                </div>
-              </div>
-              <p className="mt-3 text-sm text-gray-600">
-                Downloads will use: <span className="font-medium text-gray-900">{selectedPeriodLabel}</span>
-              </p>
-            </div>
-
-            {downloadError && (
-              <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-                {downloadError}
-              </div>
-            )}
-
+            <Tabs.Content value="monthly-premium">
             <div id="monthly-premium-preview" className="mb-6 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
               <div className="border-b border-gray-200 bg-gray-50 px-6 py-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.25em] text-primary">Monthly Premium Page</p>
@@ -417,6 +429,10 @@ export default function Reports() {
               </div>
             </div>
 
+            {operationsDownloadButton('monthly-premium', 'Monthly Premium')}
+            </Tabs.Content>
+
+            <Tabs.Content value="global-book">
             <div id="global-book-preview" className="mb-6 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
               <div className="border-b border-gray-200 bg-gray-50 px-6 py-4">
                 <p className="text-xs font-semibold uppercase tracking-[0.25em] text-primary">Global Book Page</p>
@@ -568,35 +584,12 @@ export default function Reports() {
               </div>
             </div>
 
-            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-              <Button
-                variant="outline"
-                onClick={() => handleOperationsDownload('export-status')}
-                disabled={operationsDownload !== null}
-              >
-                <FileDown className="mr-2 h-4 w-4" />
-                {operationsDownload === 'export-status' ? 'Generating...' : 'Download Export Status'}
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => handleOperationsDownload('monthly-premium')}
-                disabled={operationsDownload !== null}
-              >
-                <FileDown className="mr-2 h-4 w-4" />
-                {operationsDownload === 'monthly-premium' ? 'Generating...' : 'Download Monthly Premium'}
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => handleOperationsDownload('global-book')}
-                disabled={operationsDownload !== null}
-              >
-                <FileDown className="mr-2 h-4 w-4" />
-                {operationsDownload === 'global-book' ? 'Generating...' : 'Download Global Book'}
-              </Button>
-            </div>
+            {operationsDownloadButton('global-book', 'Global Book')}
+            </Tabs.Content>
           </CardContent>
         </Card>
       </div>
+      </Tabs.Root>
     </div>
   )
 }

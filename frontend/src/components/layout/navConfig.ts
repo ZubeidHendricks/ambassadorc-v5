@@ -118,6 +118,7 @@ export const sections: NavSectionConfig[] = [
     items: [
       { to: '/admin/products', label: 'Products', icon: Package },
       { to: '/admin/premium-changes', label: 'Premium Updates', icon: DollarSign },
+      { to: '/admin/reports', label: 'Operations Exports', icon: FileBarChart },
       { to: '/admin/ai-agents', label: 'AI Agents', icon: Bot },
       { to: '/admin/workflows', label: 'Workflows', icon: GitBranch },
       { to: '/admin/integrations', label: 'Integrations', icon: Plug },
