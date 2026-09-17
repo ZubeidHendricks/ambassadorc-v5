@@ -3,9 +3,9 @@ name: Register AI boundaries
 description: Provider choice, privacy and exact-answer requirements for register questions.
 ---
 
-Groq is now an explicitly approved provider for the register agents. Preserve explicit provider selection; do not silently fall back to another provider.
+The intended provider is Grok by xAI, not Groq. Preserve explicit provider selection; do not silently fall back to another provider.
 
-**Why:** After initially requesting Replit-managed AI, the user offered Groq and saved its key through the secure form. This supersedes the earlier managed-only preference; it does not authorize xAI/Grok.
+**Why:** The user corrected their earlier “groq” wording to “grok ai.” The earlier Groq choice was a naming misunderstanding, not a lasting provider preference.
 
 **How to apply:** Missing or rejected credentials are a connection blocker, not permission to switch providers or present mocked answers as live AI results. Groq and Grok/xAI are distinct services.
 
