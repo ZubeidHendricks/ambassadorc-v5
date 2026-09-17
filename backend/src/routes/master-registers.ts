@@ -6,6 +6,7 @@ import { spawn } from "child_process";
 import prisma from "../lib/prisma";
 import { decryptBankValue, encryptBankValue, getBankDetailsEncryptionKey } from "../lib/bank-crypto";
 import { authenticate, AuthRequest } from "../middleware/auth";
+import { requireFreshAdmin } from "../services/require-fresh-admin";
 
 const router = Router();
 const MAX_WORKBOOK_BYTES = 25 * 1024 * 1024;
@@ -231,24 +232,6 @@ export async function parseEncryptedWorkbook(content: Buffer, password: string):
     child.stdin.end(content);
     (child.stdio[3] as NodeJS.WritableStream).end(Buffer.from(password, "utf8"));
   });
-}
-
-async function requireFreshAdmin(req: AuthRequest, res: Response): Promise<number | null> {
-  const id = req.ambassador?.id;
-  if (!Number.isSafeInteger(id) || id! < 1) {
-    res.status(401).json({ success: false, error: "Authentication required." });
-    return null;
-  }
-  const current = await prisma.ambassador.findUnique({ where: { id }, select: { id: true, role: true, isActive: true } });
-  if (!current?.isActive) {
-    res.status(401).json({ success: false, error: "Your account is inactive or no longer exists." });
-    return null;
-  }
-  if (current.role !== "ADMIN") {
-    res.status(403).json({ success: false, error: "Only administrators may access historical master registers." });
-    return null;
-  }
-  return current.id;
 }
 
 function requestPassword(req: AuthRequest): string {

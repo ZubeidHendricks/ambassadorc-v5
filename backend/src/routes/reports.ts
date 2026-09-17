@@ -10,6 +10,8 @@ import {
   FOXPRO_STATUS_DEFINITIONS,
   foxProStatusLabel,
 } from "../lib/foxproStatus";
+import { buildHistoricalGlobalBook, HistoricalGlobalBookReport } from "../services/historical-global-book";
+import { requireFreshAdmin } from "../services/require-fresh-admin";
 
 const router = Router();
 
@@ -916,85 +918,128 @@ router.get("/operations/monthly-premium", async (req: AuthRequest, res: Response
   }
 });
 
-router.get("/operations/global-book", async (req: AuthRequest, res: Response) => {
-  if (!requireAdmin(req, res)) return;
+function historicalGlobalBookPeriod(req: Request): { year: number; month: number | null } {
+  const now = new Date(Date.now() + 2 * 60 * 60 * 1000);
+  const yearText = req.query.year === undefined ? String(now.getUTCFullYear()) : String(req.query.year);
+  const monthText = req.query.month === undefined || req.query.month === "" ? null : String(req.query.month);
+  if (!/^\d{4}$/.test(yearText) || Number(yearText) < 2000 || Number(yearText) > 2100) throw new Error("year must be an integer between 2000 and 2100.");
+  if (monthText !== null && (!/^(?:[1-9]|1[0-2])$/.test(monthText))) throw new Error("month must be an integer between 1 and 12.");
+  return { year: Number(yearText), month: monthText === null ? null : Number(monthText) };
+}
 
+function historicalGlobalBookError(error: unknown, fallback: string) {
+  const message = error instanceof Error ? error.message : "";
+  // Only return bounded, deliberately authored archive errors. Database/client
+  // errors can contain SQL and infrastructure details and must not cross the API.
+  return /^(?:Historical |Report |month must|year must)/.test(message) ? message : fallback;
+}
+
+export function historicalGlobalBookWorkbook(report: HistoricalGlobalBookReport) {
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "AmbassadorC v5";
+  workbook.created = new Date(report.generatedAt);
+  const monthColumns = report.months.map((item) => ({ header: item.key, key: item.key, width: 14 }));
+
+  const statusSheet = workbook.addWorksheet("Monthly Statuses");
+  statusSheet.columns = [
+    { header: "Collection Method (source)", key: "collectionMethod", width: 30 },
+    { header: "Raw Status (source)", key: "status", width: 40 },
+    ...monthColumns,
+  ];
+  report.statusRows.forEach((item) => statusSheet.addRow({ ...item, ...item.counts }));
+  prepareWorksheet(statusSheet, "FF92400E");
+  styleNumberColumns(statusSheet, report.months.map((item) => item.key));
+
+  const productSheet = workbook.addWorksheet("Products and Premiums");
+  productSheet.columns = [
+    { header: "Register Type", key: "registerType", width: 18 },
+    { header: "Product (source)", key: "product", width: 32 },
+    ...report.months.flatMap((item) => [
+      { header: `${item.key} source rows`, key: `${item.key}:count`, width: 18 },
+      { header: `${item.key} PREMIUM source total`, key: `${item.key}:premium`, width: 24 },
+      { header: `${item.key} GR PREMIUM source total`, key: `${item.key}:grPremium`, width: 27 },
+    ]),
+  ];
+  report.productRows.forEach((item) => {
+    const row: Record<string, unknown> = { registerType: item.registerType, product: item.product };
+    report.months.forEach(({ key }) => {
+      row[`${key}:count`] = item.counts[key] ?? 0;
+      // Retain deterministic decimal strings. These are source-listed premium
+      // sums, deliberately not Excel floating-point revenue calculations.
+      row[`${key}:premium`] = item.premiumTotals[key];
+      row[`${key}:grPremium`] = item.grPremiumTotals[key];
+    });
+    productSheet.addRow(row);
+  });
+  prepareWorksheet(productSheet, "FF166534");
+  styleNumberColumns(productSheet, report.months.map((item) => `${item.key}:count`));
+
+  const coverageSheet = workbook.addWorksheet("Coverage");
+  coverageSheet.columns = [
+    { header: "Month", key: "month", width: 14 },
+    { header: "Recorded status rows", key: "recordedRows", width: 22 },
+    { header: "Blank status rows", key: "blankRows", width: 20 },
+    { header: "Missing month column rows", key: "missingColumnRows", width: 27 },
+    { header: "PREMIUM usable", key: "premiumUsableRows", width: 18 },
+    { header: "PREMIUM missing", key: "premiumMissingRows", width: 18 },
+    { header: "PREMIUM invalid", key: "premiumInvalidRows", width: 18 },
+    { header: "GR PREMIUM usable", key: "grPremiumUsableRows", width: 21 },
+    { header: "GR PREMIUM missing", key: "grPremiumMissingRows", width: 21 },
+    { header: "GR PREMIUM invalid", key: "grPremiumInvalidRows", width: 21 },
+  ];
+  report.monthly.forEach((item) => coverageSheet.addRow({ ...item, ...report.premiumCoverage.find((premium) => premium.month === item.month) }));
+  prepareWorksheet(coverageSheet, "FF1D4ED8");
+  styleNumberColumns(coverageSheet, coverageSheet.columns.slice(1).map((column) => String(column.key)));
+
+  const sourceSheet = workbook.addWorksheet("Source Archive");
+  sourceSheet.columns = [
+    { header: "Import ID", key: "id", width: 12 },
+    { header: "Register Type", key: "registerType", width: 18 },
+    { header: "Source Name", key: "sourceName", width: 40 },
+    { header: "DATA rows", key: "dataRows", width: 14 },
+  ];
+  report.imports.forEach((item) => sourceSheet.addRow(item));
+  prepareWorksheet(sourceSheet, "FF475569");
+  styleNumberColumns(sourceSheet, ["id", "dataRows"]);
+
+  const metadata = workbook.addWorksheet("Report Notes");
+  metadata.columns = [{ header: "Field", key: "field", width: 30 }, { header: "Value", key: "value", width: 110 }];
+  metadata.addRows([
+    { field: "Source", value: report.sourceArchive },
+    { field: "Generated at", value: report.generatedAt },
+    { field: "Selected year", value: report.year },
+    { field: "Selected month", value: report.month ?? "All months" },
+    { field: "Imported workbook count", value: report.imports.length },
+    { field: "Scanned DATA source rows", value: report.dataRows },
+    ...report.sourceSheets.map((item) => ({ field: `Import ${item.importId} / sheet`, value: `${item.sheet}: ${item.dataRows} DATA source rows` })),
+    ...report.warnings.map((warning, index) => ({ field: `Warning ${index + 1}`, value: warning })),
+  ]);
+  prepareWorksheet(metadata, "FF7C2D12");
+  metadata.getColumn("value").alignment = { wrapText: true, vertical: "top" };
+  return workbook;
+}
+
+router.get("/operations/global-book/preview", async (req: AuthRequest, res: Response) => {
   try {
-    const period = parseReportPeriod(req);
-    const workbook = new ExcelJS.Workbook();
-    workbook.creator = "AmbassadorC v5";
-    workbook.created = new Date();
-    const syncAvailable = await hasSyncTables();
-    const { rows, productRows } = syncAvailable ? await getSyncGlobalBookRows(period) : await getNativeGlobalBookRows(period);
-    const months = Array.from({ length: 12 }, (_, index) => index + 1);
-    const monthNames = months.map((month) => new Date(period.year, month - 1, 1).toLocaleString("en-ZA", { month: "short" }));
-    const rowsByCodeMonth = new Map(rows.map((row) => [`${row.code}|${Number(row.month)}`, row]));
-    const productRowsByNameMonth = new Map(productRows.map((row) => [`${String(row.productName ?? "Unknown")}|${Number(row.month)}`, row]));
+    if (!(await requireFreshAdmin(req, res, "Only administrators may access the historical Global Book report."))) return;
+    const period = historicalGlobalBookPeriod(req);
+    res.json({ success: true, data: await buildHistoricalGlobalBook(period.year, period.month) });
+  } catch (error) {
+    const message = historicalGlobalBookError(error, "Failed to generate historical Global Book preview.");
+    res.status(/^(year|month) must/.test(message) ? 400 : 500).json({ success: false, error: message });
+  }
+});
 
-    const sheet = workbook.addWorksheet("GLOBAL BOOK");
-    sheet.columns = [
-      { header: "Code", key: "code", width: 12 },
-      { header: "Description", key: "description", width: 28 },
-      ...monthNames.map((name, index) => ({ header: name, key: `m${index + 1}`, width: 14 })),
-      { header: "Total", key: "total", width: 14 },
-      { header: "Total Premium", key: "totalPremium", width: 18 },
-    ];
-    const codes = [
-      { code: "QREC", description: "Recurring Premium" },
-      { code: "QNEW", description: "New Deduction" },
-      { code: "QTOS", description: "Termination of service" },
-    ];
-    for (const code of codes) {
-      const row: Record<string, unknown> = { ...code };
-      let total = 0;
-      let totalPremium = 0;
-      for (const month of months) {
-        const match = rowsByCodeMonth.get(`${code.code}|${month}`);
-        const count = Number(match?.count ?? 0);
-        row[`m${month}`] = count;
-        total += count;
-        totalPremium += Number(match?.amount ?? 0);
-      }
-      row.total = total;
-      row.totalPremium = totalPremium;
-      sheet.addRow(row);
-    }
-    prepareWorksheet(sheet, "FF92400E");
-    styleNumberColumns(sheet, [...months.map((month) => `m${month}`), "total"]);
-    styleNumberColumns(sheet, ["totalPremium"], moneyFormat);
-
-    const productSheet = workbook.addWorksheet("Product Monthly Book");
-    productSheet.columns = [
-      { header: "Product", key: "productName", width: 32 },
-      ...monthNames.map((name, index) => ({ header: name, key: `m${index + 1}`, width: 14 })),
-      { header: "Total", key: "total", width: 14 },
-      { header: "Total Premium", key: "totalPremium", width: 18 },
-    ];
-    const productNames = [...new Set(productRows.map((row) => String(row.productName ?? "Unknown")))].sort();
-    for (const productName of productNames) {
-      const row: Record<string, unknown> = { productName };
-      let total = 0;
-      let totalPremium = 0;
-      for (const month of months) {
-        const match = productRowsByNameMonth.get(`${productName}|${month}`);
-        const count = Number(match?.count ?? 0);
-        row[`m${month}`] = count;
-        total += count;
-        totalPremium += Number(match?.amount ?? 0);
-      }
-      row.total = total;
-      row.totalPremium = totalPremium;
-      productSheet.addRow(row);
-    }
-    prepareWorksheet(productSheet, "FF166534");
-    styleNumberColumns(productSheet, [...months.map((month) => `m${month}`), "total"]);
-    styleNumberColumns(productSheet, ["totalPremium"], moneyFormat);
-    addDictionarySheet(workbook);
-    addMetadataSheet(workbook, `Global Book ${period.label}`, syncAvailable ? "Synced FoxPro tables" : "Native fallback tables", period);
+router.get("/operations/global-book", async (req: AuthRequest, res: Response) => {
+  try {
+    if (!(await requireFreshAdmin(req, res, "Only administrators may download the historical Global Book report."))) return;
+    const period = historicalGlobalBookPeriod(req);
+    const report = await buildHistoricalGlobalBook(period.year, period.month);
+    const workbook = historicalGlobalBookWorkbook(report);
     await sendWorkbook(res, workbook, period.month ? `Global_Book_Report_${period.year}_${String(period.month).padStart(2, "0")}` : `Global_Book_Report_${period.year}`);
   } catch (error) {
-    console.error("Global book report error:", error);
-    res.status(500).json({ success: false, error: "Failed to generate global book report." });
+    const message = historicalGlobalBookError(error, "Failed to generate historical Global Book report.");
+    res.status(/^(year|month) must/.test(message) ? 400 : 500).json({ success: false, error: message });
   }
 });
 

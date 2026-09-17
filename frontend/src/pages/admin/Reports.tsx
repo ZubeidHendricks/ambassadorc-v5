@@ -1,4 +1,4 @@
-import { Fragment, useState, useEffect } from 'react'
+import { useState, useEffect } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import * as Tabs from '@radix-ui/react-tabs'
 import { downloadEarningsReport, downloadOperationsReport, type OperationsReportType } from '@/lib/api'
@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { FileDown, Users, CheckCircle2, FileSpreadsheet, BarChart3, BookOpen, Gauge } from 'lucide-react'
+import GlobalBookReport from './GlobalBookReport'
 
 const reportTabs = [
   { value: 'export-status', label: 'Export Status', icon: Gauge },
@@ -82,67 +83,8 @@ const monthlyPremiumRows = [
   },
 ]
 
-const globalBookMonths = ['Jan-26', 'Feb-26', 'Mar-26', 'Apr-26', 'May-26', 'Jun-26', 'Jul-26', 'Aug-26', 'Sep-26', 'Oct-26', 'Nov-26', 'Dec-26']
-
-const persalSummaryRows = [
-  { code: 'QREC', description: 'Recurring Premium', months: [6079, 6217, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0] },
-  { code: 'QNEW', description: 'New Deduction', months: [68, 63, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0] },
-  { code: 'QTOS', description: 'Termination of service', months: [103, 26, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0] },
-  { code: 'QTOR', description: 'Reverse', months: [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
-  { code: 'QTOO', description: 'Deduction Successful', months: [42, 58, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0] },
-  { code: 'QUPC', description: 'Union unable / Persal', months: [420, 364, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0] },
-  { code: 'QSUP', description: 'Supplementary Premium - once off', months: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
-  { code: 'QPDT', description: 'Deduction Stopped / Reinstated', months: [3, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
-  { code: 'QTQV', description: 'Non Deduction / partial result', months: [5, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
-  { code: 'QPRN', description: 'Reinstatement Premium', months: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
-  { code: 'QPRM', description: 'Reinstatement Negative', months: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
-  { code: 'QREV', description: 'Negative', months: [15, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
-]
-
-const globalBookSections = [
-  {
-    title: 'Q-Link Big',
-    rows: [
-      { product: 'Legal - R99', values: [{ count: 12, value: 1188 }, { count: 11, value: 1089 }] },
-      { product: 'Legal - R109', values: [{ count: 8, value: 872 }, { count: 9, value: 981 }] },
-      { product: 'Legal - R129', values: [{ count: 110, value: 14190 }, { count: 107, value: 13803 }] },
-      { product: 'Legal - R179', values: [{ count: 294, value: 52626 }, { count: 299, value: 53521 }] },
-      { product: 'Legal - R199', values: [{ count: 1340, value: 266660 }, { count: 1444, value: 287356 }] },
-      { product: 'Legal - R249', values: [{ count: 1673, value: 416877 }, { count: 1424, value: 354576 }] },
-      { product: 'Legal - R349', values: [{ count: 913, value: 318637 }, { count: 1118, value: 390182 }] },
-      { product: 'Legal - R399', values: [{ count: 117, value: 46683 }, { count: 111, value: 44289 }] },
-      { product: 'Legal - R179', values: [{ count: 40, value: 7160 }, { count: 43, value: 7697 }] },
-      { product: 'Legal - R0', values: [{ count: 4, value: 0 }, { count: 0, value: 0 }] },
-      { product: '124 - R199', values: [{ count: 66, value: 13134 }, { count: 66, value: 13134 }] },
-      { product: '124 - R219', values: [{ count: 575, value: 125925 }, { count: 592, value: 129648 }] },
-      { product: '124 - R299', values: [{ count: 810, value: 242190 }, { count: 814, value: 243386 }] },
-      { product: '124 - R349', values: [{ count: 2, value: 698 }, { count: 3, value: 1047 }] },
-      { product: '124 - R399', values: [{ count: 5, value: 1995 }, { count: 3, value: 1197 }] },
-      { product: '124 - R0', values: [{ count: 1, value: 0 }, { count: 0, value: 0 }] },
-    ],
-  },
-  {
-    title: 'Netcash',
-    rows: [
-      { product: 'Lifesaver Legal', values: [{ count: 266, value: 81064 }, { count: 355, value: 75000 }] },
-      { product: 'Lifesaver Legal PA', values: [{ count: 1466, value: 621794 }, { count: 1329, value: 471251 }] },
-      { product: 'Lifesaver 24', values: [{ count: 445, value: 118410 }, { count: 468, value: 131574 }] },
-      { product: 'Legalnet Prime', values: [{ count: 566, value: 111334 }, { count: 606, value: 134156 }] },
-      { product: 'Legalnet Pro', values: [{ count: 67, value: 14106 }, { count: 61, value: 13500 }] },
-    ],
-  },
-]
-
 function formatWorksheetNumber(value: number) {
   return value === 0 ? '' : value.toLocaleString('en-US', { maximumFractionDigits: 0 })
-}
-
-function formatWorksheetCurrency(value: number) {
-  return value === 0 ? 'R0.00' : `R${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-}
-
-function globalBookValue(values: Array<{ count: number; value: number }>, index: number) {
-  return values[index] ?? { count: 0, value: 0 }
 }
 
 export default function Reports() {
@@ -194,10 +136,6 @@ export default function Reports() {
   )
   const totalBankedRevenue = monthlyPremiumTotals.debitRevenue + monthlyPremiumTotals.persalRevenue
   const totalLostRevenue = monthlyPremiumTotals.debitLostRevenue + monthlyPremiumTotals.persalLostRevenue
-  const persalMonthTotals = globalBookMonths.map((_, monthIndex) =>
-    persalSummaryRows.reduce((sum, row) => sum + row.months[monthIndex], 0)
-  )
-
   async function handleDownload() {
     setDownloading(true)
     setDownloadError('')
@@ -345,8 +283,10 @@ export default function Reports() {
               {reportTabs.find((tab) => tab.value === activeTab)?.label}
             </CardTitle>
             <CardDescription>
-              Download an Excel workbook using live operations data for {selectedPeriodLabel}.
-              Workbook previews show illustrative layout values, not live totals.
+              {activeTab === 'global-book'
+                ? `Read-only reporting from imported historical LifeSaver registers for ${selectedPeriodLabel}.`
+                : <>Download an Excel workbook using live operations data for {selectedPeriodLabel}.
+                  Workbook previews show illustrative layout values, not live totals.</>}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -434,159 +374,7 @@ export default function Reports() {
             </Tabs.Content>
 
             <Tabs.Content className="min-w-0" value="global-book">
-            <p className="mb-3 text-sm text-gray-500">Scroll inside each table to view all columns.</p>
-            <div id="global-book-preview" className="mb-6 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-              <div className="border-b border-gray-200 bg-gray-50 px-6 py-4">
-                <p className="text-xs font-semibold uppercase tracking-[0.25em] text-primary">Global Book Page</p>
-                <h3 className="mt-1 text-lg font-bold text-gray-900">Persal Monthly Summary</h3>
-                <p className="mt-1 text-sm text-gray-500">Q-Link, Netcash, total book, premiums, and average premium rows across Jan-26 to Dec-26.</p>
-              </div>
-              <div role="region" aria-label="Persal Monthly Summary table" tabIndex={0} className="max-w-full overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
-                <table className="min-w-[1280px] w-full border-collapse text-sm">
-                  <thead className="bg-gray-50 text-xs font-bold uppercase tracking-wide text-gray-600">
-                    <tr>
-                      <th className="border-b border-gray-200 px-4 py-3 text-left">Code</th>
-                      <th className="border-b border-gray-200 px-4 py-3 text-left">Description</th>
-                      {globalBookMonths.map((month) => (
-                        <th key={month} className="border-b border-gray-200 px-4 py-3 text-right">{month}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {persalSummaryRows.map((row) => (
-                      <tr key={row.code} className="border-b border-gray-100 hover:bg-gray-50">
-                        <td className="px-4 py-3 font-semibold text-gray-900">{row.code}</td>
-                        <td className="px-4 py-3 text-gray-700">{row.description}</td>
-                        {row.months.map((value, index) => (
-                          <td key={`${row.code}-${globalBookMonths[index]}`} className="px-4 py-3 text-right text-gray-700">{formatWorksheetNumber(value) || '-'}</td>
-                        ))}
-                      </tr>
-                    ))}
-                    <tr className="border-t-2 border-gray-300 bg-gray-50 font-semibold text-gray-900">
-                      <td className="px-4 py-3" colSpan={2}>Q-Link Total</td>
-                      {persalMonthTotals.map((value, index) => (
-                        <td key={`persal-total-${globalBookMonths[index]}`} className="px-4 py-3 text-right">{formatWorksheetNumber(value) || '-'}</td>
-                      ))}
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-
-              <div role="region" aria-label="Global Book breakdown table" tabIndex={0} className="max-w-full overflow-x-auto border-t border-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
-                {globalBookSections.map((section) => {
-                  const monthlyCounts = globalBookMonths.map((_, monthIndex) =>
-                    section.rows.reduce((sum, row) => sum + globalBookValue(row.values, monthIndex).count, 0)
-                  )
-                  const monthlyValues = globalBookMonths.map((_, monthIndex) =>
-                    section.rows.reduce((sum, row) => sum + globalBookValue(row.values, monthIndex).value, 0)
-                  )
-                  return (
-                    <table key={section.title} className="min-w-[1680px] w-full border-collapse text-sm">
-                      <thead>
-                        <tr className="bg-gray-100 text-xs font-bold uppercase tracking-wide text-gray-700">
-                          <th className="border-b border-gray-200 px-4 py-3 text-left">{section.title}</th>
-                          {globalBookMonths.map((month) => (
-                            <th key={`${section.title}-${month}`} className="border-b border-gray-200 px-4 py-3 text-center" colSpan={2}>{month}</th>
-                          ))}
-                        </tr>
-                        <tr className="bg-gray-50 text-xs font-bold uppercase tracking-wide text-gray-500">
-                          <th className="border-b border-gray-200 px-4 py-3 text-left">Product</th>
-                          {globalBookMonths.map((month) => (
-                            <Fragment key={`${section.title}-${month}-headers`}>
-                              <th key={`${section.title}-${month}-count`} className="border-b border-gray-200 px-4 py-3 text-right">Count</th>
-                              <th key={`${section.title}-${month}-value`} className="border-b border-gray-200 px-4 py-3 text-right">Value</th>
-                            </Fragment>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {section.rows.map((row, rowIndex) => (
-                          <tr key={`${section.title}-${row.product}-${rowIndex}`} className="border-b border-gray-100 hover:bg-gray-50">
-                            <td className="px-4 py-3 text-gray-900">{row.product}</td>
-                            {globalBookMonths.map((month, monthIndex) => {
-                              const value = globalBookValue(row.values, monthIndex)
-                              return (
-                                <Fragment key={`${section.title}-${row.product}-${month}`}>
-                                  <td key={`${section.title}-${row.product}-${month}-count`} className="px-4 py-3 text-right text-gray-700">{formatWorksheetNumber(value.count) || '-'}</td>
-                                  <td key={`${section.title}-${row.product}-${month}-value`} className="px-4 py-3 text-right text-primary">{formatWorksheetCurrency(value.value)}</td>
-                                </Fragment>
-                              )
-                            })}
-                          </tr>
-                        ))}
-                        <tr className="border-t-2 border-gray-300 bg-gray-50 font-semibold text-gray-900">
-                          <td className="px-4 py-3">Total Book & Premiums</td>
-                          {globalBookMonths.map((month, monthIndex) => (
-                            <Fragment key={`${section.title}-${month}-totals`}>
-                              <td key={`${section.title}-${month}-total-count`} className="px-4 py-3 text-right">{formatWorksheetNumber(monthlyCounts[monthIndex]) || '-'}</td>
-                              <td key={`${section.title}-${month}-total-value`} className="px-4 py-3 text-right text-primary">{formatWorksheetCurrency(monthlyValues[monthIndex])}</td>
-                            </Fragment>
-                          ))}
-                        </tr>
-                        <tr className="border-b border-gray-100 text-gray-700">
-                          <td className="px-4 py-3 font-medium">Average Premiums</td>
-                          {globalBookMonths.map((month, monthIndex) => (
-                            <Fragment key={`${section.title}-${month}-averages`}>
-                              <td key={`${section.title}-${month}-average-count`} className="px-4 py-3 text-right"></td>
-                              <td key={`${section.title}-${month}-average-value`} className="px-4 py-3 text-right text-primary">
-                                {monthlyCounts[monthIndex] ? formatWorksheetCurrency(monthlyValues[monthIndex] / monthlyCounts[monthIndex]) : '—'}
-                              </td>
-                            </Fragment>
-                          ))}
-                        </tr>
-                      </tbody>
-                    </table>
-                  )
-                })}
-              </div>
-
-              <div role="region" aria-label="Global Book totals table" tabIndex={0} className="max-w-full overflow-x-auto border-t-2 border-gray-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
-                <table className="min-w-[1680px] w-full border-collapse text-sm">
-                  <tbody>
-                    <tr className="bg-gray-900 font-semibold text-white">
-                      <td className="px-4 py-3 text-left">Total</td>
-                      {globalBookMonths.map((month, monthIndex) => {
-                        const count = globalBookSections.reduce(
-                          (sum, section) => sum + section.rows.reduce((rowSum, row) => rowSum + globalBookValue(row.values, monthIndex).count, 0),
-                          0
-                        )
-                        const value = globalBookSections.reduce(
-                          (sum, section) => sum + section.rows.reduce((rowSum, row) => rowSum + globalBookValue(row.values, monthIndex).value, 0),
-                          0
-                        )
-                        return (
-                          <Fragment key={`global-total-${month}`}>
-                            <td key={`global-total-${month}-count`} className="px-4 py-3 text-right">{formatWorksheetNumber(count) || '-'}</td>
-                            <td key={`global-total-${month}-value`} className="px-4 py-3 text-right">{formatWorksheetCurrency(value)}</td>
-                          </Fragment>
-                        )
-                      })}
-                    </tr>
-                    <tr className="bg-gray-50 font-semibold text-gray-900">
-                      <td className="px-4 py-3 text-left">Total Book & Premiums</td>
-                      {globalBookMonths.map((month, monthIndex) => {
-                        const count = globalBookSections.reduce(
-                          (sum, section) => sum + section.rows.reduce((rowSum, row) => rowSum + globalBookValue(row.values, monthIndex).count, 0),
-                          0
-                        )
-                        const value = globalBookSections.reduce(
-                          (sum, section) => sum + section.rows.reduce((rowSum, row) => rowSum + globalBookValue(row.values, monthIndex).value, 0),
-                          0
-                        )
-                        return (
-                          <Fragment key={`global-book-${month}`}>
-                            <td key={`global-book-${month}-count`} className="px-4 py-3 text-right">{formatWorksheetNumber(count) || '-'}</td>
-                            <td key={`global-book-${month}-value`} className="px-4 py-3 text-right text-primary">{formatWorksheetCurrency(value)}</td>
-                          </Fragment>
-                        )
-                      })}
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {operationsDownloadButton('global-book', 'Global Book')}
+              <GlobalBookReport year={reportYear} month={reportMonth} />
             </Tabs.Content>
           </CardContent>
         </Card>

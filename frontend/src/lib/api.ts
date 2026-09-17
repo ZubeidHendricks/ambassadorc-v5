@@ -707,6 +707,67 @@ export interface OperationsReportPeriod {
   month?: number
 }
 
+export interface GlobalBookPreview {
+  source: 'historical-registers'
+  year: number
+  month: number | null
+  months: Array<{ key: string; label: string }>
+  imports: Array<{
+    id: number
+    registerType: string
+    sourceName: string
+    dataRows: number
+  }>
+  sourceSheets: Array<{
+    importId: number
+    sheet: string
+    dataRows: number
+  }>
+  dataRows: number
+  monthly: Array<{
+    month: string
+    recordedRows: number
+    blankRows: number
+    missingColumnRows: number
+  }>
+  statusRows: Array<{
+    collectionMethod: string
+    status: string
+    counts: Record<string, number>
+  }>
+  productRows: Array<{
+    registerType: string
+    product: string
+    counts: Record<string, number>
+    premiumTotals: Record<string, string | null>
+    grPremiumTotals: Record<string, string | null>
+  }>
+  premiumCoverage: Array<{
+    month: string
+    premiumUsableRows: number
+    premiumMissingRows: number
+    premiumInvalidRows: number
+    grPremiumUsableRows: number
+    grPremiumMissingRows: number
+    grPremiumInvalidRows: number
+  }>
+  warnings: string[]
+  generatedAt: string
+}
+
+export async function getGlobalBookPreview(
+  period: { year: number; month?: number },
+  signal?: AbortSignal,
+) {
+  const params = new URLSearchParams({ year: String(period.year) })
+  if (period.month) params.set('month', String(period.month))
+  const res = await request<GlobalBookPreview>(
+    `/reports/operations/global-book/preview?${params.toString()}`,
+    { signal },
+  )
+  return res.data!
+}
+
 const operationsReportFileNames: Record<OperationsReportType, string> = {
   'export-status': 'Export_Status_Report',
   'monthly-premium': 'Monthly_Premium_Report',

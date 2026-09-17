@@ -83,29 +83,39 @@ const reportLayouts = {
     ],
   },
   globalBook: {
-    sheets: (year) => {
-      const monthNames = Array.from({ length: 12 }, (_, index) =>
-        new Date(year, index, 1).toLocaleString('en-ZA', { month: 'short' })
-      )
-      return [
-        {
-          name: 'GLOBAL BOOK',
-          headers: ['Code', 'Description', ...monthNames, 'Total', 'Total Premium'],
-        },
-        {
-          name: 'Product Monthly Book',
-          headers: ['Product', ...monthNames, 'Total', 'Total Premium'],
-        },
-        {
-          name: 'Status Dictionary',
-          headers: ['Group', 'Label', 'Stage', 'Action', 'Examples', 'Description'],
-        },
-        {
-          name: 'Report Metadata',
-          headers: ['Field', 'Value'],
-        },
-      ]
-    },
+    sheets: [
+      {
+        name: 'Monthly Statuses',
+        headers: ['Collection Method (source)', 'Raw Status (source)'],
+      },
+      {
+        name: 'Products and Premiums',
+        headers: ['Register Type', 'Product (source)'],
+      },
+      {
+        name: 'Coverage',
+        headers: [
+          'Month',
+          'Recorded status rows',
+          'Blank status rows',
+          'Missing month column rows',
+          'PREMIUM usable',
+          'PREMIUM missing',
+          'PREMIUM invalid',
+          'GR PREMIUM usable',
+          'GR PREMIUM missing',
+          'GR PREMIUM invalid',
+        ],
+      },
+      {
+        name: 'Source Archive',
+        headers: ['Import ID', 'Register Type', 'Source Name', 'DATA rows'],
+      },
+      {
+        name: 'Report Notes',
+        headers: ['Field', 'Value'],
+      },
+    ],
   },
 }
 
@@ -240,7 +250,7 @@ async function main() {
   await expectWorkbook(token, '/reports/operations/monthly-premium', reportLayouts.monthlyPremium)
   const reportYear = new Date().getFullYear()
   await expectWorkbook(token, `/reports/operations/global-book?year=${reportYear}`, {
-    sheets: reportLayouts.globalBook.sheets(reportYear),
+    sheets: reportLayouts.globalBook.sheets,
   })
 
   console.log('FoxPro operations API smoke checks passed')
