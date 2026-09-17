@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { BarChart3, ChevronDown, Database, Lightbulb, TableProperties } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { tabListClassName, tabTriggerClassName } from '@/components/ui/tabs'
+import { cn } from '@/lib/utils'
 import type { RegisterAiAnswer, RegisterAiChartSpec, RegisterAiTableSpec } from '@/lib/api'
 
 const chartColors = ['#0067C0', '#0AB3CC', '#8264E3', '#D6803B']
@@ -42,9 +43,9 @@ function TrustedChart({ chart, table }: { chart: RegisterAiChartSpec; table: Reg
   return <section className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h3 className="font-semibold text-slate-900">{chart.title}</h3><p className="mt-1 text-xs text-slate-600">{chart.scope}{chart.period ? ` · ${chart.period}` : ''} · {chart.unit === 'ZAR' ? 'South African rand' : 'Rows'}</p></div>
-      <div className="flex rounded-lg border border-slate-200 bg-white p-0.5" role="group" aria-label={`View ${chart.title} as chart or table`}>
-        <Button type="button" size="sm" variant={view === 'chart' ? 'default' : 'ghost'} onClick={() => setView('chart')}><BarChart3 className="h-3.5 w-3.5" />Chart</Button>
-        <Button type="button" size="sm" variant={view === 'table' ? 'default' : 'ghost'} onClick={() => setView('table')}><TableProperties className="h-3.5 w-3.5" />Table</Button>
+      <div className={cn(tabListClassName, 'w-full sm:w-auto')} role="group" aria-label={`View ${chart.title} as chart or table`}>
+        <button type="button" aria-pressed={view === 'chart'} className={cn(tabTriggerClassName(view === 'chart'), 'flex-1 sm:flex-none')} onClick={() => setView('chart')}><BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />Chart</button>
+        <button type="button" aria-pressed={view === 'table'} className={cn(tabTriggerClassName(view === 'table'), 'flex-1 sm:flex-none')} onClick={() => setView('table')}><TableProperties className="h-3.5 w-3.5" aria-hidden="true" />Table</button>
       </div>
     </div>
     {view === 'table' ? <div className="mt-4"><EvidenceTable table={table} /></div> : <div className="mt-4 h-72 min-w-0" role="img" aria-label={`${chart.title}. Use the table toggle for an accessible data table.`}>

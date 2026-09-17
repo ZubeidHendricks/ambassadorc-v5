@@ -1,9 +1,11 @@
 import { useState, useEffect, useCallback } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, CheckCircle, Clock, XCircle } from 'lucide-react'
+import { AlertTriangle, CheckCircle, Clock, ListFilter, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { tabListClassName, tabTriggerClassName } from '@/components/ui/tabs'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { getQAItems, submitQAVerdict, type QAItem, type PaginationInfo } from '@/lib/api'
+import { cn } from '@/lib/utils'
 
 const PAGE_SIZE = 20
 
@@ -91,17 +93,20 @@ export default function QualityAssurance() {
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2">
+      <div className={tabListClassName} role="group" aria-label="Quality assurance status filter">
         {filters.map((f) => (
           <button
+            type="button"
             key={f}
             onClick={() => setFilter(f)}
-            className={`rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
-              filter === f
-                ? 'bg-primary text-white'
-                : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-            }`}
+            aria-pressed={filter === f}
+            className={cn(tabTriggerClassName(filter === f), 'flex-1 sm:flex-none')}
           >
+            {f === 'pending' ? <Clock className="h-4 w-4" aria-hidden="true" /> :
+              f === 'passed' ? <CheckCircle className="h-4 w-4" aria-hidden="true" /> :
+                f === 'repair' ? <AlertTriangle className="h-4 w-4" aria-hidden="true" /> :
+                  f === 'failed' ? <XCircle className="h-4 w-4" aria-hidden="true" /> :
+                    <ListFilter className="h-4 w-4" aria-hidden="true" />}
             {f ? f.charAt(0).toUpperCase() + f.slice(1) : 'All'}
           </button>
         ))}

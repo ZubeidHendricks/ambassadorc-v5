@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import * as Tabs from '@radix-ui/react-tabs'
+import { Tabs, TabsContent, TabsList, TabsTrigger, tabListClassName, tabTriggerClassName } from '@/components/ui/tabs'
 import { Link, useSearchParams } from 'react-router-dom'
 import { getSales, updateSaleStatus, getProducts, captureSale, type Sale, type Product, type PaginationInfo, type CaptureSalePayload } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
@@ -135,14 +135,14 @@ export default function Sales() {
        </label>
        {productError && <p role="alert" className="text-sm text-error">{productError}</p>}
      </div>
-     <Tabs.Root value={tab} onValueChange={changeTab} className="min-w-0">
-       <Tabs.List aria-label="Sales sections" className="sales-tablist mb-5 flex min-w-0 max-w-full overflow-x-auto rounded-xl p-1">
-         {salesTabs.map((salesTab) => <Tabs.Trigger key={salesTab.value} value={salesTab.value} className="sales-tab min-w-0 shrink-0 rounded-lg px-4 py-2.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary">{salesTab.label}</Tabs.Trigger>)}
-       </Tabs.List>
-       <Tabs.Content value="dashboard" className="min-w-0"><SalesDashboard sales={summary} loading={summaryLoading} error={summaryError} agentFilter={agentFilter} onAgentFilter={setAgentFilter} /></Tabs.Content>
-       <Tabs.Content value="capture" className="min-w-0"><SalesCapture form={form} products={products} validation={validation} stage={stage} status={status} message={message} capturing={capturing} attribution={leadId ? { id: leadId, name: params.get('name'), contact: params.get('contact') } : null} onChange={change} onSubmitSale={submitSale} onEdit={() => { setStage('capture'); setStatus('Draft'); setMessage('Make corrections, then submit the sale again.') }} onSubmitValidation={submitValidation} onClear={clearLead} /></Tabs.Content>
-       <Tabs.Content value="pipeline" className="min-w-0"><SalesPipeline sales={sales} view={view} setView={setView} pagination={pagination} setPage={setPage} loading={loading} error={error} onStatus={changeStatus} /></Tabs.Content>
-     </Tabs.Root>
+     <Tabs value={tab} onValueChange={changeTab} className="min-w-0">
+       <TabsList aria-label="Sales sections" className={`${tabListClassName} mb-5`}>
+         {salesTabs.map((salesTab) => <TabsTrigger key={salesTab.value} value={salesTab.value} className={tabTriggerClassName(tab === salesTab.value)}>{salesTab.label}</TabsTrigger>)}
+       </TabsList>
+       <TabsContent value="dashboard" className="min-w-0"><SalesDashboard sales={summary} loading={summaryLoading} error={summaryError} agentFilter={agentFilter} onAgentFilter={setAgentFilter} /></TabsContent>
+       <TabsContent value="capture" className="min-w-0"><SalesCapture form={form} products={products} validation={validation} stage={stage} status={status} message={message} capturing={capturing} attribution={leadId ? { id: leadId, name: params.get('name'), contact: params.get('contact') } : null} onChange={change} onSubmitSale={submitSale} onEdit={() => { setStage('capture'); setStatus('Draft'); setMessage('Make corrections, then submit the sale again.') }} onSubmitValidation={submitValidation} onClear={clearLead} /></TabsContent>
+       <TabsContent value="pipeline" className="min-w-0"><SalesPipeline sales={sales} view={view} setView={setView} pagination={pagination} setPage={setPage} loading={loading} error={error} onStatus={changeStatus} /></TabsContent>
+     </Tabs>
    </div>
  )
 }

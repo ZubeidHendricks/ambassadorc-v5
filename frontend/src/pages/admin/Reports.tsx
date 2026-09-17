@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
-import * as Tabs from '@radix-ui/react-tabs'
+import { Tabs, TabsContent, TabsList, TabsTrigger, tabListClassName, tabTriggerClassName } from '@/components/ui/tabs'
 import { downloadEarningsReport, downloadOperationsReport, type OperationsReportType } from '@/lib/api'
 import {
   Card,
@@ -185,19 +185,19 @@ export default function Reports() {
         </p>
       </div>
 
-      <Tabs.Root className="min-w-0" value={activeTab} onValueChange={(value) => {
+      <Tabs className="min-w-0" value={activeTab} onValueChange={(value) => {
         const next = new URLSearchParams(searchParams)
         next.set('tab', value)
         setSearchParams(next)
       }}>
-        <Tabs.List aria-label="Operations export reports" className="mb-6 grid grid-cols-2 gap-1 rounded-xl border bg-gray-100 p-1 sm:grid-cols-4">
+        <TabsList aria-label="Operations export reports" className={`${tabListClassName} mb-6`}>
           {reportTabs.map(({ value, label, icon: Icon }) => (
-            <Tabs.Trigger key={value} value={value} className="flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-gray-600 transition-colors hover:text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary data-[state=active]:bg-white data-[state=active]:text-primary data-[state=active]:shadow-sm">
+            <TabsTrigger key={value} value={value} className={tabTriggerClassName(activeTab === value)}>
               <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
               {label}
-            </Tabs.Trigger>
+            </TabsTrigger>
           ))}
-        </Tabs.List>
+        </TabsList>
 
         <div className="mb-6 rounded-xl border border-gray-200 bg-gray-50 p-4">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -222,7 +222,7 @@ export default function Reports() {
         {downloadError && <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{downloadError}</div>}
 
       <div className="grid min-w-0 gap-6">
-        <Tabs.Content className="min-w-0" value="activation-ledger">
+        <TabsContent className="min-w-0" value="activation-ledger">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -274,7 +274,7 @@ export default function Reports() {
             </Button>
           </CardContent>
         </Card>
-        </Tabs.Content>
+        </TabsContent>
 
         <Card className="min-w-0" hidden={activeTab === 'activation-ledger'}>
           <CardHeader>
@@ -290,16 +290,16 @@ export default function Reports() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <Tabs.Content value="export-status" className="space-y-6">
+            <TabsContent value="export-status" className="space-y-6">
               <div className="rounded-lg border bg-emerald-50 p-6">
                 <Gauge className="mx-auto mb-1 h-5 w-5 text-emerald-600" />
                 <p className="text-center text-sm font-semibold text-emerald-700">Export Status Workbook</p>
                 <p className="mt-2 text-center text-sm text-gray-600">FoxPro groups, raw statuses, and the status dictionary for the selected reporting period.</p>
               </div>
               {operationsDownloadButton('export-status', 'Export Status')}
-            </Tabs.Content>
+            </TabsContent>
 
-            <Tabs.Content className="min-w-0" value="monthly-premium">
+            <TabsContent className="min-w-0" value="monthly-premium">
             <p className="mb-3 text-sm text-gray-500">Scroll inside the table to view all columns.</p>
             <div id="monthly-premium-preview" className="mb-6 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
               <div className="border-b border-gray-200 bg-gray-50 px-6 py-4">
@@ -371,15 +371,15 @@ export default function Reports() {
             </div>
 
             {operationsDownloadButton('monthly-premium', 'Monthly Premium')}
-            </Tabs.Content>
+            </TabsContent>
 
-            <Tabs.Content className="min-w-0" value="global-book">
+            <TabsContent className="min-w-0" value="global-book">
               <GlobalBookReport year={reportYear} month={reportMonth} />
-            </Tabs.Content>
+            </TabsContent>
           </CardContent>
         </Card>
       </div>
-      </Tabs.Root>
+      </Tabs>
     </div>
   )
 }

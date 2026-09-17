@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import * as Tabs from '@radix-ui/react-tabs'
+import { Tabs, TabsContent, TabsList, TabsTrigger, tabListClassName, tabTriggerClassName } from '@/components/ui/tabs'
 import { Send, MessageSquare, Users, Clock, MessageCircle, CheckCircle2, AlertCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/status-badge'
@@ -19,9 +19,6 @@ import {
   type SmsRecord,
 } from '@/lib/api'
 import { cn } from '@/lib/utils'
-
-const tabTriggerClass =
-  'px-4 py-2.5 text-sm font-medium text-gray-500 data-[state=active]:text-primary data-[state=active]:border-b-2 data-[state=active]:border-primary hover:text-gray-700 transition-colors'
 
 // ── WhatsApp preview renderer ──────────────────────────────────────────────
 // Converts the *bold* and newline formatting from the backend template body
@@ -385,41 +382,41 @@ export default function SmsCenter() {
         </p>
       </div>
 
-      <Tabs.Root defaultValue="whatsapp">
-        <Tabs.List className="flex overflow-x-auto border-b border-gray-200">
-          <Tabs.Trigger value="whatsapp" className={tabTriggerClass}>
+      <Tabs defaultValue="whatsapp">
+        <TabsList className={tabListClassName}>
+          <TabsTrigger value="whatsapp" className={tabTriggerClassName(false)}>
             <span className="flex items-center gap-2">
               <MessageCircle className="h-4 w-4" />
               WhatsApp
             </span>
-          </Tabs.Trigger>
-          <Tabs.Trigger value="compose" className={tabTriggerClass}>
+          </TabsTrigger>
+          <TabsTrigger value="compose" className={tabTriggerClassName(false)}>
             <span className="flex items-center gap-2">
               <MessageSquare className="h-4 w-4" />
               SMS Compose
             </span>
-          </Tabs.Trigger>
-          <Tabs.Trigger value="bulk" className={tabTriggerClass}>
+          </TabsTrigger>
+          <TabsTrigger value="bulk" className={tabTriggerClassName(false)}>
             <span className="flex items-center gap-2">
               <Users className="h-4 w-4" />
               Bulk SMS
             </span>
-          </Tabs.Trigger>
-          <Tabs.Trigger value="history" className={tabTriggerClass}>
+          </TabsTrigger>
+          <TabsTrigger value="history" className={tabTriggerClassName(false)}>
             <span className="flex items-center gap-2">
               <Clock className="h-4 w-4" />
               History ({history.length})
             </span>
-          </Tabs.Trigger>
-        </Tabs.List>
+          </TabsTrigger>
+        </TabsList>
 
         {/* WhatsApp Tab */}
-        <Tabs.Content value="whatsapp" className="mt-6">
+        <TabsContent value="whatsapp" className="mt-6">
           <WhatsAppTab />
-        </Tabs.Content>
+        </TabsContent>
 
         {/* Single SMS Compose Tab */}
-        <Tabs.Content value="compose" className="mt-6">
+        <TabsContent value="compose" className="mt-6">
           <div className="max-w-lg rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
             <form onSubmit={handleSendSingle} className="space-y-4">
               <div>
@@ -469,10 +466,10 @@ export default function SmsCenter() {
               </Button>
             </form>
           </div>
-        </Tabs.Content>
+        </TabsContent>
 
         {/* Bulk SMS Tab */}
-        <Tabs.Content value="bulk" className="mt-6">
+        <TabsContent value="bulk" className="mt-6">
           <div className="max-w-lg rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
             <form onSubmit={handleSendBulk} className="space-y-4">
               <div>
@@ -549,10 +546,10 @@ export default function SmsCenter() {
               </div>
             </form>
           </div>
-        </Tabs.Content>
+        </TabsContent>
 
         {/* History Tab */}
-        <Tabs.Content value="history" className="mt-6">
+        <TabsContent value="history" className="mt-6">
           <div className="space-y-6">
 
             {/* WhatsApp message history from UltraMsg */}
@@ -634,8 +631,8 @@ export default function SmsCenter() {
               />
             </div>
           </div>
-        </Tabs.Content>
-      </Tabs.Root>
+        </TabsContent>
+      </Tabs>
     </div>
   )
 }

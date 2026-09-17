@@ -6,6 +6,8 @@ A unified insurance management platform for South African insurance operations. 
 
 ## Architecture
 
+- **UI convention**: Operations Exports is the reference for tab styling throughout the app. Use the shared tab components/helpers for section and view switchers; preserve each page's existing routes, state, and access rules. Daily Activities groups Daily Export, Provider Feedback, and Master Records.
+
 - **Frontend**: React 19 + Vite + TypeScript + Tailwind CSS 4 (port 5000 in dev)
 - **Backend**: Node.js + Express + TypeScript + Prisma ORM (port 3001 in dev)
 - **Database**: PostgreSQL (Replit managed)

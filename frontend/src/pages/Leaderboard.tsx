@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
-import { Trophy, Medal, Crown, Star, TrendingUp, Users } from 'lucide-react'
+import { Trophy, Medal, Crown, Star, TrendingUp, Users, CalendarDays, CalendarRange } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getLeaderboard, type LeaderboardEntry } from '@/lib/api'
+import { tabListClassName, tabTriggerClassName } from '@/components/ui/tabs'
 
 const tierColors: Record<string, { bg: string; text: string; dot: string }> = {
   Diamond: { bg: 'bg-blue-50', text: 'text-blue-700', dot: 'bg-blue-500' },
@@ -34,18 +35,18 @@ export default function Leaderboard() {
             Ranked by successful policy activations and activation-ledger earnings.
           </p>
         </div>
-        <div className="inline-flex rounded-xl border border-gray-200 bg-white p-1 shadow-sm">
+        <div className={cn(tabListClassName, 'w-full sm:w-auto')} role="group" aria-label="Leaderboard period">
           {(['all_time', 'this_month', 'this_week'] as TimeFilter[]).map((filter) => (
             <button
+              type="button"
               key={filter}
               onClick={() => setTimeFilter(filter)}
-              className={cn(
-                'rounded-lg px-4 py-2 text-sm font-medium transition-all',
-                timeFilter === filter
-                  ? 'bg-primary text-white shadow-sm'
-                  : 'text-gray-500 hover:text-gray-700'
-              )}
+              aria-pressed={timeFilter === filter}
+              className={cn(tabTriggerClassName(timeFilter === filter), 'flex-1 sm:flex-none')}
             >
+              {filter === 'all_time' ? <Trophy className="h-4 w-4" aria-hidden="true" /> :
+                filter === 'this_month' ? <CalendarDays className="h-4 w-4" aria-hidden="true" /> :
+                  <CalendarRange className="h-4 w-4" aria-hidden="true" />}
               {filter === 'all_time' ? 'All Time' : filter === 'this_month' ? 'This Month' : 'This Week'}
             </button>
           ))}

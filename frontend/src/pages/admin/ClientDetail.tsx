@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import * as Tabs from '@radix-ui/react-tabs'
+import { Tabs, TabsContent, TabsList, TabsTrigger, tabListClassName, tabTriggerClassName } from '@/components/ui/tabs'
 import { ArrowLeft, Phone, Mail, MapPin, FileText } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/status-badge'
@@ -81,9 +81,6 @@ const smsColumns: Column<SmsRecord>[] = [
   { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
   { key: 'sentAt', header: 'Sent', render: (r) => new Date(r.sentAt).toLocaleString('en-ZA') },
 ]
-
-const tabTriggerClass =
-  'px-4 py-2.5 text-sm font-medium text-gray-500 data-[state=active]:text-primary data-[state=active]:border-b-2 data-[state=active]:border-primary hover:text-gray-700 transition-colors'
 
 export default function ClientDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -312,35 +309,35 @@ export default function ClientDetailPage() {
       </Modal>
 
       {/* Tabs */}
-      <Tabs.Root defaultValue="policies">
-        <Tabs.List className="flex border-b border-gray-200">
-          <Tabs.Trigger value="policies" className={tabTriggerClass}>
+      <Tabs defaultValue="policies">
+        <TabsList className={tabListClassName}>
+          <TabsTrigger value="policies" className={tabTriggerClassName(false)}>
             Policies ({policies.length})
-          </Tabs.Trigger>
-          <Tabs.Trigger value="payments" className={tabTriggerClass}>
+          </TabsTrigger>
+          <TabsTrigger value="payments" className={tabTriggerClassName(false)}>
             Payments ({payments.length})
-          </Tabs.Trigger>
-          <Tabs.Trigger value="documents" className={tabTriggerClass}>
+          </TabsTrigger>
+          <TabsTrigger value="documents" className={tabTriggerClassName(false)}>
             Documents ({docs.length})
-          </Tabs.Trigger>
-          <Tabs.Trigger value="communications" className={tabTriggerClass}>
+          </TabsTrigger>
+          <TabsTrigger value="communications" className={tabTriggerClassName(false)}>
             SMS ({sms.length})
-          </Tabs.Trigger>
-        </Tabs.List>
+          </TabsTrigger>
+        </TabsList>
 
-        <Tabs.Content value="policies" className="mt-4">
+        <TabsContent value="policies" className="mt-4">
           <DataTable data={policies} columns={policyColumns} pageSize={10} />
-        </Tabs.Content>
-        <Tabs.Content value="payments" className="mt-4">
+        </TabsContent>
+        <TabsContent value="payments" className="mt-4">
           <DataTable data={payments} columns={paymentColumns} pageSize={10} />
-        </Tabs.Content>
-        <Tabs.Content value="documents" className="mt-4">
+        </TabsContent>
+        <TabsContent value="documents" className="mt-4">
           <DataTable data={docs} columns={docColumns} pageSize={10} />
-        </Tabs.Content>
-        <Tabs.Content value="communications" className="mt-4">
+        </TabsContent>
+        <TabsContent value="communications" className="mt-4">
           <DataTable data={sms} columns={smsColumns} pageSize={10} />
-        </Tabs.Content>
-      </Tabs.Root>
+        </TabsContent>
+      </Tabs>
     </div>
   )
 }

@@ -198,9 +198,39 @@ async function assertExportStatusContent(vite, setRole) {
   const daily = normalizeRenderedText(renderToString(React.createElement(ExportStatus, { view: 'daily-export' })))
   const feedback = normalizeRenderedText(renderToString(React.createElement(ExportStatus, { view: 'provider-feedback' })))
   const master = normalizeRenderedText(renderToString(React.createElement(ExportStatus, { view: 'master-records' })))
-  assertIncludesAll(daily, '/admin/daily-export workflow coverage', ['Daily Export', 'Daily export', 'Provider feedback', 'Master records'])
-  assertIncludesAll(feedback, '/admin/provider-feedback workflow coverage', ['Provider Feedback', 'Daily export', 'Master records'])
-  assertIncludesAll(master, '/admin/master-records workflow coverage', ['Master Records', 'Daily export', 'Provider feedback'])
+  for (const text of [daily, feedback, master]) {
+    assertIncludesAll(text, 'Daily Activities tabs', ['Daily Activities', 'Daily Export', 'Provider Feedback', 'Master Records'])
+  }
+  for (const view of ['daily-export', 'provider-feedback', 'master-records', 'combined']) {
+    const html = renderToString(React.createElement(ExportStatus, { view }))
+    const navigation = html.match(/<nav aria-label="Daily Activities"[\s\S]*?<\/nav>/)?.[0]
+    assert(navigation?.includes('bg-gray-100'), 'Daily Activities should use the shared tab rail')
+    if (view === 'combined') {
+      assert(!navigation.includes('aria-current'), 'Combined legacy page should not falsely select a child')
+    } else {
+      assert(navigation.includes(`href="/admin/${view}" aria-current="page"`), `${view} route tab should be active`)
+    }
+  }
+}
+
+async function assertSharedTabs(vite) {
+  const { Tabs, TabsList, TabsTrigger, TabsContent, tabListClassName, tabTriggerClassName } = await vite.ssrLoadModule('/src/components/ui/tabs.tsx')
+  assert(tabListClassName.includes('flex-wrap'), 'Tabs should wrap on small screens')
+  assert(tabTriggerClassName(true).includes('bg-white'), 'Active tabs should match Operations Exports')
+  for (const selected of ['first', 'second']) {
+    const html = renderToString(React.createElement(Tabs, { value: selected },
+      React.createElement(TabsList, { 'aria-label': 'Shared tab checks' },
+        React.createElement(TabsTrigger, { value: 'first' }, 'First'),
+        React.createElement(TabsTrigger, { value: 'second' }, 'Second'),
+        React.createElement(TabsTrigger, { value: 'disabled', disabled: true }, 'Disabled')),
+      React.createElement(TabsContent, { value: 'first' }, 'First panel content'),
+      React.createElement(TabsContent, { value: 'second' }, 'Second panel content')))
+    assert(html.includes('bg-gray-100'), 'Shared wrappers should apply styling by default')
+    assert(html.includes('aria-selected="true"'), 'Selected tab should be accessible')
+    assert(html.includes('disabled=""'), 'Disabled tabs should remain disabled')
+    assert(html.includes(selected === 'first' ? 'First panel content' : 'Second panel content'), 'Selected panel should render')
+    assert(!html.includes(selected === 'first' ? 'Second panel content' : 'First panel content'), 'Inactive panel content should remain unmounted')
+  }
 }
 
 async function assertPremiumIncreaseContent(vite, setRole) {
@@ -337,6 +367,7 @@ async function main() {
     ])
     const setRole = (role) => authModule.setSmokeUser({ ...smokeUserBase, role })
     await assertRoleNavigation(sections)
+    await assertSharedTabs(vite)
     await assertSalesTabNavigation(vite)
     await assertDashboardContent(vite, setRole)
     await assertSalesAgentContent(vite, setRole)

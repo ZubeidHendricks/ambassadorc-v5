@@ -6,11 +6,14 @@ import {
   CheckCircle2,
   Download,
   FileDown,
+  FileCheck2,
+  Database,
   Loader2,
   RefreshCw,
   XCircle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { tabListClassName, tabTriggerClassName } from '@/components/ui/tabs'
 import { useAuth } from '@/context/AuthContext'
 import {
   commitExportFeedback,
@@ -519,16 +522,13 @@ export default function ExportStatus({ view = 'combined' }: { view?: 'daily-expo
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-primary">LifeSaver daily processing</p>
-          <h1 className="text-2xl font-bold">{view === 'daily-export' ? 'Daily Export' : view === 'provider-feedback' ? 'Provider Feedback' : view === 'master-records' ? 'Master Records' : 'Export & provider operations'}</h1>
+          <h1 className="text-2xl font-bold">{view === 'combined' ? 'Export & provider operations' : 'Daily Activities'}</h1>
             <p className="max-w-3xl text-sm text-gray-600">
             QA-passed sales create downloadable call files. Provider <b>SUCCESS</b> is processing
             feedback only: it does not activate a policy or create earnings.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link to="/admin/daily-export" className="rounded border px-3 py-2 text-sm font-medium">Daily export</Link>
-          <Link to="/admin/provider-feedback" className="rounded border px-3 py-2 text-sm font-medium">Provider feedback</Link>
-          <Link to="/admin/master-records" className="rounded border px-3 py-2 text-sm font-medium">Master records</Link>
           {(view === 'daily-export' || view === 'combined') && <Button
             onClick={() => void runExport()}
             disabled={isBusy || loading || Boolean(loadError)}
@@ -551,6 +551,12 @@ export default function ExportStatus({ view = 'combined' }: { view?: 'daily-expo
           </Button>
         </div>
       </header>
+
+      <nav aria-label="Daily Activities" className={tabListClassName}>
+        <Link to="/admin/daily-export" aria-current={view === 'daily-export' ? 'page' : undefined} className={tabTriggerClassName(view === 'daily-export')}><FileCheck2 className="h-4 w-4 shrink-0" aria-hidden="true" />Daily Export</Link>
+        <Link to="/admin/provider-feedback" aria-current={view === 'provider-feedback' ? 'page' : undefined} className={tabTriggerClassName(view === 'provider-feedback')}><FileDown className="h-4 w-4 shrink-0" aria-hidden="true" />Provider Feedback</Link>
+        <Link to="/admin/master-records" aria-current={view === 'master-records' ? 'page' : undefined} className={tabTriggerClassName(view === 'master-records')}><Database className="h-4 w-4 shrink-0" aria-hidden="true" />Master Records</Link>
+      </nav>
 
       {notice && <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} />}
       <p className="rounded border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">

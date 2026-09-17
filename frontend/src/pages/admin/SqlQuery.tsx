@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { Database, Play, ChevronRight, Clock, Table2, Search, X, Loader2, AlertCircle, Download, Copy, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { tabListClassName, tabTriggerClassName } from '@/components/ui/tabs'
+import { cn } from '@/lib/utils'
 
 const API_BASE = '/api'
 
@@ -209,17 +211,18 @@ export default function SqlQuery() {
       {/* Left panel: schema / presets / history */}
       <div className="w-72 shrink-0 flex flex-col border-r border-gray-200 bg-white overflow-hidden">
         {/* Tabs */}
-        <div className="flex border-b border-gray-200">
+        <div className={cn(tabListClassName, 'm-2 mb-0 flex-nowrap')} role="group" aria-label="SQL query resources">
           {(['presets', 'schema', 'history'] as const).map(tab => (
             <button
+              type="button"
               key={tab}
               onClick={() => setActiveTab(tab)}
-              className={`flex-1 py-2.5 text-xs font-semibold capitalize transition-colors ${
-                activeTab === tab
-                  ? 'border-b-2 border-primary text-primary'
-                  : 'text-gray-400 hover:text-gray-600'
-              }`}
+              aria-pressed={activeTab === tab}
+              className={cn(tabTriggerClassName(activeTab === tab), 'min-w-0 flex-1 px-2 text-xs capitalize')}
             >
+              {tab === 'presets' ? <Play className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> :
+                tab === 'schema' ? <Database className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> :
+                  <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
               {tab}
             </button>
           ))}

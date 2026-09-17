@@ -5,6 +5,8 @@ import {
   Activity, Server, GitMerge, RotateCcw, BookmarkCheck,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { tabListClassName, tabTriggerClassName } from '@/components/ui/tabs'
+import { cn } from '@/lib/utils'
 
 const API_BASE = '/api'
 function getToken() { return localStorage.getItem('ambassador_token') }
@@ -211,10 +213,15 @@ export default function SyncDashboard() {
       <div className="flex flex-1 overflow-hidden">
         {/* Left panel */}
         <div className="w-80 shrink-0 flex flex-col border-r border-gray-200 bg-white overflow-hidden">
-          <div className="flex border-b border-gray-200">
+          <div className={cn(tabListClassName, 'm-2 mb-0 grid grid-cols-2')} role="group" aria-label="Sync dashboard sections">
             {(['tables', 'checkpoints', 'history', 'lastResult'] as const).map(tab => (
-              <button key={tab} onClick={() => setActiveTab(tab)}
-                className={`flex-1 py-2.5 text-[10px] font-semibold capitalize transition-colors ${activeTab === tab ? 'border-b-2 border-primary text-primary' : 'text-gray-400 hover:text-gray-600'}`}>
+              <button type="button" key={tab} onClick={() => setActiveTab(tab)}
+                aria-pressed={activeTab === tab}
+                className={cn(tabTriggerClassName(activeTab === tab), 'min-w-0 px-1 text-[10px] capitalize')}>
+                {tab === 'tables' ? <Table2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> :
+                  tab === 'checkpoints' ? <BookmarkCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> :
+                    tab === 'history' ? <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> :
+                      <Activity className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
                 {tab === 'lastResult' ? 'Results' : tab === 'checkpoints' ? 'Progress' : tab}
               </button>
             ))}
