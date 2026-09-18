@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { type HistoricalRegisterDetail } from '@/lib/api'
 
 function cellText(value: unknown): string {
@@ -98,6 +99,32 @@ export function RegisterDetail({
         <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
           {detail.linkageNotice}
         </p>
+        <Tabs key={detail.id} defaultValue="overview" className="mt-5">
+          <TabsList aria-label="Record detail sections" className="mb-4">
+            <TabsTrigger value="overview">
+              Overview{detail.validationFlags?.length ? ` · ${detail.validationFlags.length} warnings` : ''}
+            </TabsTrigger>
+            <TabsTrigger value="monthly">Monthly history</TabsTrigger>
+            <TabsTrigger value="source">Original source cells</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="overview">
+            <h3 className="font-semibold text-[#1e3854]">Record overview</h3>
+            <dl className="mt-3 grid gap-4 rounded-xl border border-slate-200 bg-white p-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+              {[
+                ['Register', detail.registerType === 'LIFESAVER_24' ? 'LifeSaver 24' : 'Legal'],
+                ['Source workbook', detail.sourceName],
+                ['Source sheet', detail.sourceSheet],
+                ['Sheet visibility', detail.sourceSheetState],
+                ['Source row', String(detail.sourceRowNumber)],
+                ['Row classification', detail.rowKind],
+              ].map(([label, value]) => (
+                <div key={label} className="min-w-0">
+                  <dt className="text-xs font-medium text-slate-500">{label}</dt>
+                  <dd className="mt-1 break-words text-slate-800">{value}</dd>
+                </div>
+              ))}
+            </dl>
         {detail.clientCandidate && (
           <p className="mt-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-950">
             Read-only exact client-ID candidate: #{detail.clientCandidate.id} {detail.clientCandidate.firstName}{' '}
@@ -114,7 +141,12 @@ export function RegisterDetail({
             </ul>
           </div>
         )}
+            {!detail.validationFlags?.length && (
+              <p className="mt-3 text-sm text-slate-600">No preserved validation warnings for this row.</p>
+            )}
+          </TabsContent>
 
+          <TabsContent value="monthly">
         <h3 className="mt-5 font-semibold text-[#1e3854]">Monthly history (typed source columns)</h3>
         <p className="mt-1 text-xs text-slate-500">
           Month headings include text labels and typed ISO date headings exactly as retained.
@@ -126,7 +158,9 @@ export function RegisterDetail({
             No recognized January–December or typed ISO month source columns on this row.
           </p>
         )}
+          </TabsContent>
 
+          <TabsContent value="source">
         <div className="mt-5 flex flex-wrap items-end justify-between gap-3">
           <div>
             <h3 className="font-semibold text-[#1e3854]">All original source cells</h3>
@@ -137,7 +171,7 @@ export function RegisterDetail({
           <label className="text-center text-xs font-medium text-slate-700">
             Filter this row only
             <input
-              className="mt-1 block h-9 min-w-[240px] rounded-lg border border-[#bccddd] bg-white px-3 text-center text-sm font-normal outline-none focus:border-[#3971ad] focus:ring-2 focus:ring-blue-100"
+              className="mt-1 block h-9 w-full max-w-full rounded-lg border border-[#bccddd] bg-white px-3 text-center text-sm font-normal outline-none focus:border-[#3971ad] focus:ring-2 focus:ring-blue-100"
               value={filter}
               onChange={(event) => setFilter(event.target.value)}
             />
@@ -150,6 +184,8 @@ export function RegisterDetail({
             No original source cells match this row filter.
           </p>
         )}
+          </TabsContent>
+        </Tabs>
       </div>
     </div>
   )
