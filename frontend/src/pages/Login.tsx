@@ -73,7 +73,7 @@ export default function Login() {
         </div>
 
         {/* Logo */}
-        <Logo size={30} textSize="text-sm" className="relative" />
+        <Logo size={30} textSize="text-sm" className="relative" tone="light" />
 
         {/* Content */}
         <div className="relative">
@@ -122,7 +122,7 @@ export default function Login() {
 
           {/* Mobile logo */}
           <div className="lg:hidden mb-10">
-            <Logo size={28} textSize="text-sm" />
+            <Logo size={28} textSize="text-sm" tone="light" />
           </div>
 
           {/* Heading */}

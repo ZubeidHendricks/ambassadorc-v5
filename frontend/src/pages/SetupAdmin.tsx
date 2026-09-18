@@ -85,7 +85,7 @@ export default function SetupAdmin() {
     <div className="flex min-h-screen items-center justify-center bg-[#080C14] px-6 py-12 text-white">
       <div className="w-full max-w-lg">
         <div className="mb-8 flex items-center justify-between">
-          <Logo size={30} textSize="text-sm" />
+          <Logo size={30} textSize="text-sm" tone="light" />
           <Link to="/login" className="text-sm text-white/50 hover:text-white">Back to sign in</Link>
         </div>
 
