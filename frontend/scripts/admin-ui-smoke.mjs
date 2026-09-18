@@ -83,7 +83,7 @@ async function assertRoleNavigation(sections) {
   assertRouteVisible(adminRoutes, '/admin/agents', 'ADMIN')
   assertRouteVisible(adminRoutes, '/admin/ambassador-backend', 'ADMIN')
   assertRouteVisible(adminRoutes, '/admin/reports', 'ADMIN')
-  assertRouteVisible(adminRoutes, '/admin/sms', 'ADMIN')
+  assertRouteHidden(adminRoutes, '/admin/sms', 'ADMIN')
   assertRouteHidden(adminRoutes, '/referrals/history', 'ADMIN')
   assertRouteHidden(adminRoutes, '/leads/history', 'ADMIN')
   assertRouteHidden(adminRoutes, '/payments', 'ADMIN')
@@ -349,7 +349,8 @@ async function assertRenderedSidebar(vite, setRole) {
   assert(!qaSidebar.includes('SMS Center'), 'QA_OFFICER sidebar should not render SMS Center')
 
   const adminSidebar = renderSidebar('ADMIN')
-  assertIncludesAll(adminSidebar, 'ADMIN sidebar', ['Operations Overview', 'Sales Dashboard', 'QA Validation', 'Daily Export', 'Provider Feedback', 'Master Records', 'Pipeline Analytics', 'SMS Center'])
+  assertIncludesAll(adminSidebar, 'ADMIN sidebar', ['Operations Overview', 'Sales Dashboard', 'QA Validation', 'Daily Export', 'Provider Feedback', 'Master Records', 'Pipeline Analytics'])
+  assert(!adminSidebar.includes('SMS Center'), 'ADMIN sidebar should not render SMS Center')
   assert(!adminSidebar.includes('Bank Repair Queue'), 'ADMIN sidebar should not render Bank Repair Queue')
   assert(!adminSidebar.includes('Submit Referrals'), 'ADMIN sidebar should not render Submit Referrals')
   assert(!adminSidebar.includes('Submit Lead'), 'ADMIN sidebar should not render Submit Lead')

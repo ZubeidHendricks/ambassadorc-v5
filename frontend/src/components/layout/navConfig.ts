@@ -10,7 +10,6 @@ import {
   UserCheck,
   Bot,
   GitBranch,
-  MessageSquare,
   DollarSign,
   Plug,
   Trophy,
@@ -116,7 +115,6 @@ export const sections: NavSectionConfig[] = [
     roles: ['QA_OFFICER', 'ADMIN'],
     items: [
       { to: '/admin/documents', label: 'Document Delivery', icon: FileText },
-      { to: '/admin/sms', label: 'SMS Center', icon: MessageSquare, roles: ['ADMIN'] },
     ],
   },
   {
