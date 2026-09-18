@@ -46,6 +46,24 @@ function assertRouteHidden(routes, route, role) {
 }
 
 async function assertRoleNavigation(sections) {
+  const systemAdmin = sections.find((section) => section.id === 'system-admin')
+  const development = systemAdmin?.items.find((item) => item.label === 'Development')
+  const expectedTools = ['AI Agents', 'Workflows', 'Integrations', 'SQL Console', 'FoxPro Sync']
+  assert(development?.children?.map((item) => item.label).join('|') === expectedTools.join('|'), 'Development must contain exactly the five technical tools in order')
+  assert(!systemAdmin.items.some((item) => expectedTools.includes(item.label)), 'Technical tools must not also appear at the top level')
+  assertIncludesAll(systemAdmin.items.map((item) => item.label).join('|'), 'System Admin operational links', ['Products', 'Premium Updates', 'Operations Exports', 'Historical Registers'])
+  assert(sections.find((section) => section.id === 'workspace-home')?.items[0].to === '/admin/ask-registers', 'Ask Registers must remain first in Workspace Home')
+  for (const role of ['ADMIN', 'QA_OFFICER', 'AGENT', 'AMBASSADOR']) {
+    const routes = visibleRoutesForRole(sections, role)
+    for (const item of development.children) {
+      if (role === 'ADMIN') {
+        assert(routes.filter((route) => route === item.to).length === 1, `Admin should have exactly one link to ${item.to}`)
+      } else {
+        assertRouteHidden(routes, item.to, role)
+      }
+    }
+  }
+
   const marketingSection = sections.find((section) => section.id === 'marketing-agents')
   assert(marketingSection, 'Marketing navigation section is missing')
   assert(marketingSection.title === 'Marketing & Ambassador App', 'Marketing navigation title does not match process-map language')
@@ -283,6 +301,30 @@ async function assertRenderedSidebar(vite, setRole) {
   const renderRawSidebar = (props = {}) => renderToString(React.createElement(Sidebar, {
     collapsed: false, onToggle: () => {}, mobileOpen: false, onMobileClose: () => {}, ...props,
   }))
+  const developmentGroup = (html) => html.match(/<details\b[^>]*>[\s\S]*?<\/details>/g)?.find((group) => group.includes('Development'))
+  setRole('ADMIN')
+  setSmokeLocation('/admin')
+  const inactiveGroup = developmentGroup(renderRawSidebar())
+  assert(inactiveGroup?.includes('<summary'), 'Development must use a keyboard-operable native disclosure')
+  assert(!/^<details[^>]*\bopen/.test(inactiveGroup), 'Development should start collapsed outside its pages')
+  for (const path of ['/admin/ai-agents', '/admin/workflows', '/admin/integrations', '/admin/sql', '/admin/sync', '/admin/workflows/42', '/admin/workflows/instances/42']) {
+    setSmokeLocation(path)
+    const activeGroup = developmentGroup(renderRawSidebar())
+    const activePath = path.startsWith('/admin/workflows/') ? '/admin/workflows' : path
+    assert(/^<details[^>]*\bopen/.test(activeGroup), `Development should open on ${path}`)
+    assert(activeGroup.includes(`href="${activePath}" aria-current="page"`), `${activePath} must be marked active`)
+    assert(renderRawSidebar().match(new RegExp(`href="${activePath}"`, 'g'))?.length === 1, `${activePath} should not be duplicated`)
+  }
+  const collapsedGroup = developmentGroup(renderRawSidebar({ collapsed: true }))
+  assert(collapsedGroup?.includes('title="Development"'), 'Collapsed desktop navigation must expose the Development label')
+  assert(!collapsedGroup.includes('href='), 'Collapsed desktop navigation must not expose hidden child links')
+  const mobileAside = renderRawSidebar({ collapsed: true, mobileOpen: true }).match(/<aside id="mobile-navigation"[\s\S]*?<\/aside>/)?.[0]
+  assertIncludesAll(developmentGroup(mobileAside) || '', 'Mobile Development menu', ['AI Agents', 'Workflows', 'Integrations', 'SQL Console', 'FoxPro Sync'])
+  for (const role of ['QA_OFFICER', 'AGENT', 'AMBASSADOR']) {
+    setRole(role)
+    assert(!developmentGroup(renderRawSidebar()), `${role} must not see Development`)
+  }
+
   for (const role of ['ADMIN', 'QA_OFFICER']) {
     setRole(role)
     setSmokeLocation('/admin')
