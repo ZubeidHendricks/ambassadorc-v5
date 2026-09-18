@@ -37,6 +37,7 @@ export default function Sales() {
  const [products, setProducts] = useState<Product[]>([])
  const [productError, setProductError] = useState('')
  const [summary, setSummary] = useState<Sale[]>([])
+ const [summaryTotal, setSummaryTotal] = useState(0)
  const [summaryLoading, setSummaryLoading] = useState(true)
  const [summaryError, setSummaryError] = useState('')
  const [sales, setSales] = useState<Sale[]>([])
@@ -62,6 +63,7 @@ export default function Sales() {
    try {
      const result = await getSales({ agentId: agentFilter ? Number(agentFilter) : undefined }, 1, 200)
      setSummary(result.data)
+     setSummaryTotal(result.pagination.total)
    } catch (caught: any) {
      setSummaryError(caught?.message || 'The sales summary is unavailable.')
    } finally { setSummaryLoading(false) }
@@ -139,9 +141,21 @@ export default function Sales() {
        <TabsList aria-label="Sales sections" className={`${tabListClassName} mb-5`}>
          {salesTabs.map((salesTab) => <TabsTrigger key={salesTab.value} value={salesTab.value} className={tabTriggerClassName(tab === salesTab.value)}>{salesTab.label}</TabsTrigger>)}
        </TabsList>
-       <TabsContent value="dashboard" className="min-w-0"><SalesDashboard sales={summary} loading={summaryLoading} error={summaryError} agentFilter={agentFilter} onAgentFilter={setAgentFilter} /></TabsContent>
+       <TabsContent value="dashboard" className="min-w-0">
+         {!summaryLoading && !summaryError && summaryTotal > summary.length && (
+           <p className="mb-4 rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">
+             This summary covers the latest {summary.length.toLocaleString()} of {summaryTotal.toLocaleString()} records, not the entire book. Use Pipeline table view to browse all records; Operations Overview shows the full imported counts.
+           </p>
+         )}
+         <SalesDashboard sales={summary} loading={summaryLoading} error={summaryError} agentFilter={agentFilter} onAgentFilter={setAgentFilter} />
+       </TabsContent>
        <TabsContent value="capture" className="min-w-0"><SalesCapture form={form} products={products} validation={validation} stage={stage} status={status} message={message} capturing={capturing} attribution={leadId ? { id: leadId, name: params.get('name'), contact: params.get('contact') } : null} onChange={change} onSubmitSale={submitSale} onEdit={() => { setStage('capture'); setStatus('Draft'); setMessage('Make corrections, then submit the sale again.') }} onSubmitValidation={submitValidation} onClear={clearLead} /></TabsContent>
-       <TabsContent value="pipeline" className="min-w-0"><SalesPipeline sales={sales} view={view} setView={setView} pagination={pagination} setPage={setPage} loading={loading} error={error} onStatus={changeStatus} /></TabsContent>
+       <TabsContent value="pipeline" className="min-w-0">
+         {view === 'kanban' && !loading && !error && pagination.total > sales.length && (
+           <p className="mb-4 rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">Board shows the latest {sales.length.toLocaleString()} of {pagination.total.toLocaleString()} records. Switch to table view to browse every page.</p>
+         )}
+         <SalesPipeline sales={sales} view={view} setView={setView} pagination={pagination} setPage={setPage} loading={loading} error={error} onStatus={changeStatus} />
+       </TabsContent>
      </Tabs>
    </div>
  )

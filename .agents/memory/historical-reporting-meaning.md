@@ -3,7 +3,7 @@ name: Historical reporting meaning
 description: Business boundaries for connecting historical LifeSaver registers to Global Book.
 ---
 
-Global Book should report the imported historical registers, not illustrative figures or a silent switch to operational FoxPro/CRM records. Importing and reporting must leave operational customers, policies, sales, payments and earnings unchanged.
+Global Book should report the imported historical registers, not illustrative figures or a silent switch to operational FoxPro/CRM records. Archiving and reporting alone must leave operational records unchanged; operational promotion is a separate, explicitly authorized action.
 
 **Why:** The user explicitly chose historical data and CRM matching only, then asked to connect Global Book to the real Excel data after discovering its sample figures were unrelated to the archive.
 
@@ -14,3 +14,11 @@ Do not translate historical monthly text into Q-Link result codes, collected pay
 **Why:** The workbooks contain textual monthly history and listed premiums, not a verified payment ledger. The old illustrative Global Book layout is not a mapping specification.
 
 **How to apply:** Show original statuses, keep PREMIUM and GR PREMIUM distinct, and identify premium sums as listed source premiums rather than collections.
+
+## Register-backed operational showcase
+
+The user explicitly authorized promoting the existing registers into operational records on 2026-09-18 and explicitly rejected connecting to the legacy system.
+
+**Why:** They want to demonstrate the usable data already held by this application, not wait for the old database or present empty operational pages.
+
+**How to apply:** Preserve the archive and use a traceable, duplicate-safe promotion. Historical entries remain unverified; source premiums are not collections, internal references are not insurer-issued policy numbers, and the importing administrator is a record owner rather than the original salesperson. Never fabricate activation, payment, referral attribution or earnings to fill a screen. Do not restore legacy connections without a new explicit request.

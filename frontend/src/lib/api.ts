@@ -39,7 +39,12 @@ async function request<T>(
     headers,
   })
 
-  const json: ApiResponse<T> = await res.json()
+  let json: ApiResponse<T>
+  try {
+    json = await res.json()
+  } catch {
+    throw new Error(`The server returned an invalid or empty response (${res.status}).`)
+  }
 
   if (!res.ok || !json.success) {
     const details = Array.isArray(json.details) ? json.details.join(' ') : json.details
@@ -219,6 +224,60 @@ export async function getHistoricalRegisterRows(filters: { page?: number; limit?
   if (filters.reference) query.set('reference', filters.reference)
   if (filters.warnings) query.set('warnings', filters.warnings)
   const response = await request<{ records: HistoricalRegisterRow[]; pagination: PaginationInfo }>(`/master-registers/rows?${query}`)
+  return response.data!
+}
+
+// ─── Promote retained register rows into native operations (admin-only) ─────
+
+export interface RegisterPromotionPreview {
+  sourceRows: number
+  alreadyImported: number
+  eligibleRows: number
+  clientsToCreate: number
+  productsToCreate: number
+  salesToCreate: number
+  policiesToCreate: number
+  reviewRows: number
+  skippedRows: number
+  warnings: string[]
+  fingerprint: string
+}
+
+export interface RegisterPromotionResult {
+  sourceRows: number
+  clientsCreated: number
+  productsCreated: number
+  salesCreated: number
+  policiesCreated: number
+  alreadyImported: number
+  skippedRows: number
+  reviewRows: number
+}
+
+export interface RegisterPromotionStatus {
+  sourceRows: number
+  importedSales: number
+  importedPolicies: number
+  clients: number
+  products: number
+  legacyDisabled: true
+}
+
+export async function getRegisterPromotionPreview() {
+  const response = await request<RegisterPromotionPreview>('/register-promotion/preview')
+  return response.data!
+}
+
+export async function commitRegisterPromotion(fingerprint: string) {
+  const response = await request<RegisterPromotionResult>('/register-promotion/commit', {
+    method: 'POST',
+    body: JSON.stringify({ confirmation: 'IMPORT_UNVERIFIED_RECORDS', fingerprint }),
+  })
+  return response.data!
+}
+
+export async function getRegisterPromotionStatus() {
+  const response = await request<RegisterPromotionStatus>('/register-promotion/status')
   return response.data!
 }
 
@@ -966,11 +1025,15 @@ export interface Sale {
   productName: string
   agentId: number
   agentName: string
-  premiumAmount: number
+  premiumAmount: number | null
   status: string
   campaignId?: number
   campaignName?: string
   rawStatus?: string
+  /** Required to distinguish retained-register promotions from captured sales. */
+  source?: string | null
+  /** Compact stored status marker for sales promoted from the retained register. */
+  foxStatus?: string | null
   createdAt: string
 }
 

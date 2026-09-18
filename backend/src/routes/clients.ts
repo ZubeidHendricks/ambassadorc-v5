@@ -8,6 +8,21 @@ const router = Router();
 
 router.use(authenticate);
 
+function isHistoricalRegisterSource(source?: string | null) {
+  return source?.startsWith("HISTORICAL_REGISTER:") ?? false;
+}
+
+function policyAgentName(policy: any) {
+  const sale = policy.sale;
+  if (!sale) return "Unassigned";
+  if (isHistoricalRegisterSource(sale.source)) {
+    return sale.capturedBy?.trim() || "Unassigned";
+  }
+  return sale.agent
+    ? `${sale.agent.firstName ?? ""} ${sale.agent.lastName ?? ""}`.trim() || "Unassigned"
+    : "Unassigned";
+}
+
 // ─── POST /api/clients ──────────────────────────────────────────────────────
 
 router.post("/", async (req: AuthRequest, res: Response) => {
@@ -126,7 +141,14 @@ router.get("/", async (req: AuthRequest, res: Response) => {
         skip,
         take: limit,
         orderBy: { createdAt: "desc" },
-        include: { _count: { select: { policies: true } } },
+        include: {
+          _count: { select: { policies: true } },
+          policies: {
+            orderBy: { updatedAt: "desc" },
+            take: 1,
+            select: { updatedAt: true },
+          },
+        },
       }),
       prisma.client.count({ where }),
     ]);
@@ -146,6 +168,7 @@ router.get("/", async (req: AuthRequest, res: Response) => {
       agent: null,
       createdAt: c.createdAt,
       policyCount: c._count.policies,
+      lastActive: c.policies[0]?.updatedAt ?? c.updatedAt,
     }));
 
     res.json({ success: true, data: { clients: clientRows, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } } });
@@ -241,7 +264,14 @@ router.get("/:id", async (req: AuthRequest, res: Response) => {
       where: { id },
       include: {
         policies: {
-          include: { product: { select: { name: true } } },
+          include: {
+            product: { select: { name: true } },
+            sale: {
+              include: {
+                agent: { select: { firstName: true, lastName: true } },
+              },
+            },
+          },
           orderBy: { createdAt: "desc" },
           take: 20,
         },
@@ -258,6 +288,7 @@ router.get("/:id", async (req: AuthRequest, res: Response) => {
       status: p.status,
       startDate: p.startDate,
       createdAt: p.createdAt,
+      agentName: policyAgentName(p),
     }));
 
     res.json({ success: true, data: { ...client, policies: formattedPolicies } });
@@ -327,7 +358,14 @@ router.get("/:id/policies", async (req: AuthRequest, res: Response) => {
 
     const policies = await prisma.policy.findMany({
       where: { clientId: id },
-      include: { product: { select: { name: true } } },
+      include: {
+        product: { select: { name: true } },
+        sale: {
+          include: {
+            agent: { select: { firstName: true, lastName: true } },
+          },
+        },
+      },
       orderBy: { createdAt: "desc" },
       take: 20,
     });
@@ -341,7 +379,7 @@ router.get("/:id/policies", async (req: AuthRequest, res: Response) => {
         status: p.status,
         startDate: p.startDate,
         endDate: p.endDate,
-        agentName: null,
+        agentName: policyAgentName(p),
         createdAt: p.createdAt,
       })),
     });

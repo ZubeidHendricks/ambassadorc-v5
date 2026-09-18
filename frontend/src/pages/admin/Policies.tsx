@@ -13,9 +13,11 @@ export default function Policies() {
   const [statusFilter, setStatusFilter] = useState('')
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
+  const [error, setError] = useState('')
   const [pagination, setPagination] = useState<PaginationInfo>({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 1 })
 
   const loadPolicies = useCallback(async () => {
+    setError('')
     try {
       const result = await getPolicies(
         { status: statusFilter || undefined, search: search || undefined },
@@ -24,8 +26,8 @@ export default function Policies() {
       )
       setPolicies(result.data)
       setPagination(result.pagination)
-    } catch {
-      // handle
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Policies could not be loaded. Please try again.')
     }
   }, [statusFilter, search, page])
 
@@ -38,11 +40,12 @@ export default function Policies() {
   }, [statusFilter, search])
 
   const handleStatusChange = async (id: number, status: string) => {
+    setError('')
     try {
       await updatePolicyStatus(id, status)
       setPolicies((prev) => prev.map((p) => (p.id === id ? { ...p, status } : p)))
-    } catch {
-      // revert on fail
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Policy status could not be updated. No change was saved.')
     }
   }
 
@@ -50,7 +53,7 @@ export default function Policies() {
     {
       key: 'policyNumber',
       header: 'Policy #',
-      render: (r) => <span className="font-mono text-sm font-medium text-gray-900">{r.policyNumber}</span>,
+      render: (r) => <div><span className="font-mono text-sm font-medium text-gray-900">{r.policyNumber}</span>{r.policyNumber.startsWith('REGISTER-') && <span className="mt-1 block max-w-44 text-[10px] font-sans font-bold uppercase tracking-wide text-amber-700">Internal register reference · not insurer policy number</span>}</div>,
     },
     {
       key: 'clientName',
@@ -66,7 +69,7 @@ export default function Policies() {
     {
       key: 'status',
       header: 'Status',
-      render: (r) => <StatusBadge status={r.status} />,
+      render: (r) => <div><StatusBadge status={r.status} />{r.policyNumber.startsWith('REGISTER-') && <span className="mt-1 block text-[10px] font-bold uppercase text-amber-700">Register import · unverified</span>}</div>,
     },
     {
       key: 'startDate',
@@ -80,7 +83,7 @@ export default function Policies() {
       sortable: false,
       render: (r) => (
         <select
-          value={r.status}
+          value={r.status.toLowerCase()}
           onChange={(e) => handleStatusChange(r.id, e.target.value)}
           onClick={(e) => e.stopPropagation()}
           className="rounded-md border border-gray-200 bg-white px-2 py-1 text-xs focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/20"
@@ -104,6 +107,7 @@ export default function Policies() {
         </p>
       </div>
 
+      {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap gap-2">
           {statusFilters.map((s) => (

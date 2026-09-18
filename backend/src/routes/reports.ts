@@ -54,6 +54,8 @@ interface ExportStatusDetailRow {
   productName: string;
   premiumAmount: NumericLike;
   agentName: string;
+  source?: string | null;
+  imported?: boolean;
   rawStatus: string;
   subStatus: string;
   statusGroup: string;
@@ -149,17 +151,24 @@ function fullName(first?: string | null, last?: string | null) {
   return `${first ?? ""} ${last ?? ""}`.trim() || "Unknown";
 }
 
-function productPremiumAmount(productName?: string | null, fallback?: number | string | null) {
-  const name = (productName ?? "").toLowerCase();
-  if (name.includes("24") && name.includes("basic")) return 259;
-  if (name.includes("24") && name.includes("plus")) return 349;
-  if (name.includes("legal") && name.includes("basic")) return 179;
-  if (name.includes("legal") && name.includes("plus")) return 299;
-  if (name.includes("five-in-one") || name.includes("five in one")) return 199;
-  if (name.includes("life saver 24") || name.includes("lifesaver 24")) return 199;
-  if (name.includes("legal")) return 129;
-  const numeric = Number(fallback ?? 0);
-  return Number.isFinite(numeric) ? numeric : 0;
+function isHistoricalRegisterSource(source?: string | null) {
+  return source?.startsWith("HISTORICAL_REGISTER:") ?? false;
+}
+
+function nativeSaleAgentName(sale: {
+  source?: string | null;
+  capturedBy?: string | null;
+  agent?: { firstName?: string | null; lastName?: string | null } | null;
+}) {
+  return isHistoricalRegisterSource(sale.source)
+    ? sale.capturedBy?.trim() || "Unassigned"
+    : fullName(sale.agent?.firstName, sale.agent?.lastName);
+}
+
+function reportStatusLabel(group: string) {
+  return group === "historical_import"
+    ? "Historical import (unverified)"
+    : foxProStatusLabel(group);
 }
 
 function productPremiumSql(alias = "s", includeSourceFallback = false) {
@@ -276,12 +285,25 @@ async function getNativeExportStatusData(period: ReportPeriod): Promise<{ summar
   const summary = new Map<string, ExportStatusSummaryRow>();
   const detailRows: ExportStatusDetailRow[] = sales.filter((sale) => dateInReportPeriod(sale.updatedAt ?? sale.createdAt, period)).map((sale) => {
     const productName = sale.product?.name ?? "Unknown";
-    const premiumAmount = productPremiumAmount(productName, String(sale.product?.premiumAmount ?? 0));
-    const statusGroup = nativeSalesStatusToFoxProGroup[String(sale.status)] ?? "new";
+    // Native captured premium is authoritative. Product-name defaults must not
+    // manufacture a premium for promoted register rows whose amount is unknown.
+    const premiumAmount = sale.premiumAmount === null ? null : Number(sale.premiumAmount);
+    const imported = isHistoricalRegisterSource(sale.source);
+    const statusGroup = imported
+      ? "historical_import"
+      : nativeSalesStatusToFoxProGroup[String(sale.status)] ?? "new";
     const key = `${productName}|${premiumAmount}|${statusGroup}`;
-    const existing = summary.get(key) ?? { productName, premiumAmount, statusGroup, count: 0, estimatedPremium: 0 };
+    const existing = summary.get(key) ?? {
+      productName,
+      premiumAmount,
+      statusGroup,
+      count: 0,
+      estimatedPremium: premiumAmount === null ? null : 0,
+    };
     existing.count += 1;
-    existing.estimatedPremium = Number(existing.estimatedPremium) + premiumAmount;
+    if (premiumAmount !== null) {
+      existing.estimatedPremium = Number(existing.estimatedPremium) + premiumAmount;
+    }
     summary.set(key, existing);
     return {
       id: sale.id,
@@ -290,7 +312,9 @@ async function getNativeExportStatusData(period: ReportPeriod): Promise<{ summar
       cellphone: sale.client?.cellphone ?? "",
       productName,
       premiumAmount,
-      agentName: fullName(sale.agent?.firstName, sale.agent?.lastName),
+      agentName: nativeSaleAgentName(sale),
+      source: sale.source,
+      imported,
       rawStatus: String(sale.status),
       subStatus: "",
       statusGroup,
@@ -338,8 +362,11 @@ async function getNativeMonthlyPremiumRows(period: ReportPeriod): Promise<Monthl
   const rows = new Map<string, MonthlyPremiumRow>();
   for (const policy of policies) {
     if (!dateInReportPeriod(policy.updatedAt ?? policy.createdAt, period)) continue;
+    // REGISTER policies are a historical book, not exports or collection
+    // attempts. They are reported by the dedicated historical Global Book.
+    if (policy.policyNumber.startsWith("REGISTER-")) continue;
     const productName = policy.product?.name ?? "Unknown";
-    const premiumAmount = productPremiumAmount(productName, String(policy.premiumAmount ?? policy.product?.premiumAmount ?? 0));
+    const premiumAmount = Number(policy.premiumAmount);
     const key = `${productName}|${premiumAmount}`;
     const row = rows.get(key) ?? {
       productName,
@@ -418,6 +445,7 @@ async function getNativeGlobalBookRows(period: ReportPeriod): Promise<{ rows: Gl
   const summary = new Map<string, GlobalBookRow>();
   const products = new Map<string, ProductBookRow>();
   for (const policy of policies) {
+    if (policy.policyNumber.startsWith("REGISTER-")) continue;
     const activityDate = policy.updatedAt ?? policy.createdAt;
     if (!dateInReportPeriod(activityDate, period)) continue;
     const month = activityDate.getMonth() + 1;
@@ -789,9 +817,9 @@ router.get("/operations/export-status", async (req: AuthRequest, res: Response) 
       const definition = FOXPRO_STATUS_DEFINITIONS.find((item) => item.group === row.statusGroup);
       summarySheet.addRow({
         ...row,
-        label: foxProStatusLabel(row.statusGroup),
-        estimatedPremium: Number(row.estimatedPremium ?? 0),
-        premiumAmount: Number(row.premiumAmount ?? 0),
+        label: reportStatusLabel(row.statusGroup),
+        estimatedPremium: row.estimatedPremium === null ? null : Number(row.estimatedPremium),
+        premiumAmount: row.premiumAmount === null ? null : Number(row.premiumAmount),
         action: definition?.action ?? "",
       });
     }
@@ -808,6 +836,7 @@ router.get("/operations/export-status", async (req: AuthRequest, res: Response) 
       { header: "Product", key: "productName", width: 28 },
       { header: "Premium", key: "premiumAmount", width: 14 },
       { header: "Agent", key: "agentName", width: 24 },
+      { header: "Source", key: "source", width: 30 },
       { header: "Status", key: "label", width: 30 },
       { header: "Raw FoxPro Status", key: "rawStatus", width: 36 },
       { header: "Sub Status", key: "subStatus", width: 30 },
@@ -818,8 +847,8 @@ router.get("/operations/export-status", async (req: AuthRequest, res: Response) 
     for (const row of detailRows) {
       detailSheet.addRow({
         ...row,
-        label: foxProStatusLabel(row.statusGroup),
-        premiumAmount: Number(row.premiumAmount ?? 0),
+        label: reportStatusLabel(row.statusGroup),
+        premiumAmount: row.premiumAmount === null ? null : Number(row.premiumAmount),
       });
     }
     prepareWorksheet(detailSheet, "FF0369A1");

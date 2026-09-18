@@ -40,6 +40,7 @@ import { seedWorkflowTemplates } from "./workflows/templates";
 import integrationRoutes from "./routes/integrations";
 import queryRoutes from "./routes/query";
 import syncRoutes from "./routes/sync";
+import registerPromotionRoutes from "./routes/register-promotion";
 import leaderboardRoutes from "./routes/leaderboard";
 import reportsRoutes from "./routes/reports";
 import ambassadorPaymentRoutes from "./routes/ambassador-payments";
@@ -48,7 +49,6 @@ import exportFeedbackRoutes from "./routes/export-feedback";
 import masterRegisterRoutes from "./routes/master-registers";
 import registerAiRoutes from "./routes/register-ai";
 import { seedIntegrationConfigs } from "./integrations/index";
-import { scheduleDailySync } from "./sync/engine";
 import { scheduleMidnightExport } from "./exports/engine";
 import { runLeadScorer } from "./agents/lead-scorer";
 import { runQaAutoChecker } from "./agents/qa-auto-checker";
@@ -154,6 +154,7 @@ app.use("/api/workflows", workflowRoutes);
 app.use("/api/integrations", integrationRoutes);
 app.use("/api/query", queryRoutes);
 app.use("/api/sync", syncRoutes);
+app.use("/api/register-promotion", registerPromotionRoutes);
 app.use("/api/leaderboard", leaderboardRoutes);
 app.use("/api/reports", reportsRoutes);
 app.use("/api/ambassador-payments", ambassadorPaymentRoutes);
@@ -265,13 +266,7 @@ if (process.env.SKIP_SERVER_LISTEN !== "true") app.listen(PORT, async () => {
     console.error("Failed to seed integration configs:", err);
   }
 
-  // Schedule daily FoxPro SQL Server sync at 2:00 AM UTC
-  try {
-    scheduleDailySync(2);
-    console.log("FoxPro daily sync scheduler started (runs at 02:00 UTC)");
-  } catch (err) {
-    console.error("Failed to start daily sync scheduler:", err);
-  }
+  console.log("Register-backed operations enabled; legacy database connections disabled.");
 
   // Schedule the midnight export (00:00 SAST = 22:00 UTC) — batches QA-passed
   // sales to Q-Link (Persal) / Netcash (debit order).

@@ -95,7 +95,7 @@ export default function Products({ embedded = false, onSaved }: { embedded?: boo
       name: product.name,
       type: product.type,
       description: product.description ?? '',
-      premiumAmount: product.premiumAmount ?? 129,
+      premiumAmount: product.premiumAmount ?? 0,
       isActive: product.active,
     })
     setError(null)
@@ -236,8 +236,9 @@ export default function Products({ embedded = false, onSaved }: { embedded?: boo
                     </>
                   ) : (
                     <>
-                      No tiers configured | Base:{' '}
-                      <span className="font-medium">R{product.premiumAmount ?? 129}</span> /mo
+                      {product.premiumAmount != null && product.premiumAmount > 0 ? (
+                        <>No tiers configured | Base: <span className="font-medium">R{product.premiumAmount}</span> /mo</>
+                      ) : 'No premium rate recorded'}
                     </>
                   )}
                 </div>

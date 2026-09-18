@@ -1,6 +1,6 @@
 import { Router, Response } from "express";
 import { authenticate, AuthRequest } from "../middleware/auth";
-import { runSyncJob, SyncJobResult } from "../sync/engine";
+import { SyncJobResult } from "../sync/engine";
 import { TABLE_MAPPINGS } from "../sync/table-map";
 import prisma from "../lib/prisma";
 
@@ -44,6 +44,7 @@ router.get("/status", async (req: AuthRequest, res: Response) => {
     res.json({
       success: true,
       data: {
+        legacyDisabled: true,
         isRunning: runningJob !== null,
         lastResult,
         tables: TABLE_MAPPINGS.map((m) => ({
@@ -71,21 +72,9 @@ router.post("/run", async (req: AuthRequest, res: Response) => {
       return;
     }
 
-    if (runningJob) {
-      res.status(409).json({ success: false, error: "A sync job is already running." });
-      return;
-    }
-
-    const { tables, forceReset }: { tables?: string[]; forceReset?: boolean } = req.body;
-
-    runningJob = runSyncJob(tables, forceReset === true);
-    runningJob
-      .then((result) => { lastResult = result; runningJob = null; })
-      .catch((err) => { console.error("[Sync] Job failed:", err); runningJob = null; });
-
-    res.json({
-      success: true,
-      data: { message: "Sync job started.", tables: tables ?? "all", forceReset: forceReset === true },
+    res.status(409).json({
+      success: false,
+      error: "Legacy database connections are disabled. Populate operations from Master Registers instead.",
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err?.message });

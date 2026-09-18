@@ -103,7 +103,7 @@ export function SalesCapture({
               <select id="productId" value={form.productId} onChange={event => onChange('productId', event.target.value)} className="sales-field h-10 w-full px-3">
                 <option value="">Select product</option>
                 {products.map(product => (
-                  <option key={product.id} value={String(product.id)}>{product.name} — R{Number(product.premiumAmount || 0)}</option>
+                  <option key={product.id} value={String(product.id)}>{product.name} — {product.premiumAmount != null && product.premiumAmount > 0 ? `R${product.premiumAmount}` : 'Rate not recorded'}</option>
                 ))}
               </select>
             </Field>

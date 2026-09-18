@@ -20,27 +20,35 @@ export function SalesDashboard({
   agentFilter,
   onAgentFilter,
 }: Props) {
-  const products = new Map<string, { name: string; count: number; value: number }>()
-  const agents = new Map<number, { name: string; count: number; value: number }>()
+  const products = new Map<string, { name: string; count: number; value: number; knownPremiums: number }>()
+  const agents = new Map<number, { name: string; count: number; value: number; knownPremiums: number }>()
 
   sales.forEach((sale) => {
     const productName = sale.productName || 'Unspecified product'
-    const product = products.get(productName) || { name: productName, count: 0, value: 0 }
+    const product = products.get(productName) || { name: productName, count: 0, value: 0, knownPremiums: 0 }
     product.count += 1
-    product.value += Number(sale.premiumAmount || 0)
+    if (sale.premiumAmount != null) {
+      product.value += sale.premiumAmount
+      product.knownPremiums += 1
+    }
     products.set(productName, product)
 
     const agent = agents.get(sale.agentId) || {
       name: sale.agentName || 'Unassigned agent',
       count: 0,
       value: 0,
+      knownPremiums: 0,
     }
     agent.count += 1
-    agent.value += Number(sale.premiumAmount || 0)
+    if (sale.premiumAmount != null) {
+      agent.value += sale.premiumAmount
+      agent.knownPremiums += 1
+    }
     agents.set(sale.agentId, agent)
   })
 
-  const total = sales.reduce((sum, sale) => sum + Number(sale.premiumAmount || 0), 0)
+  const knownSales = sales.filter((sale) => sale.premiumAmount != null)
+  const total = knownSales.reduce((sum, sale) => sum + sale.premiumAmount!, 0)
 
   if (loading) {
     return (
@@ -80,7 +88,7 @@ export function SalesDashboard({
             </p>
           </div>
           <p className="text-lg font-semibold text-primary">
-            {money(total)} <span className="text-xs font-normal text-gray-500">monthly premium</span>
+             {knownSales.length ? money(total) : 'Not recorded'} <span className="text-xs font-normal text-gray-500">known listed monthly premium{knownSales.length < sales.length ? ` · ${sales.length - knownSales.length} not recorded` : ''}</span>
           </p>
         </div>
       </header>
@@ -90,7 +98,7 @@ export function SalesDashboard({
           headers={['Product', 'Sales', 'Value']}
           rows={[...products.values()]
             .sort((a, b) => b.count - a.count)
-            .map((product) => [product.name, String(product.count), money(product.value)])}
+            .map((product) => [product.name, String(product.count), product.knownPremiums ? money(product.value) : 'Not recorded'])}
         />
         <SummaryTable
           title="Active agents"
@@ -106,7 +114,7 @@ export function SalesDashboard({
                 {agent.name}
               </button>,
               String(agent.count),
-              money(agent.value),
+               agent.knownPremiums ? money(agent.value) : 'Not recorded',
             ])}
         />
       </div>

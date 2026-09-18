@@ -68,6 +68,13 @@ export default function SyncDashboard() {
   const [forceReset, setForceReset] = useState(false)
 
   const loadStatus = useCallback(async () => {
+    // The legacy database connection is intentionally retired. Keep this page
+    // informational without contacting the old sync endpoints.
+    setStatus(null)
+    setCheckpoints([])
+    setLoading(false)
+    return
+    /*
     try {
       const [data, cpData] = await Promise.all([
         apiGet<StatusData>('/sync/status'),
@@ -80,6 +87,7 @@ export default function SyncDashboard() {
     } finally {
       setLoading(false)
     }
+    */
   }, [])
 
   useEffect(() => { loadStatus() }, [loadStatus])
@@ -92,6 +100,9 @@ export default function SyncDashboard() {
   }, [status?.isRunning, loadStatus])
 
   const runSync = async (tables?: string[], reset = false) => {
+    setSyncMsg({ text: 'Legacy sync is disconnected. Populate native operations from Master Registers.', ok: false })
+    return
+    /*
     setSyncing(true)
     setSyncMsg(null)
     try {
@@ -115,9 +126,13 @@ export default function SyncDashboard() {
     } finally {
       setSyncing(false)
     }
+    */
   }
 
   const loadPreview = async (destTable: string) => {
+    setSyncMsg({ text: 'Legacy table previews are unavailable because the legacy connection is disconnected.', ok: false })
+    return
+    /*
     if (preview?.table === destTable) { setPreview(null); return }
     setPreviewLoading(true)
     try {
@@ -128,6 +143,7 @@ export default function SyncDashboard() {
     } finally {
       setPreviewLoading(false)
     }
+    */
   }
 
   const toggleTable = (t: string) =>
@@ -148,11 +164,14 @@ export default function SyncDashboard() {
               <GitMerge className="h-5 w-5 text-primary" />
             </div>
             <div>
-              <h1 className="text-lg font-bold text-gray-900">FoxPro → PostgreSQL Sync</h1>
-              <p className="text-xs text-gray-400">50 rows/batch · checkpoint-resumable · daily at 02:00 UTC</p>
+              <h1 className="text-lg font-bold text-gray-900">Legacy Sync</h1>
+              <p className="text-xs text-gray-500">Disconnected by design. Current operations use promoted register records in the native database.</p>
             </div>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
+            <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800">
+              Legacy disconnected
+            </span>
             {status?.isRunning && (
               <div className="flex items-center gap-2 rounded-full bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" /> Sync running…
@@ -162,7 +181,7 @@ export default function SyncDashboard() {
               <RefreshCw className="h-3.5 w-3.5" /> Refresh
             </Button>
             <label className="flex items-center gap-1.5 text-xs text-gray-500 cursor-pointer select-none">
-              <input type="checkbox" checked={forceReset} onChange={e => setForceReset(e.target.checked)}
+              <input type="checkbox" checked={forceReset} disabled onChange={e => setForceReset(e.target.checked)}
                 className="rounded accent-red-500" />
               <RotateCcw className="h-3 w-3 text-red-400" />
               Force reset
@@ -170,13 +189,11 @@ export default function SyncDashboard() {
             <Button
               size="sm"
               className={`gap-1.5 h-8 text-xs ${forceReset ? 'bg-red-600 hover:bg-red-700' : ''}`}
-              disabled={syncing || status?.isRunning}
+               disabled
               onClick={() => selectedTables.length ? runSync(selectedTables, forceReset) : runSync(undefined, forceReset)}
             >
               {syncing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
-              {selectedTables.length
-                ? `${forceReset ? 'Reset + Sync' : 'Resume'} ${selectedTables.length} table${selectedTables.length > 1 ? 's' : ''}`
-                : forceReset ? 'Reset All & Sync' : 'Sync All (resume)'}
+               Run Sync disabled
             </Button>
           </div>
         </div>
@@ -411,7 +428,8 @@ export default function SyncDashboard() {
             {!preview && !previewLoading && (
               <div className="flex flex-col items-center justify-center h-full text-gray-300 gap-2">
                 <Table2 className="h-10 w-10 opacity-30" />
-                <p className="text-sm">Click any table to preview its synced data</p>
+                 <p className="text-sm">Legacy table sync is disconnected</p>
+                 <p className="max-w-md text-center text-xs text-gray-400">Use Master Registers to preview and populate native Clients, Sales, Policies and Products.</p>
               </div>
             )}
             {preview && !previewLoading && (

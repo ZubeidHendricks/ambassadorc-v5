@@ -54,19 +54,6 @@ const foxProGroupToNativeSalesStatus: Record<string, string[]> = {
   cancelled: ["CANCELLED"],
 };
 
-function productPremiumAmount(productName?: string | null, fallback?: number | string | null) {
-  const name = (productName ?? "").toLowerCase();
-  if (name.includes("24") && name.includes("basic")) return 259;
-  if (name.includes("24") && name.includes("plus")) return 349;
-  if (name.includes("legal") && name.includes("basic")) return 179;
-  if (name.includes("legal") && name.includes("plus")) return 299;
-  if (name.includes("five-in-one") || name.includes("five in one")) return 199;
-  if (name.includes("life saver 24") || name.includes("lifesaver 24")) return 199;
-  if (name.includes("legal")) return 129;
-  const numeric = Number(fallback ?? 0);
-  return Number.isFinite(numeric) ? numeric : 0;
-}
-
 function productPremiumSql(alias = "s") {
   return `CASE
     WHEN COALESCE(${alias}."ProductName", '') ILIKE '%24%basic%' THEN 259
@@ -78,6 +65,23 @@ function productPremiumSql(alias = "s") {
     WHEN COALESCE(${alias}."ProductName", '') ILIKE '%legal%' THEN 129
     ELSE 0
   END`;
+}
+
+function isHistoricalRegisterSource(source?: string | null) {
+  return source?.startsWith("HISTORICAL_REGISTER:") ?? false;
+}
+
+function saleAgentName(sale: {
+  source?: string | null;
+  capturedBy?: string | null;
+  agent?: { firstName?: string | null; lastName?: string | null } | null;
+}) {
+  if (isHistoricalRegisterSource(sale.source)) {
+    return sale.capturedBy?.trim() || "Unassigned";
+  }
+  return sale.agent
+    ? `${sale.agent.firstName ?? ""} ${sale.agent.lastName ?? ""}`.trim() || "Unassigned"
+    : "Unassigned";
 }
 
 // All routes require authentication
@@ -350,8 +354,11 @@ router.get("/", async (req: AuthRequest, res: Response) => {
         productId: s.productId,
         productName: s.product.name,
         agentId: s.agentId,
-        agentName: `${s.agent.firstName} ${s.agent.lastName}`,
-        premiumAmount: Number(s.product.premiumAmount ?? 129),
+        agentName: saleAgentName(s),
+        premiumAmount: s.premiumAmount === null && s.source?.startsWith("HISTORICAL_REGISTER:")
+          ? null : Number(s.premiumAmount ?? s.product.premiumAmount ?? 0),
+        source: s.source,
+        foxStatus: s.foxStatus,
         status: nativeSalesStatusToFoxProGroup[s.status] ?? 'new',
         campaignId: null,
         campaignName: null,
@@ -695,9 +702,25 @@ router.get("/export-status", async (req: AuthRequest, res: Response) => {
     const nativeWhere: any = {};
     if (group && isFoxProStatusGroup(group)) {
       nativeWhere.status = { in: foxProGroupToNativeSalesStatus[group] ?? [] };
+      // Promoted register rows retain NEW in storage for workflow compatibility,
+      // but they are not newly captured operational sales.
+      nativeWhere.OR = [
+        { source: null },
+        { source: { not: { startsWith: "HISTORICAL_REGISTER:" } } },
+      ];
     }
-    const [nativeRows, nativeStatusRows, nativeTotal] = await Promise.all([
-      prisma.sale.groupBy({ by: ["status"], _count: { status: true } }),
+    const operationalSourceWhere = {
+      OR: [
+        { source: null },
+        { source: { not: { startsWith: "HISTORICAL_REGISTER:" } } },
+      ],
+    };
+    const [nativeRows, nativeStatusRows, nativeTotal, historicalImported] = await Promise.all([
+      prisma.sale.groupBy({
+        by: ["status"],
+        where: operationalSourceWhere,
+        _count: { status: true },
+      }),
       prisma.sale.findMany({
         where: nativeWhere,
         skip,
@@ -710,17 +733,19 @@ router.get("/export-status", async (req: AuthRequest, res: Response) => {
         },
       }),
       prisma.sale.count({ where: nativeWhere }),
+      prisma.sale.count({ where: { source: { startsWith: "HISTORICAL_REGISTER:" } } }),
     ]);
     const summaryMap = new Map<string, number>();
-    const productMap = new Map<string, { productName: string; premiumAmount: number; count: number }>();
+    const productMap = new Map<string, { productName: string; premiumAmount: number | null; count: number }>();
     const returnMap = new Map<string, { statusGroup: string; reason: string; count: number; action: string }>();
     for (const row of nativeRows) {
       const grouped = nativeSalesStatusToFoxProGroup[String(row.status)] ?? "new";
       summaryMap.set(grouped, (summaryMap.get(grouped) ?? 0) + row._count.status);
     }
     for (const sale of nativeStatusRows) {
+      if (isHistoricalRegisterSource(sale.source)) continue;
       const productName = sale.product?.name ?? "Unknown";
-      const premiumAmount = productPremiumAmount(productName, String(sale.product?.premiumAmount ?? 0));
+      const premiumAmount = sale.premiumAmount === null ? null : Number(sale.premiumAmount);
       const productKey = `${productName}|${premiumAmount}`;
       const productRow = productMap.get(productKey) ?? { productName, premiumAmount, count: 0 };
       productRow.count += 1;
@@ -742,6 +767,7 @@ router.get("/export-status", async (req: AuthRequest, res: Response) => {
       success: true,
       data: {
         summary,
+        historicalImported,
         productRows: [...productMap.values()].sort((a, b) => a.productName.localeCompare(b.productName)),
         returnRows: [...returnMap.values()].sort((a, b) => b.count - a.count),
         statuses: nativeStatusRows.map((sale) => {
@@ -750,7 +776,9 @@ router.get("/export-status", async (req: AuthRequest, res: Response) => {
             id: sale.id,
             clientName: sale.client ? `${sale.client.firstName} ${sale.client.lastName}` : "Unknown",
             productName: sale.product?.name ?? "Unknown",
-            agentName: sale.agent ? `${sale.agent.firstName} ${sale.agent.lastName}` : "",
+            agentName: saleAgentName(sale),
+            source: sale.source,
+            imported: isHistoricalRegisterSource(sale.source),
             rawStatus: String(sale.status),
             subStatus: "",
             statusGroup,

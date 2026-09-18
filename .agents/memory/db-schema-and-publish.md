@@ -32,3 +32,11 @@ the DBs, so the login `findUnique` (which selects it) threw and every login fail
 "An unexpected error occurred during login." Other additive drift also exists
 (sales.collectionMethod/department/foxStatus/persalNumber/etc., leads.callOutcome enum).
 Fixing login only needs the `dailyLeadQuota` column; the rest may surface on other pages.
+
+## SQL query results are not an unlimited export channel
+
+The SQL callback can truncate successful result output around 1 MiB, even when the query succeeds. Archive ciphertext reaches that limit with relatively few rows.
+
+**Why:** A larger read returned success but truncated CSV/JSON; treating success as a complete dataset would silently omit records.
+
+**How to apply:** Bound exported pages by byte size, reject malformed/truncated output, and reconcile against exact database counts. Traverse actual primary keys; row counts do not imply contiguous IDs.
