@@ -4,7 +4,6 @@ import {
   Users,
   UserPlus,
   Shield,
-  Package,
   FileText,
   CheckSquare,
   UserCheck,
@@ -124,8 +123,7 @@ export const sections: NavSectionConfig[] = [
     title: 'System Admin',
     roles: ['ADMIN'],
     items: [
-      { to: '/admin/products', label: 'Products', icon: Package },
-      { to: '/admin/premium-changes', label: 'Premium Updates', icon: DollarSign },
+      { to: '/admin/premium-changes', label: 'Premium Rates', icon: DollarSign },
       { to: '/admin/reports', label: 'Operations Exports', icon: FileBarChart },
       {
         to: '/admin/ai-agents',

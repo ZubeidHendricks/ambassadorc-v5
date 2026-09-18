@@ -15,7 +15,6 @@ import Payments from '@/pages/Payments'
 import AdminDashboard from '@/pages/admin/AdminDashboard'
 import Clients from '@/pages/admin/Clients'
 import ClientDetail from '@/pages/admin/ClientDetail'
-import Products from '@/pages/admin/Products'
 import PremiumChanges from '@/pages/admin/PremiumChanges'
 import Policies from '@/pages/admin/Policies'
 import Sales from '@/pages/admin/Sales'
@@ -176,7 +175,7 @@ export default function App() {
           path="/admin/products"
           element={
             <ProtectedRoute allowedRoles={['ADMIN']}>
-              <Products />
+              <Navigate to="/admin/premium-changes?tab=products" replace />
             </ProtectedRoute>
           }
         />

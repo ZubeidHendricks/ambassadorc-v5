@@ -35,7 +35,7 @@ const TYPE_LABELS: Record<string, string> = {
   STANDARD: 'Standard',
 }
 
-export default function Products() {
+export default function Products({ embedded = false, onSaved }: { embedded?: boolean; onSaved?: () => void }) {
   const [products, setProducts] = useState<Product[]>([])
   const [page, setPage] = useState(1)
   const [pagination, setPagination] = useState<PaginationInfo>({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 1 })
@@ -117,6 +117,7 @@ export default function Products() {
       })
       setEditModal(false)
       loadProducts()
+      onSaved?.()
     } catch (err: any) {
       setError(err?.message ?? 'Failed to update product.')
     } finally {
@@ -133,6 +134,7 @@ export default function Products() {
       setProductModal(false)
       setProductForm({ name: '', type: 'LEGAL', description: '', premiumAmount: 129 })
       loadProducts()
+      onSaved?.()
     } catch (err: any) {
       setError(err?.message ?? 'Failed to create product.')
     } finally {
@@ -165,6 +167,7 @@ export default function Products() {
       }
       await requestPremiumChange(payload)
       setPremiumModal(false)
+      onSaved?.()
     } catch {
       // handle
     } finally {
@@ -180,10 +183,10 @@ export default function Products() {
     tiers.length > 0 ? Math.min(...tiers.map((t) => t.premiumAmount)) : null
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
+    <div className={embedded ? 'space-y-6' : 'mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8'}>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Products</h1>
+          {!embedded && <h1 className="text-2xl font-bold text-gray-900">Products</h1>}
           <p className="mt-1 text-sm text-gray-500">
             Manage insurance products and premium tiers.
           </p>

@@ -1,6 +1,7 @@
 import React from 'react'
 import { renderToString } from 'react-dom/server'
 import { createServer } from 'vite'
+import { readFile } from 'node:fs/promises'
 
 const smokeUserBase = {
   firstName: 'Smoke',
@@ -51,7 +52,8 @@ async function assertRoleNavigation(sections) {
   const expectedTools = ['AI Agents', 'Workflows', 'Integrations', 'SQL Console', 'FoxPro Sync']
   assert(development?.children?.map((item) => item.label).join('|') === expectedTools.join('|'), 'Development must contain exactly the five technical tools in order')
   assert(!systemAdmin.items.some((item) => expectedTools.includes(item.label)), 'Technical tools must not also appear at the top level')
-  assertIncludesAll(systemAdmin.items.map((item) => item.label).join('|'), 'System Admin operational links', ['Products', 'Premium Updates', 'Operations Exports', 'Historical Registers'])
+  assertIncludesAll(systemAdmin.items.map((item) => item.label).join('|'), 'System Admin operational links', ['Premium Rates', 'Operations Exports', 'Historical Registers'])
+  assert(!systemAdmin.items.some((item) => item.label === 'Products' || item.label === 'Premium Updates'), 'Products and Premium Updates must be consolidated into Premium Rates')
   assert(sections.find((section) => section.id === 'workspace-home')?.items[0].to === '/admin/ask-registers', 'Ask Registers must remain first in Workspace Home')
   for (const role of ['ADMIN', 'QA_OFFICER', 'AGENT', 'AMBASSADOR']) {
     const routes = visibleRoutesForRole(sections, role)
@@ -98,6 +100,8 @@ async function assertRoleNavigation(sections) {
 
   const adminRoutes = visibleRoutesForRole(sections, 'ADMIN')
   assertRouteVisible(adminRoutes, '/admin', 'ADMIN')
+  assertRouteVisible(adminRoutes, '/admin/premium-changes', 'ADMIN')
+  assertRouteHidden(adminRoutes, '/admin/products', 'ADMIN')
   assertRouteVisible(adminRoutes, '/admin/agents', 'ADMIN')
   assertRouteVisible(adminRoutes, '/admin/ambassador-backend', 'ADMIN')
   assertRouteVisible(adminRoutes, '/admin/reports', 'ADMIN')
@@ -107,6 +111,9 @@ async function assertRoleNavigation(sections) {
   assertRouteHidden(adminRoutes, '/payments', 'ADMIN')
   assertRouteHidden(adminRoutes, '/referrals', 'ADMIN')
   assertRouteHidden(adminRoutes, '/leads', 'ADMIN')
+  for (const role of ['QA_OFFICER', 'AGENT', 'AMBASSADOR']) {
+    assertRouteHidden(visibleRoutesForRole(sections, role), '/admin/premium-changes', role)
+  }
   for (const role of ['ADMIN', 'QA_OFFICER', 'AGENT']) {
     const routes = visibleRoutesForRole(sections, role)
     assertRouteVisible(routes, '/admin/sales?tab=dashboard', role)
@@ -251,21 +258,54 @@ async function assertSharedTabs(vite) {
   }
 }
 
-async function assertPremiumIncreaseContent(vite, setRole) {
+async function assertPremiumManagementContent(vite, setRole) {
   const { default: PremiumChanges } = await vite.ssrLoadModule('/src/pages/admin/PremiumChanges.tsx')
+  const { setSmokeLocation } = await vite.ssrLoadModule('/scripts/smoke-router-dom.mjs')
   setRole('ADMIN')
-  const text = normalizeRenderedText(renderToString(React.createElement(PremiumChanges)))
-  assertIncludesAll(text, '/admin/premium-changes worksheet coverage', [
-    'NICOLE CAN MANAGE "FOXBILL" PREMIUM INCREASES FROM HERE',
-    'UPDATE PRODUCT PREMIUM',
-    'Lifesaver 24 Basic',
-    'Lifesaver 24 Plus',
-    'Lifesaver legal Basic',
-    'Lifesaver legal Plus',
-    'Change Premium',
-    'Effective Date',
-    'UPDATE',
-  ])
+  const cases = [
+    { search: '', active: 'Product rates', panel: 'Product rate worksheet' },
+    { search: '?tab=rates', active: 'Product rates', panel: 'Product rate worksheet' },
+    { search: '?tab=products', active: 'Products', panel: 'Add Product' },
+    { search: '?tab=letters', active: 'Customer letters', panel: 'Premium increase letters' },
+    { search: '?tab=unknown', active: 'Product rates', panel: 'Product rate worksheet' },
+  ]
+
+  for (const { search, active, panel } of cases) {
+    setSmokeLocation(`/admin/premium-changes${search}`)
+    const html = renderToString(React.createElement(PremiumChanges))
+    const text = normalizeRenderedText(html)
+    const selectedTab = html.match(/<button\b[^>]*role="tab"[^>]*aria-selected="true"[^>]*>[\s\S]*?<\/button>/)?.[0]
+    assertIncludesAll(text, `/admin/premium-changes${search || ' default'} tabs`, [
+      'Product rates',
+      'Products',
+      'Customer letters',
+      panel,
+    ])
+    assert(normalizeRenderedText(selectedTab || '').includes(active), `${search || 'Missing tab'} should activate ${active}`)
+
+    if (active === 'Products') {
+      assert((html.match(/<h1\b/g) || []).length === 1, 'Embedded Products must not render a nested Products h1')
+      assert(!html.match(/<h1\b[^>]*>\s*Products\s*<\/h1>/), 'Embedded Products must suppress its standalone heading')
+      assert(!text.includes('Product rate worksheet'), 'Products tab must not render the rates panel')
+      assert(!text.includes('Premium increase letters'), 'Products tab must not render the letters panel')
+    } else if (active === 'Product rates') {
+      assert(!text.includes('Add Product'), 'Rates tab must not render the Products panel')
+      assert(!text.includes('Premium increase letters'), 'Rates tab must not render the letters panel')
+    } else {
+      assert(!text.includes('Add Product'), 'Letters tab must not render the Products panel')
+      assert(!text.includes('Product rate worksheet'), 'Letters tab must not render the rates panel')
+    }
+  }
+  setSmokeLocation('/admin')
+}
+
+async function assertLegacyProductsRedirect() {
+  const source = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8')
+  const routeStart = source.indexOf('path="/admin/products"')
+  const nextRoute = source.indexOf('<Route', routeStart + 1)
+  const route = routeStart >= 0 ? source.slice(routeStart, nextRoute >= 0 ? nextRoute : undefined) : ''
+  assert(/<ProtectedRoute\b[^>]*allowedRoles=\{\[\s*['"]ADMIN['"]\s*\]\}[^>]*>/.test(route), 'Legacy /admin/products redirect must remain admin-protected')
+  assert(/<Navigate\b(?=[^>]*\bto=["']\/admin\/premium-changes\?tab=products["'])(?=[^>]*\breplace\b)[^>]*\/>/.test(route), 'Legacy /admin/products must redirect to the Products tab')
 }
 
 async function assertReportsContent(vite, setRole) {
@@ -325,6 +365,20 @@ async function assertRenderedSidebar(vite, setRole) {
     assert(!developmentGroup(renderRawSidebar()), `${role} must not see Development`)
   }
 
+  setRole('ADMIN')
+  for (const search of ['', '?tab=rates', '?tab=products', '?tab=letters']) {
+    setSmokeLocation(`/admin/premium-changes${search}`)
+    const html = renderRawSidebar()
+    assert(html.includes('href="/admin/premium-changes" aria-current="page"'), `Premium Rates must be active for ${search || 'the default tab'}`)
+    assert(html.includes('Premium Rates'), 'Admin sidebar must label the consolidated destination Premium Rates')
+    assert(!html.includes('>Premium Updates<') && !html.includes('>Products<'), 'Admin sidebar must not retain obsolete Products or Premium Updates links')
+  }
+  for (const role of ['QA_OFFICER', 'AGENT', 'AMBASSADOR']) {
+    setRole(role)
+    setSmokeLocation('/admin/premium-changes?tab=products')
+    assert(!renderRawSidebar().includes('Premium Rates'), `${role} must not see Premium Rates`)
+  }
+
   for (const role of ['ADMIN', 'QA_OFFICER']) {
     setRole(role)
     setSmokeLocation('/admin')
@@ -354,6 +408,14 @@ async function assertRenderedSidebar(vite, setRole) {
     assert(renderRawSidebar({ desktopHidden: true, collapsed, mobileOpen: true }).includes('id="mobile-navigation"'), 'Hiding desktop navigation must not disable the mobile menu')
   }
   const { default: Header } = await vite.ssrLoadModule('/src/components/layout/Header.tsx')
+  setRole('ADMIN')
+  for (const tab of ['rates', 'products', 'letters']) {
+    setSmokeLocation(`/admin/premium-changes?tab=${tab}`)
+    const text = normalizeRenderedText(renderToString(React.createElement(Header, {
+      sidebarHidden: false, mobileOpen: false, onDesktopMenuToggle() {}, onMobileMenuToggle() {}, onCommandPaletteOpen() {},
+    })))
+    assert(text.includes('Premium Rates'), `Header must use the Premium Rates label on the ${tab} tab`)
+  }
   for (const sidebarHidden of [false, true]) {
     const html = renderToString(React.createElement(Header, {
       sidebarHidden, mobileOpen: false, onDesktopMenuToggle() {}, onMobileMenuToggle() {}, onCommandPaletteOpen() {},
@@ -429,12 +491,14 @@ async function main() {
     ])
     const setRole = (role) => authModule.setSmokeUser({ ...smokeUserBase, role })
     await assertRoleNavigation(sections)
+    await assertLegacyProductsRedirect()
     await assertSharedTabs(vite)
     await assertSalesTabNavigation(vite)
     await assertDashboardContent(vite, setRole)
     await assertSalesAgentContent(vite, setRole)
     await assertQaMailboxContent(vite, setRole)
     await assertExportStatusContent(vite, setRole)
+    await assertPremiumManagementContent(vite, setRole)
     await assertRenderedSidebar(vite, setRole)
     console.log('Admin UI smoke checks passed')
   } finally {

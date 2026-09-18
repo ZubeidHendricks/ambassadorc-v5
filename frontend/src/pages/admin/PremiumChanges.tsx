@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   AlertCircle, CheckCircle2, ChevronRight, Download, FileText, Info, Link2,
   Loader2, MessageCircle, RefreshCw, TrendingUp, Unlink,
@@ -9,6 +10,7 @@ import {
   type PremiumChange, type Product,
 } from '@/lib/api'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import Products from './Products'
 
 const STORAGE_KEY = 'foxbill_product_links'
 
@@ -56,6 +58,9 @@ function productAutoMatch(product: Product, worksheetProduct: WorksheetProduct) 
 }
 
 export default function PremiumChanges() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedTab = searchParams.get('tab')
+  const activeTab = requestedTab === 'products' || requestedTab === 'letters' ? requestedTab : 'rates'
   const [products, setProducts] = useState<Product[]>([])
   const [drafts, setDrafts] = useState<Record<string, PremiumDraft>>(createInitialDrafts)
   const [loadingProducts, setLoadingProducts] = useState(true)
@@ -100,9 +105,17 @@ export default function PremiumChanges() {
   }
 
   useEffect(() => {
-    void loadProducts()
+    if (activeTab === 'rates') void loadProducts()
     void loadChanges()
-  }, [])
+  }, [activeTab])
+
+  function selectTab(tab: string) {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      next.set('tab', tab)
+      return next
+    })
+  }
 
   const rows = useMemo<RateRow[]>(() => worksheetProducts.map((worksheet) => {
     const autoMatch = products.find((product) => productAutoMatch(product, worksheet))
@@ -257,24 +270,27 @@ export default function PremiumChanges() {
               </div>
               <div>
                 <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#3971ad]">Foxbill workspace</p>
-                <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#182b44]">Premium management</h1>
+                <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#182b44]">Premium Rates</h1>
                 <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">
-                  Maintain live product rates and prepare customer premium increase letters from one controlled workspace.
+                  Manage products, maintain live rates, and prepare customer premium increase letters in one workspace.
                 </p>
               </div>
             </div>
-            <div className="rounded-xl border border-[#c9d9ed] bg-white/70 px-3.5 py-2 text-xs leading-5 text-slate-600">
+            {activeTab === 'rates' && <div className="rounded-xl border border-[#c9d9ed] bg-white/70 px-3.5 py-2 text-xs leading-5 text-slate-600">
               <span className="font-semibold text-[#1c4f87]">4 worksheet lines</span>
               <span className="mx-2 text-slate-300">|</span>
               Database rates appear only after a product is linked.
-            </div>
+            </div>}
           </div>
         </header>
 
-        <Tabs defaultValue="rates" className="p-3 sm:p-5">
-          <TabsList aria-label="Premium management sections" className="mb-5 w-full max-w-xl border-[#d5e0ed] bg-[#e9eff7]">
+        <Tabs value={activeTab} onValueChange={selectTab} activationMode="manual" className="p-3 sm:p-5">
+          <TabsList aria-label="Premium Rates sections" className="mb-5 w-full max-w-xl border-[#d5e0ed] bg-[#e9eff7]">
             <TabsTrigger value="rates" className="data-[state=active]:bg-white data-[state=active]:text-[#185ca8]">
               Product rates
+            </TabsTrigger>
+            <TabsTrigger value="products" className="data-[state=active]:bg-white data-[state=active]:text-[#185ca8]">
+              Products
             </TabsTrigger>
             <TabsTrigger value="letters" className="data-[state=active]:bg-white data-[state=active]:text-[#185ca8]">
               Customer letters
@@ -311,6 +327,10 @@ export default function PremiumChanges() {
                 onGenerateLetters={handleGenerateAllLetters}
               />
             )}
+          </TabsContent>
+
+          <TabsContent value="products" className="m-0 focus-visible:outline-none">
+            <Products embedded onSaved={() => { void loadProducts(); void loadChanges() }} />
           </TabsContent>
 
           <TabsContent value="letters" className="m-0 space-y-4 focus-visible:outline-none">

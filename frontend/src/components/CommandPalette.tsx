@@ -51,14 +51,14 @@ const allCommands: CommandItem[] = [
   { id: 'master-records', label: 'Master Records', icon: Database, path: '/admin/master-records', section: 'Sales Operations', roles: ['QA_OFFICER', 'ADMIN'] },
   { id: 'pipeline-analytics', label: 'Pipeline Analytics', icon: BarChart3, path: '/admin/analytics', section: 'Sales Operations', roles: ['QA_OFFICER', 'ADMIN'] },
   { id: 'policies', label: 'Policies', icon: Shield, path: '/admin/policies', section: 'Admin', roles: ['QA_OFFICER', 'ADMIN'] },
-  { id: 'products', label: 'Products', icon: Package, path: '/admin/products', section: 'Admin', roles: ['ADMIN'] },
+  { id: 'products', label: 'Products — Premium Rates', icon: Package, path: '/admin/premium-changes?tab=products', section: 'Admin', roles: ['ADMIN'] },
   { id: 'operations-exports', label: 'Operations Exports', icon: FileDown, path: '/admin/reports', section: 'Admin', roles: ['ADMIN'] },
   { id: 'agents', label: 'Agent Management', icon: UserCheck, path: '/admin/agents', section: 'Admin', roles: ['ADMIN'], hidden: true },
   { id: 'ai-agents', label: 'AI Agents', icon: Bot, path: '/admin/ai-agents', section: 'Admin', roles: ['ADMIN'] },
   { id: 'workflows', label: 'Workflows', icon: GitBranch, path: '/admin/workflows', section: 'Admin', roles: ['ADMIN'] },
   { id: 'integrations', label: 'Integrations', icon: Plug, path: '/admin/integrations', section: 'Admin', roles: ['ADMIN'] },
   { id: 'documents', label: 'Documents', icon: FileText, path: '/admin/documents', section: 'Admin', roles: ['QA_OFFICER', 'ADMIN'] },
-  { id: 'premium-changes', label: 'Premium Changes', icon: DollarSign, path: '/admin/premium-changes', section: 'Admin', roles: ['ADMIN'] },
+  { id: 'premium-changes', label: 'Premium Rates', icon: DollarSign, path: '/admin/premium-changes', section: 'Admin', roles: ['ADMIN'] },
   { id: 'master-registers', label: 'Historical Registers', icon: Archive, path: '/admin/master-registers', section: 'Admin', roles: ['ADMIN'] },
 ]
 
