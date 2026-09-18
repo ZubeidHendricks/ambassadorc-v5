@@ -68,6 +68,7 @@ export const sections: NavSectionConfig[] = [
     title: 'Workspace Home',
     roles: ['ADMIN'],
     items: [
+      { to: '/admin/ask-registers', label: 'Ask Historical Registers', icon: SearchCheck },
       { to: '/admin', label: 'Operations Overview', icon: LayoutDashboard },
     ],
   },
@@ -131,7 +132,6 @@ export const sections: NavSectionConfig[] = [
       { to: '/admin/sql', label: 'SQL Console', icon: Terminal },
       { to: '/admin/sync', label: 'FoxPro Sync', icon: ArrowLeftRight },
        { to: '/admin/master-registers', label: 'Historical Registers', icon: Archive },
-       { to: '/admin/ask-registers', label: 'Ask Historical Registers', icon: SearchCheck },
     ],
   },
 ]
