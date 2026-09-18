@@ -206,13 +206,18 @@ export async function getHistoricalRegisterImports() {
   return response.data!.imports
 }
 
-export async function getHistoricalRegisterRows(filters: { page?: number; limit?: number; search?: string; registerType?: MasterRegisterType | ''; sheet?: string } = {}) {
+export async function getHistoricalRegisterRows(filters: { page?: number; limit?: number; search?: string; registerType?: MasterRegisterType | ''; sheet?: string; archive?: string; person?: string; productAgent?: string; reference?: string; warnings?: '' | 'with' | 'without' } = {}) {
   const query = new URLSearchParams()
   query.set('page', String(filters.page ?? 1))
   query.set('limit', String(filters.limit ?? 25))
   if (filters.search) query.set('search', filters.search)
   if (filters.registerType) query.set('registerType', filters.registerType)
   if (filters.sheet) query.set('sheet', filters.sheet)
+  if (filters.archive) query.set('archive', filters.archive)
+  if (filters.person) query.set('person', filters.person)
+  if (filters.productAgent) query.set('productAgent', filters.productAgent)
+  if (filters.reference) query.set('reference', filters.reference)
+  if (filters.warnings) query.set('warnings', filters.warnings)
   const response = await request<{ records: HistoricalRegisterRow[]; pagination: PaginationInfo }>(`/master-registers/rows?${query}`)
   return response.data!
 }

@@ -1,29 +1,23 @@
 import { useEffect, useMemo, useState } from 'react'
-import { TrendingUp, Info, Link2, CheckCircle2, FileText, MessageCircle } from 'lucide-react'
 import {
-  getProducts,
-  updateProduct,
-  getPremiumChanges,
-  downloadPremiumIncreasePdf,
-  downloadBatchPremiumLetters,
-  downloadAllPremiumLetters,
-  sendPremiumIncreaseWhatsApp,
-  type Product,
-  type PremiumChange,
+  AlertCircle, CheckCircle2, ChevronRight, Download, FileText, Info, Link2,
+  Loader2, MessageCircle, RefreshCw, TrendingUp, Unlink,
+} from 'lucide-react'
+import {
+  downloadAllPremiumLetters, downloadBatchPremiumLetters, downloadPremiumIncreasePdf,
+  getPremiumChanges, getProducts, sendPremiumIncreaseWhatsApp, updateProduct,
+  type PremiumChange, type Product,
 } from '@/lib/api'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 const STORAGE_KEY = 'foxbill_product_links'
 
-type WorksheetProduct = {
-  productName: string
-  currentPremium: number
-}
-
-type PremiumDraft = {
-  premium: string
-  effectiveDate: string
-  status: string
-  error: string
+type WorksheetProduct = { productName: string; currentPremium: number }
+type PremiumDraft = { premium: string; effectiveDate: string; status: string; error: string }
+type RateRow = WorksheetProduct & {
+  baselinePremium: number
+  product?: Product
+  isManualLink: boolean
 }
 
 const worksheetProducts: WorksheetProduct[] = [
@@ -33,16 +27,19 @@ const worksheetProducts: WorksheetProduct[] = [
   { productName: 'Lifesaver legal Plus', currentPremium: 299 },
 ]
 
+const money = (amount: number) =>
+  `R ${Number(amount).toLocaleString('en-ZA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
 function normalizeProductName(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, '')
 }
 
 function createInitialDrafts() {
   return Object.fromEntries(
-    worksheetProducts.map((p) => [
-      p.productName,
+    worksheetProducts.map((product) => [
+      product.productName,
       { premium: '', effectiveDate: '', status: '', error: '' },
-    ])
+    ]),
   ) as Record<string, PremiumDraft>
 }
 
@@ -61,44 +58,131 @@ function productAutoMatch(product: Product, worksheetProduct: WorksheetProduct) 
 export default function PremiumChanges() {
   const [products, setProducts] = useState<Product[]>([])
   const [drafts, setDrafts] = useState<Record<string, PremiumDraft>>(createInitialDrafts)
-  const [loading, setLoading] = useState(true)
-  const [savingProduct, setSavingProduct] = useState('')
-  // Manual product links: worksheetProductName → DB product id
+  const [loadingProducts, setLoadingProducts] = useState(true)
+  const [productsError, setProductsError] = useState('')
   const [manualLinks, setManualLinks] = useState<Record<string, number>>(loadSavedLinks)
   const [changes, setChanges] = useState<PremiumChange[]>([])
+  const [loadingChanges, setLoadingChanges] = useState(true)
+  const [changesError, setChangesError] = useState('')
+  const [savingProduct, setSavingProduct] = useState('')
   const [letterBusyId, setLetterBusyId] = useState<number | null>(null)
-  const [letterError, setLetterError] = useState('')
-
-  useEffect(() => {
-    getProducts(1, 100)
-      .then((result) => setProducts(result.data))
-      .catch(() => setProducts([]))
-      .finally(() => setLoading(false))
-    getPremiumChanges()
-      .then(setChanges)
-      .catch(() => setChanges([]))
-  }, [])
-
   const [waBusyId, setWaBusyId] = useState<number | null>(null)
-  const [waStatus, setWaStatus] = useState('')
   const [batchBusyProduct, setBatchBusyProduct] = useState('')
   const [allLettersBusy, setAllLettersBusy] = useState(false)
+  const [letterError, setLetterError] = useState('')
+  const [waStatus, setWaStatus] = useState('')
 
-  async function handleGenerateAllLetters(row: WorksheetProduct & { product?: Product }) {
+  async function loadProducts() {
+    setLoadingProducts(true)
+    setProductsError('')
+    try {
+      const result = await getProducts(1, 100)
+      setProducts(result.data)
+    } catch (error) {
+      setProducts([])
+      setProductsError(error instanceof Error ? error.message : 'Product rates could not be loaded.')
+    } finally {
+      setLoadingProducts(false)
+    }
+  }
+
+  async function loadChanges() {
+    setLoadingChanges(true)
+    setChangesError('')
+    try {
+      setChanges(await getPremiumChanges())
+    } catch (error) {
+      setChanges([])
+      setChangesError(error instanceof Error ? error.message : 'Premium change letters could not be loaded.')
+    } finally {
+      setLoadingChanges(false)
+    }
+  }
+
+  useEffect(() => {
+    void loadProducts()
+    void loadChanges()
+  }, [])
+
+  const rows = useMemo<RateRow[]>(() => worksheetProducts.map((worksheet) => {
+    const autoMatch = products.find((product) => productAutoMatch(product, worksheet))
+    const manualMatch = manualLinks[worksheet.productName]
+      ? products.find((product) => product.id === manualLinks[worksheet.productName])
+      : undefined
+    const product = autoMatch ?? manualMatch
+
+    return {
+      ...worksheet,
+      baselinePremium: worksheet.currentPremium,
+      product,
+      currentPremium: product?.premiumAmount ?? worksheet.currentPremium,
+      isManualLink: !autoMatch && !!manualMatch,
+    }
+  }), [manualLinks, products])
+
+  function updateDraft(productName: string, updates: Partial<PremiumDraft>) {
+    setDrafts((current) => ({
+      ...current,
+      [productName]: { ...current[productName], ...updates },
+    }))
+  }
+
+  function linkProduct(worksheetName: string, databaseProductId: number) {
+    const nextLinks = { ...manualLinks, [worksheetName]: databaseProductId }
+    setManualLinks(nextLinks)
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(nextLinks))
+    updateDraft(worksheetName, { error: '', status: '' })
+  }
+
+  function unlinkProduct(worksheetName: string) {
+    const nextLinks = { ...manualLinks }
+    delete nextLinks[worksheetName]
+    setManualLinks(nextLinks)
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(nextLinks))
+  }
+
+  function validateRow(row: RateRow) {
     const draft = drafts[row.productName]
     const nextPremium = Number(draft.premium)
+
     if (!row.product) {
-      updateDraft(row.productName, { error: 'Link this product to a database product first.', status: '' })
-      return
+      updateDraft(row.productName, { error: 'Link this worksheet line to a database product first.', status: '' })
+      return null
     }
     if (!draft.premium || !Number.isFinite(nextPremium) || nextPremium <= 0) {
       updateDraft(row.productName, { error: 'Enter a valid new premium amount.', status: '' })
-      return
+      return null
     }
     if (!draft.effectiveDate) {
-      updateDraft(row.productName, { error: 'Select an effective date.', status: '' })
-      return
+      updateDraft(row.productName, { error: 'Select the date to print on letters.', status: '' })
+      return null
     }
+    return { draft, nextPremium }
+  }
+
+  async function handleUpdate(row: RateRow) {
+    const valid = validateRow(row)
+    if (!valid || !row.product) return
+
+    setSavingProduct(row.productName)
+    updateDraft(row.productName, { error: '', status: '' })
+    try {
+      const updated = await updateProduct(row.product.id, { premiumAmount: valid.nextPremium })
+      setProducts((current) => current.map((product) => product.id === updated.id ? updated : product))
+      updateDraft(row.productName, {
+        premium: '',
+        status: `Rate saved. Letter date: ${new Date(valid.draft.effectiveDate).toLocaleDateString('en-ZA')}`,
+      })
+    } catch {
+      updateDraft(row.productName, { error: 'Could not update this premium. Please try again.', status: '' })
+    } finally {
+      setSavingProduct('')
+    }
+  }
+
+  async function handleGenerateAllLetters(row: RateRow) {
+    const valid = validateRow(row)
+    if (!valid || !row.product) return
 
     setBatchBusyProduct(row.productName)
     updateDraft(row.productName, { error: '', status: '' })
@@ -106,17 +190,17 @@ export default function PremiumChanges() {
       await downloadBatchPremiumLetters(
         {
           productId: row.product.id,
-          newAmount: nextPremium,
-          effectiveDate: draft.effectiveDate,
+          newAmount: valid.nextPremium,
+          effectiveDate: valid.draft.effectiveDate,
           reason: 'Product-wide premium update',
         },
-        row.product.name
+        row.product.name,
       )
-      updateDraft(row.productName, { status: 'Letters generated for all affected policies.' })
-      getPremiumChanges().then(setChanges).catch(() => {})
-    } catch (e) {
+      updateDraft(row.productName, { status: 'Letters generated for affected policies.' })
+      void loadChanges()
+    } catch (error) {
       updateDraft(row.productName, {
-        error: e instanceof Error ? e.message : 'Could not generate the letters.',
+        error: error instanceof Error ? error.message : 'Could not generate the letters.',
         status: '',
       })
     } finally {
@@ -129,10 +213,22 @@ export default function PremiumChanges() {
     setAllLettersBusy(true)
     try {
       await downloadAllPremiumLetters()
-    } catch (e) {
-      setLetterError(e instanceof Error ? e.message : 'Could not generate the combined letters PDF.')
+    } catch (error) {
+      setLetterError(error instanceof Error ? error.message : 'Could not generate the combined letters PDF.')
     } finally {
       setAllLettersBusy(false)
+    }
+  }
+
+  async function handleDownloadLetter(change: PremiumChange) {
+    setLetterError('')
+    setLetterBusyId(change.id)
+    try {
+      await downloadPremiumIncreasePdf(change.id, change.policyNumber, change.source)
+    } catch (error) {
+      setLetterError(error instanceof Error ? error.message : 'Could not generate the letter.')
+    } finally {
+      setLetterBusyId(null)
     }
   }
 
@@ -143,351 +239,375 @@ export default function PremiumChanges() {
     try {
       const result = await sendPremiumIncreaseWhatsApp(change.id, change.source)
       setWaStatus(`Letter for ${change.policyNumber ?? `change #${change.id}`} sent via WhatsApp (${result.phone}).`)
-    } catch (e) {
-      setLetterError(e instanceof Error ? e.message : 'Could not send the letter via WhatsApp.')
+    } catch (error) {
+      setLetterError(error instanceof Error ? error.message : 'Could not send the letter via WhatsApp.')
     } finally {
       setWaBusyId(null)
     }
   }
 
-  async function handleDownloadLetter(change: PremiumChange) {
-    setLetterError('')
-    setLetterBusyId(change.id)
-    try {
-      await downloadPremiumIncreasePdf(change.id, change.policyNumber, change.source)
-    } catch (e) {
-      setLetterError(e instanceof Error ? e.message : 'Could not generate the letter.')
-    } finally {
-      setLetterBusyId(null)
-    }
-  }
-
-  const rows = useMemo(() => {
-    return worksheetProducts.map((wp) => {
-      const autoMatch = products.find((p) => productAutoMatch(p, wp))
-      const manualMatch = manualLinks[wp.productName]
-        ? products.find((p) => p.id === manualLinks[wp.productName])
-        : undefined
-      const linked = autoMatch ?? manualMatch
-      return {
-        ...wp,
-        product: linked,
-        currentPremium: linked?.premiumAmount ?? wp.currentPremium,
-        isManualLink: !autoMatch && !!manualMatch,
-      }
-    })
-  }, [products, manualLinks])
-
-  function updateDraft(productName: string, updates: Partial<PremiumDraft>) {
-    setDrafts((current) => ({
-      ...current,
-      [productName]: {
-        ...current[productName],
-        ...updates,
-        status: updates.status ?? current[productName].status,
-        error: updates.error ?? current[productName].error,
-      },
-    }))
-  }
-
-  function linkProduct(worksheetName: string, dbProductId: number) {
-    const next = { ...manualLinks, [worksheetName]: dbProductId }
-    setManualLinks(next)
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-    updateDraft(worksheetName, { error: '', status: '' })
-  }
-
-  function unlinkProduct(worksheetName: string) {
-    const next = { ...manualLinks }
-    delete next[worksheetName]
-    setManualLinks(next)
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-  }
-
-  async function handleUpdate(row: WorksheetProduct & { product?: Product }) {
-    const draft = drafts[row.productName]
-    const nextPremium = Number(draft.premium)
-    if (!draft.premium || !Number.isFinite(nextPremium) || nextPremium <= 0) {
-      updateDraft(row.productName, { error: 'Enter a valid new premium amount.', status: '' })
-      return
-    }
-    if (!draft.effectiveDate) {
-      updateDraft(row.productName, { error: 'Select an effective date.', status: '' })
-      return
-    }
-    if (!row.product) {
-      updateDraft(row.productName, { error: 'Link this product to a database product first.', status: '' })
-      return
-    }
-
-    setSavingProduct(row.productName)
-    updateDraft(row.productName, { error: '', status: '' })
-    try {
-      const updated = await updateProduct(row.product.id, { premiumAmount: nextPremium })
-      setProducts((current) => current.map((p) => (p.id === updated.id ? updated : p)))
-      updateDraft(row.productName, {
-        premium: '',
-        status: `Updated — effective ${new Date(draft.effectiveDate).toLocaleDateString('en-ZA')}`,
-      })
-    } catch {
-      updateDraft(row.productName, { error: 'Could not update this premium. Please try again.', status: '' })
-    } finally {
-      setSavingProduct('')
-    }
-  }
-
   return (
-    <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
-
-      {/* Page header */}
-      <div className="flex items-start gap-4">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10">
-          <TrendingUp className="h-5 w-5 text-primary" />
-        </div>
-        <div>
-          <h1 className="text-xl font-semibold text-gray-900">Foxbill Premium Management</h1>
-          <p className="mt-0.5 text-sm text-gray-500">
-            Update product premium rates. Changes take effect on the selected date.
-          </p>
-        </div>
-      </div>
-
-      {/* Table card */}
-      <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-
-        {/* Column headers */}
-        <div className="grid grid-cols-[1fr_150px_170px_200px_120px] gap-0 border-b border-gray-200 bg-gray-50 px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-gray-500">
-          <span>Product</span>
-          <span className="text-right pr-2">Current (R)</span>
-          <span className="pl-3">New Premium (R)</span>
-          <span className="pl-3">Effective Date</span>
-          <span className="text-center">Action</span>
-        </div>
-
-        {/* Rows */}
-        <div className="divide-y divide-gray-100">
-          {loading ? (
-            <div className="py-10 text-center text-sm text-gray-400">Loading products…</div>
-          ) : (
-            rows.map((row) => {
-              const draft = drafts[row.productName]
-              const saving = savingProduct === row.productName
-              const hasChange = draft.premium && Number(draft.premium) !== row.currentPremium
-              const isLinked = !!row.product
-
-              return (
-                <div key={row.productName} className="transition-colors hover:bg-gray-50/60">
-
-                  {/* Main row */}
-                  <div className="grid grid-cols-[1fr_150px_170px_200px_120px] items-center gap-0 px-4 py-3">
-
-                    {/* Product name + link status */}
-                    <div className="flex items-center gap-2">
-                      <div>
-                        <p className="text-sm font-medium text-gray-800">{row.productName}</p>
-                        {isLinked ? (
-                          <span className="flex items-center gap-1 text-[10px] text-emerald-600 mt-0.5">
-                            <CheckCircle2 className="h-3 w-3" />
-                            Linked to: <span className="font-medium">{row.product!.name}</span>
-                            {row.isManualLink && (
-                              <button
-                                onClick={() => unlinkProduct(row.productName)}
-                                className="ml-1 text-gray-400 hover:text-red-500 underline"
-                              >
-                                unlink
-                              </button>
-                            )}
-                          </span>
-                        ) : (
-                          <span className="flex items-center gap-1 text-[10px] text-amber-600 mt-0.5">
-                            <Link2 className="h-3 w-3" />
-                            Not linked — select below
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Current premium */}
-                    <div className="text-right pr-2">
-                      <span className="text-sm font-semibold text-gray-900">
-                        R {row.currentPremium.toLocaleString('en-ZA', { minimumFractionDigits: 2 })}
-                      </span>
-                    </div>
-
-                    {/* New premium input */}
-                    <div className="pl-3">
-                      <div className="relative">
-                        <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-400">R</span>
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.01"
-                          value={draft.premium}
-                          onChange={(e) => updateDraft(row.productName, { premium: e.target.value, error: '', status: '' })}
-                          placeholder="0.00"
-                          disabled={!isLinked}
-                          className="h-9 w-full rounded-lg border border-gray-200 pl-6 pr-2 text-sm transition focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400"
-                          aria-label={`${row.productName} new premium`}
-                        />
-                      </div>
-                      {hasChange && (
-                        <p className="mt-0.5 text-[10px] text-gray-400">
-                          was R {row.currentPremium.toLocaleString('en-ZA', { minimumFractionDigits: 2 })}
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Effective date input */}
-                    <div className="pl-3">
-                      <input
-                        type="date"
-                        value={draft.effectiveDate}
-                        onChange={(e) => updateDraft(row.productName, { effectiveDate: e.target.value, error: '', status: '' })}
-                        disabled={!isLinked}
-                        className="h-9 w-full rounded-lg border border-gray-200 px-2.5 text-sm transition focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:bg-gray-50 disabled:text-gray-400"
-                        aria-label={`${row.productName} effective date`}
-                      />
-                    </div>
-
-                    {/* Action */}
-                    <div className="flex flex-col items-center gap-1 text-center">
-                      <button
-                        type="button"
-                        onClick={() => handleUpdate(row)}
-                        disabled={loading || saving || !isLinked}
-                        className="inline-flex h-8 items-center rounded-lg bg-primary px-4 text-xs font-semibold text-white shadow-sm transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        {saving ? (
-                          <span className="flex items-center gap-1.5">
-                            <svg className="h-3 w-3 animate-spin" viewBox="0 0 24 24" fill="none">
-                              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                            </svg>
-                            Saving
-                          </span>
-                        ) : 'Update'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleGenerateAllLetters(row)}
-                        disabled={loading || batchBusyProduct === row.productName || !isLinked}
-                        className="inline-flex h-7 items-center gap-1 rounded-lg border border-gray-200 px-2.5 text-[10px] font-semibold text-primary transition hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <FileText className="h-3 w-3" />
-                        {batchBusyProduct === row.productName ? 'Generating…' : 'All letters'}
-                      </button>
-                      {draft.error && (
-                        <p className="max-w-[110px] text-center text-[10px] leading-tight text-red-600">{draft.error}</p>
-                      )}
-                      {draft.status && (
-                        <p className="max-w-[110px] text-center text-[10px] leading-tight text-emerald-600">{draft.status}</p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Link picker — shown only when not linked */}
-                  {!isLinked && !loading && (
-                    <div className="flex items-center gap-3 border-t border-dashed border-amber-200 bg-amber-50/60 px-4 py-2.5">
-                      <Link2 className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-                      <span className="text-xs text-amber-700 whitespace-nowrap">Link to database product:</span>
-                      <select
-                        defaultValue=""
-                        onChange={(e) => {
-                          const id = Number(e.target.value)
-                          if (id) linkProduct(row.productName, id)
-                        }}
-                        className="h-7 flex-1 rounded-md border border-amber-200 bg-white px-2 text-xs text-gray-700 focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary/20"
-                      >
-                        <option value="" disabled>— select a product —</option>
-                        {products.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name} (R {Number(p.premiumAmount).toLocaleString('en-ZA', { minimumFractionDigits: 2 })})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-
-                </div>
-              )
-            })
-          )}
-        </div>
-      </div>
-
-      {/* Premium increase letters */}
-      <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-        <div className="flex items-center justify-between gap-2 border-b border-gray-200 bg-gray-50 px-4 py-3">
-          <div className="flex items-center gap-2">
-            <FileText className="h-4 w-4 text-primary" />
-            <h2 className="text-sm font-semibold text-gray-900">Premium Increase Letters</h2>
-          </div>
-          {changes.length > 0 && (
-            <button
-              type="button"
-              onClick={handleDownloadAllLetters}
-              disabled={allLettersBusy}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-semibold text-primary transition hover:bg-primary/5 disabled:opacity-40"
-            >
-              <FileText className="h-3.5 w-3.5" />
-              {allLettersBusy ? 'Generating…' : 'Download all letters'}
-            </button>
-          )}
-        </div>
-        {changes.length === 0 ? (
-          <p className="px-4 py-6 text-center text-sm text-gray-400">
-            No premium change records yet. Letters can be generated once a policy premium change is captured.
-          </p>
-        ) : (
-          <div className="divide-y divide-gray-100">
-            {changes.map((c) => (
-              <div key={c.id} className="flex items-center justify-between gap-4 px-4 py-3">
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-gray-800">
-                    {c.policyNumber ?? `Policy #${c.policyId ?? '—'}`}
-                    {c.productName ? ` — ${c.productName}` : ''}
-                  </p>
-                  <p className="text-xs text-gray-500">
-                    R {Number(c.currentAmount).toFixed(2)} → R {Number(c.newAmount).toFixed(2)} · effective{' '}
-                    {c.effectiveDate ? new Date(c.effectiveDate).toLocaleDateString('en-ZA') : '—'} · {c.status}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleDownloadLetter(c)}
-                    disabled={letterBusyId === c.id}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-gray-200 px-3 text-xs font-semibold text-primary transition hover:bg-primary/5 disabled:opacity-40"
-                  >
-                    <FileText className="h-3.5 w-3.5" />
-                    {letterBusyId === c.id ? 'Generating…' : 'Letter PDF'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSendLetterWhatsApp(c)}
-                    disabled={waBusyId === c.id}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-emerald-200 px-3 text-xs font-semibold text-emerald-600 transition hover:bg-emerald-50 disabled:opacity-40"
-                  >
-                    <MessageCircle className="h-3.5 w-3.5" />
-                    {waBusyId === c.id ? 'Sending…' : 'WhatsApp'}
-                  </button>
-                </div>
+    <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
+      <section className="overflow-hidden rounded-[1.5rem] border border-slate-200 bg-[#f5f8fc] shadow-[0_18px_50px_-34px_rgba(15,48,89,0.45)]">
+        <header className="border-b border-slate-200 bg-[linear-gradient(115deg,#fafdff_0%,#edf4ff_57%,#e7f0fc_100%)] px-5 py-6 sm:px-7">
+          <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-start">
+            <div className="flex gap-4">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-white/80 bg-[#dceafe] text-[#185ca8] shadow-sm">
+                <TrendingUp className="h-6 w-6" aria-hidden="true" />
               </div>
-            ))}
+              <div>
+                <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#3971ad]">Foxbill workspace</p>
+                <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#182b44]">Premium management</h1>
+                <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">
+                  Maintain live product rates and prepare customer premium increase letters from one controlled workspace.
+                </p>
+              </div>
+            </div>
+            <div className="rounded-xl border border-[#c9d9ed] bg-white/70 px-3.5 py-2 text-xs leading-5 text-slate-600">
+              <span className="font-semibold text-[#1c4f87]">4 worksheet lines</span>
+              <span className="mx-2 text-slate-300">|</span>
+              Database rates appear only after a product is linked.
+            </div>
           </div>
-        )}
-        {letterError && <p className="px-4 pb-3 text-xs text-red-600">{letterError}</p>}
-        {waStatus && <p className="px-4 pb-3 text-xs text-emerald-600">{waStatus}</p>}
-      </div>
+        </header>
 
-      {/* Help text */}
-      <div className="flex items-start gap-2.5 rounded-xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-800">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-blue-500" />
-        <p>
-          If a product shows <strong>Not linked</strong>, select the matching database product from the dropdown — this is saved automatically. Once linked, enter a new premium and an effective date, then click <strong>Update</strong>.
-        </p>
-      </div>
+        <Tabs defaultValue="rates" className="p-3 sm:p-5">
+          <TabsList aria-label="Premium management sections" className="mb-5 w-full max-w-xl border-[#d5e0ed] bg-[#e9eff7]">
+            <TabsTrigger value="rates" className="data-[state=active]:bg-white data-[state=active]:text-[#185ca8]">
+              Product rates
+            </TabsTrigger>
+            <TabsTrigger value="letters" className="data-[state=active]:bg-white data-[state=active]:text-[#185ca8]">
+              Customer letters
+              {changes.length > 0 && (
+                <span className="rounded-full bg-[#dbeafe] px-1.5 py-0.5 text-[10px] font-bold text-[#1f5eaa]">
+                  {changes.length}
+                </span>
+              )}
+            </TabsTrigger>
+          </TabsList>
 
+          <TabsContent value="rates" className="m-0 space-y-4 focus-visible:outline-none">
+            <div className="flex flex-col gap-3 rounded-xl border border-[#cddceb] bg-[#eff6fd] px-4 py-3 text-sm text-[#355879] sm:flex-row sm:items-center">
+              <Info className="h-4 w-4 shrink-0 text-[#3475b9]" aria-hidden="true" />
+              <p>
+                <strong className="font-semibold text-[#254b70]">Rate updates save immediately.</strong>{' '}
+                The selected date is included on letters; it does not schedule the database update.
+              </p>
+            </div>
+            {productsError ? (
+              <FailurePanel message={productsError} onRetry={() => void loadProducts()} />
+            ) : (
+              <RatesTable
+                rows={rows}
+                products={products}
+                drafts={drafts}
+                loading={loadingProducts}
+                savingProduct={savingProduct}
+                batchBusyProduct={batchBusyProduct}
+                onLink={linkProduct}
+                onUnlink={unlinkProduct}
+                onDraftChange={updateDraft}
+                onUpdate={handleUpdate}
+                onGenerateLetters={handleGenerateAllLetters}
+              />
+            )}
+          </TabsContent>
+
+          <TabsContent value="letters" className="m-0 space-y-4 focus-visible:outline-none">
+            <LettersPanel
+              changes={changes}
+              loading={loadingChanges}
+              error={changesError}
+              letterError={letterError}
+              whatsappStatus={waStatus}
+              allLettersBusy={allLettersBusy}
+              letterBusyId={letterBusyId}
+              waBusyId={waBusyId}
+              onRetry={() => void loadChanges()}
+              onDownloadAll={() => void handleDownloadAllLetters()}
+              onDownload={(change) => void handleDownloadLetter(change)}
+              onWhatsApp={(change) => void handleSendLetterWhatsApp(change)}
+            />
+          </TabsContent>
+        </Tabs>
+      </section>
     </div>
   )
+}
+
+function RatesTable({
+  rows, products, drafts, loading, savingProduct, batchBusyProduct,
+  onLink, onUnlink, onDraftChange, onUpdate, onGenerateLetters,
+}: {
+  rows: RateRow[]
+  products: Product[]
+  drafts: Record<string, PremiumDraft>
+  loading: boolean
+  savingProduct: string
+  batchBusyProduct: string
+  onLink: (worksheetName: string, productId: number) => void
+  onUnlink: (worksheetName: string) => void
+  onDraftChange: (name: string, updates: Partial<PremiumDraft>) => void
+  onUpdate: (row: RateRow) => void
+  onGenerateLetters: (row: RateRow) => void
+}) {
+  return (
+    <div className="overflow-hidden rounded-xl border border-[#cdd9e6] bg-white shadow-[0_8px_20px_-18px_rgba(20,68,115,0.7)]">
+      <div className="border-b border-[#cdd9e6] bg-[#eaf1f8] px-4 py-3">
+        <h2 className="text-sm font-semibold text-[#1e3854]">Product rate worksheet</h2>
+        <p className="mt-0.5 text-xs text-slate-500">Baseline amounts are worksheet references. Linked database rates are the live saved amounts.</p>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[920px] border-collapse text-left">
+          <thead className="bg-[#f6f9fc] text-[11px] font-bold uppercase tracking-[0.08em] text-[#58708a]">
+            <tr>
+              <th className="border border-[#d7e1eb] px-4 py-3">Worksheet product</th>
+              <th className="border border-[#d7e1eb] px-4 py-3 text-right">Baseline rate</th>
+              <th className="border border-[#d7e1eb] px-4 py-3 text-right">Live database rate</th>
+              <th className="border border-[#d7e1eb] px-4 py-3">New premium</th>
+              <th className="border border-[#d7e1eb] px-4 py-3">Letter date</th>
+              <th className="border border-[#d7e1eb] px-4 py-3 text-center">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? <SkeletonRows /> : rows.map((row) => (
+              <RateTableRow
+                key={row.productName}
+                row={row}
+                products={products}
+                draft={drafts[row.productName]}
+                saving={savingProduct === row.productName}
+                generatingLetters={batchBusyProduct === row.productName}
+                onLink={onLink}
+                onUnlink={onUnlink}
+                onDraftChange={onDraftChange}
+                onUpdate={onUpdate}
+                onGenerateLetters={onGenerateLetters}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+function RateTableRow({
+  row, products, draft, saving, generatingLetters,
+  onLink, onUnlink, onDraftChange, onUpdate, onGenerateLetters,
+}: {
+  row: RateRow
+  products: Product[]
+  draft: PremiumDraft
+  saving: boolean
+  generatingLetters: boolean
+  onLink: (worksheetName: string, productId: number) => void
+  onUnlink: (worksheetName: string) => void
+  onDraftChange: (name: string, updates: Partial<PremiumDraft>) => void
+  onUpdate: (row: RateRow) => void
+  onGenerateLetters: (row: RateRow) => void
+}) {
+  const linked = !!row.product
+  return (
+    <tr className="align-top hover:bg-[#f8fbff]">
+      <td className="border border-[#d7e1eb] px-4 py-3">
+        <p className="text-sm font-semibold text-[#203850]">{row.productName}</p>
+        {linked ? (
+          <p className="mt-1 flex items-center gap-1 text-xs text-[#397358]">
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            {row.product?.name}
+            {row.isManualLink && (
+              <button onClick={() => onUnlink(row.productName)} className="ml-1 inline-flex items-center gap-1 font-medium text-[#8b5b2d] underline underline-offset-2">
+                <Unlink className="h-3 w-3" />Unlink
+              </button>
+            )}
+          </p>
+        ) : (
+          <div className="mt-2 flex items-center gap-2">
+            <Link2 className="h-3.5 w-3.5 text-[#8b6a2e]" />
+            <select
+              aria-label={`Link ${row.productName} to a database product`}
+              defaultValue=""
+              onChange={(event) => {
+                const id = Number(event.target.value)
+                if (id) onLink(row.productName, id)
+              }}
+              className="h-8 max-w-[230px] rounded-md border border-[#d8c795] bg-[#fffdf5] px-2 text-xs text-[#655125] focus:outline-none focus:ring-2 focus:ring-[#5b9bd5]"
+            >
+              <option value="" disabled>Link database product…</option>
+              {products.map((product) => <option key={product.id} value={product.id}>{product.name} ({money(product.premiumAmount)})</option>)}
+            </select>
+          </div>
+        )}
+      </td>
+      <td className="border border-[#d7e1eb] px-4 py-3 text-right text-sm text-slate-500">{money(row.baselinePremium)}</td>
+      <td className="border border-[#d7e1eb] px-4 py-3 text-right">
+        <span className={linked ? 'text-sm font-semibold text-[#193b60]' : 'text-sm text-slate-400'}>
+          {linked ? money(row.currentPremium) : 'Not linked'}
+        </span>
+      </td>
+      <td className="border border-[#d7e1eb] px-4 py-3">
+        <label className="sr-only" htmlFor={`premium-${row.productName}`}>{row.productName} new premium</label>
+        <div className="relative">
+          <span className="absolute left-3 top-2 text-sm text-slate-400">R</span>
+          <input
+            id={`premium-${row.productName}`}
+            type="number"
+            min={0}
+            step="0.01"
+            disabled={!linked}
+            value={draft.premium}
+            onChange={(event) => onDraftChange(row.productName, { premium: event.target.value, error: '', status: '' })}
+            placeholder="0.00"
+            className="h-9 w-32 rounded-lg border border-[#c9d7e5] bg-white pl-7 pr-2 text-sm text-[#1c3650] outline-none transition focus:border-[#4387c9] focus:ring-2 focus:ring-[#b8d7f3] disabled:bg-slate-50 disabled:text-slate-400"
+          />
+        </div>
+      </td>
+      <td className="border border-[#d7e1eb] px-4 py-3">
+        <label className="sr-only" htmlFor={`date-${row.productName}`}>{row.productName} letter date</label>
+        <input
+          id={`date-${row.productName}`}
+          type="date"
+          disabled={!linked}
+          value={draft.effectiveDate}
+          onChange={(event) => onDraftChange(row.productName, { effectiveDate: event.target.value, error: '', status: '' })}
+          className="h-9 rounded-lg border border-[#c9d7e5] bg-white px-2 text-sm text-[#1c3650] outline-none transition focus:border-[#4387c9] focus:ring-2 focus:ring-[#b8d7f3] disabled:bg-slate-50 disabled:text-slate-400"
+        />
+      </td>
+      <td className="border border-[#d7e1eb] px-4 py-3">
+        <div className="flex flex-col items-center gap-1.5">
+          <button type="button" onClick={() => onUpdate(row)} disabled={!linked || saving} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#256bb0] px-3 text-xs font-semibold text-white shadow-sm transition hover:bg-[#185a9b] disabled:cursor-not-allowed disabled:opacity-45">
+            {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{saving ? 'Saving' : 'Update rate'}
+          </button>
+          <button type="button" onClick={() => onGenerateLetters(row)} disabled={!linked || generatingLetters} className="inline-flex h-7 items-center gap-1 rounded-md border border-[#bcd0e4] bg-[#f8fbff] px-2.5 text-[11px] font-semibold text-[#28649d] transition hover:bg-[#eaf4fe] disabled:cursor-not-allowed disabled:opacity-45">
+            <FileText className="h-3.5 w-3.5" />{generatingLetters ? 'Generating' : 'All letters'}
+          </button>
+          {draft.error && <p role="alert" className="max-w-[170px] text-center text-[11px] leading-4 text-[#b23b3b]">{draft.error}</p>}
+          {draft.status && <p role="status" className="max-w-[170px] text-center text-[11px] leading-4 text-[#28704d]">{draft.status}</p>}
+        </div>
+      </td>
+    </tr>
+  )
+}
+
+function LettersPanel({
+  changes, loading, error, letterError, whatsappStatus, allLettersBusy, letterBusyId, waBusyId,
+  onRetry, onDownloadAll, onDownload, onWhatsApp,
+}: {
+  changes: PremiumChange[]
+  loading: boolean
+  error: string
+  letterError: string
+  whatsappStatus: string
+  allLettersBusy: boolean
+  letterBusyId: number | null
+  waBusyId: number | null
+  onRetry: () => void
+  onDownloadAll: () => void
+  onDownload: (change: PremiumChange) => void
+  onWhatsApp: (change: PremiumChange) => void
+}) {
+  return (
+    <>
+      <div className="flex flex-col gap-4 rounded-xl border border-[#cdd9e6] bg-white p-4 shadow-[0_8px_20px_-18px_rgba(20,68,115,0.7)] sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="text-sm font-semibold text-[#1e3854]">Premium increase letters</h2>
+          <p className="mt-1 text-xs text-slate-500">Download individual notices or send each available notice through WhatsApp.</p>
+        </div>
+        <button type="button" onClick={onDownloadAll} disabled={allLettersBusy || changes.length === 0} className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-[#b9cfe3] bg-[#f5faff] px-3.5 text-xs font-semibold text-[#27639d] transition hover:bg-[#e8f3fe] disabled:cursor-not-allowed disabled:opacity-45">
+          <Download className="h-4 w-4" />{allLettersBusy ? 'Generating letters' : 'Download all letters'}
+        </button>
+      </div>
+      {error ? <FailurePanel message={error} onRetry={onRetry} /> : loading ? <LetterSkeleton /> : changes.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-[#c6d5e4] bg-white px-6 py-14 text-center">
+          <FileText className="mx-auto h-7 w-7 text-[#79a7d0]" />
+          <h3 className="mt-3 text-sm font-semibold text-[#29425b]">No letter records yet</h3>
+          <p className="mx-auto mt-1 max-w-md text-sm leading-6 text-slate-500">Generate product-wide letters from the Product rates tab once a linked product, new premium and letter date are ready.</p>
+        </div>
+      ) : (
+        <LettersTable changes={changes} letterBusyId={letterBusyId} waBusyId={waBusyId} onDownload={onDownload} onWhatsApp={onWhatsApp} />
+      )}
+      {letterError && <p role="alert" className="rounded-lg border border-[#efcaca] bg-[#fff6f6] px-3 py-2 text-xs text-[#a23434]">{letterError}</p>}
+      {whatsappStatus && <p role="status" className="rounded-lg border border-[#c6e3d0] bg-[#f2faf5] px-3 py-2 text-xs text-[#29704c]">{whatsappStatus}</p>}
+    </>
+  )
+}
+
+function LettersTable({ changes, letterBusyId, waBusyId, onDownload, onWhatsApp }: {
+  changes: PremiumChange[]
+  letterBusyId: number | null
+  waBusyId: number | null
+  onDownload: (change: PremiumChange) => void
+  onWhatsApp: (change: PremiumChange) => void
+}) {
+  return (
+    <div className="overflow-hidden rounded-xl border border-[#cdd9e6] bg-white shadow-[0_8px_20px_-18px_rgba(20,68,115,0.7)]">
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[700px] border-collapse">
+          <thead className="bg-[#eaf1f8] text-left text-[11px] font-bold uppercase tracking-[0.08em] text-[#58708a]">
+            <tr>
+              <th className="border border-[#d7e1eb] px-4 py-3">Policy / product</th>
+              <th className="border border-[#d7e1eb] px-4 py-3">Change detail</th>
+              <th className="border border-[#d7e1eb] px-4 py-3 text-right">Notice actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {changes.map((change) => (
+              <tr key={`${change.source}-${change.id}`} className="hover:bg-[#f8fbff]">
+                <td className="border border-[#d7e1eb] px-4 py-3">
+                  <p className="text-sm font-semibold text-[#203850]">
+                    {change.policyNumber ?? `Policy #${change.policyId ?? '—'}`}
+                  </p>
+                  {change.productName && <p className="mt-0.5 text-xs text-slate-500">{change.productName}</p>}
+                </td>
+                <td className="border border-[#d7e1eb] px-4 py-3 text-xs leading-5 text-slate-600">
+                  {money(Number(change.currentAmount))}
+                  <ChevronRight className="mx-1 inline h-3.5 w-3.5 text-[#6492bd]" />
+                  {money(Number(change.newAmount))}
+                  <br />
+                  Letter date: {change.effectiveDate ? new Date(change.effectiveDate).toLocaleDateString('en-ZA') : '—'}
+                  <span className="mx-1 text-slate-300">|</span>
+                  {change.status}
+                </td>
+                <td className="border border-[#d7e1eb] px-4 py-3">
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onDownload(change)}
+                      disabled={letterBusyId === change.id}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#bcd0e4] px-3 text-xs font-semibold text-[#28649d] hover:bg-[#eff7ff] disabled:opacity-45"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      {letterBusyId === change.id ? 'Generating' : 'PDF'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onWhatsApp(change)}
+                      disabled={waBusyId === change.id}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#b9d9c8] bg-[#f4fbf7] px-3 text-xs font-semibold text-[#28704d] hover:bg-[#e8f6ee] disabled:opacity-45"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      {waBusyId === change.id ? 'Sending' : 'WhatsApp'}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+function FailurePanel({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return <div role="alert" className="rounded-xl border border-[#edc8c8] bg-[#fff8f8] px-5 py-8 text-center"><AlertCircle className="mx-auto h-6 w-6 text-[#bc5151]" /><p className="mt-3 text-sm font-semibold text-[#7c3030]">This section could not be loaded</p><p className="mt-1 text-sm text-[#925151]">{message}</p><button type="button" onClick={onRetry} className="mt-4 inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#e4bcbc] bg-white px-3 text-xs font-semibold text-[#9a3f3f] hover:bg-[#fff1f1]"><RefreshCw className="h-3.5 w-3.5" />Try again</button></div>
+}
+
+function SkeletonRows() {
+  return <>{Array.from({ length: 4 }, (_, index) => <tr key={index}>{Array.from({ length: 6 }, (_, cell) => <td key={cell} className="border border-[#d7e1eb] px-4 py-4"><div className="h-4 animate-pulse rounded bg-[#e8eff6]" /></td>)}</tr>)}</>
+}
+
+function LetterSkeleton() {
+  return <div className="overflow-hidden rounded-xl border border-[#cdd9e6] bg-white">{Array.from({ length: 3 }, (_, index) => <div key={index} className="flex items-center justify-between border-b border-[#d7e1eb] px-4 py-4 last:border-0"><div className="space-y-2"><div className="h-4 w-40 animate-pulse rounded bg-[#e8eff6]" /><div className="h-3 w-60 animate-pulse rounded bg-[#eef3f8]" /></div><div className="h-8 w-28 animate-pulse rounded bg-[#e8eff6]" /></div>)}</div>
 }

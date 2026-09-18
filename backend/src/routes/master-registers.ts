@@ -153,6 +153,69 @@ function cleanText(value: unknown, max = 255): string {
   return typeof value === "string" ? value.trim().replace(/[\u0000-\u001f]/g, "").slice(0, max) : "";
 }
 
+type HistoricalRegisterColumnFilters = {
+  archive?: string;
+  person?: string;
+  productAgent?: string;
+  reference?: string;
+  warnings?: "" | "with" | "without";
+};
+
+export function parseHistoricalRegisterWarnings(value: unknown): HistoricalRegisterColumnFilters["warnings"] | null {
+  if (value === undefined || value === null) return "";
+  if (typeof value !== "string") return null;
+  const cleaned = cleanText(value, 20);
+  return cleaned === "" || cleaned === "with" || cleaned === "without" ? cleaned : null;
+}
+
+function literalSubstring(value: string): string {
+  return `%${value.replace(/[\\%_]/g, "\\$&")}%`;
+}
+
+/**
+ * Builds only fixed, allowlisted SQL expressions. User input is returned
+ * separately as bound values, including values that contain SQL or LIKE
+ * metacharacters.
+ */
+export function buildHistoricalRegisterColumnFilters(
+  filters: HistoricalRegisterColumnFilters,
+  parameterOffset = 0,
+): { conditions: string[]; params: string[] } {
+  const conditions: string[] = [];
+  const params: string[] = [];
+  const addSubstring = (value: string | undefined, columns: readonly string[]) => {
+    const cleaned = cleanText(value, 255);
+    if (!cleaned) return;
+    params.push(literalSubstring(cleaned));
+    const placeholder = `$${parameterOffset + params.length}`;
+    conditions.push(`(${columns.map((column) => `${column} ILIKE ${placeholder} ESCAPE '\\'`).join(" OR ")})`);
+  };
+
+  addSubstring(filters.archive, [
+    `i."sourceName"`,
+    `r."sourceSheet"`,
+    `r."sourceSheetState"`,
+    `r."rowKind"`,
+    `r."sourceRowNumber"::text`,
+    `(CASE i."registerType" WHEN 'LIFESAVER_24' THEN 'LifeSaver 24' WHEN 'LEGAL' THEN 'Legal' ELSE i."registerType" END)`,
+  ]);
+  addSubstring(filters.person, [
+    `r."firstName"`,
+    `r."surname"`,
+    `concat_ws(' ', r."firstName", r."surname")`,
+    `r."idNumber"`,
+  ]);
+  addSubstring(filters.productAgent, [`r."productType"`, `r."salesAgent"`]);
+  addSubstring(filters.reference, [`r."persalNetcashRef"`, `r."persalNumber"`]);
+
+  if (filters.warnings === "with") {
+    conditions.push(`jsonb_array_length(COALESCE(r."validationFlags", '[]'::jsonb)) > 0`);
+  } else if (filters.warnings === "without") {
+    conditions.push(`jsonb_array_length(COALESCE(r."validationFlags", '[]'::jsonb)) = 0`);
+  }
+  return { conditions, params };
+}
+
 function decodeFilename(value: unknown): string {
   try {
     return cleanText(decodeURIComponent(cleanText(value, 1024)), 255) || "master-register.xlsx";
@@ -449,6 +512,11 @@ router.get("/rows", async (req: AuthRequest, res: Response) => {
     const search = cleanText(req.query.search, 100);
     const registerType = cleanText(req.query.registerType, 40).toUpperCase();
     const sheet = cleanText(req.query.sheet, 255);
+    const warnings = parseHistoricalRegisterWarnings(req.query.warnings);
+    if (warnings === null) {
+      res.status(400).json({ success: false, error: "warnings must be 'with', 'without', or empty." });
+      return;
+    }
     const conditions: string[] = [];
     const params: unknown[] = [];
     const add = (sql: string, value: unknown) => { params.push(value); conditions.push(sql.replace("?", `$${params.length}`)); };
@@ -459,6 +527,15 @@ router.get("/rows", async (req: AuthRequest, res: Response) => {
     }
     if (REGISTER_TYPES.includes(registerType as RegisterType)) add(`i."registerType"=?`, registerType);
     if (sheet) add(`r."sourceSheet"=?`, sheet);
+    const columnFilters = buildHistoricalRegisterColumnFilters({
+      archive: cleanText(req.query.archive, 255),
+      person: cleanText(req.query.person, 255),
+      productAgent: cleanText(req.query.productAgent, 255),
+      reference: cleanText(req.query.reference, 255),
+      warnings,
+    }, params.length);
+    conditions.push(...columnFilters.conditions);
+    params.push(...columnFilters.params);
     const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
     const count = await prisma.$queryRawUnsafe<any[]>(
       `SELECT COUNT(*)::int AS total FROM "historical_register_rows" r JOIN "historical_register_imports" i ON i."id"=r."importId" ${where}`, ...params,

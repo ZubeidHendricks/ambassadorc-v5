@@ -8,7 +8,11 @@ process.env.JWT_SECRET = "master-register-regression-jwt-secret";
 process.env.BANK_DETAILS_ENCRYPTION_KEY = Buffer.alloc(32, 9).toString("hex");
 
 async function main() {
-  const { applyValidationFlags } = await import("../src/routes/master-registers");
+  const {
+    applyValidationFlags,
+    buildHistoricalRegisterColumnFilters,
+    parseHistoricalRegisterWarnings,
+  } = await import("../src/routes/master-registers");
   const raw = {
     headers: [{ column: 1, value: "ID NUMBER" }],
     cells: [
@@ -34,6 +38,35 @@ async function main() {
   assert.ok(flagged.rows[1].validationFlags.includes("MISSING_SALES_AGENT"));
   assert.ok(flagged.rows[1].validationFlags.some((flag: string) => flag.startsWith("DUPLICATE_ID_NUMBER:")));
   assert.ok(flagged.rows[2].validationFlags.some((flag: string) => flag.startsWith("DUPLICATE_ID_NUMBER:")));
+
+  const filters = buildHistoricalRegisterColumnFilters({
+    archive: "LifeSaver_24%",
+    person: `O'Brien%' OR 1=1 --\\`,
+    productAgent: "Funeral_Plan",
+    reference: "NC%100",
+    warnings: "with",
+  }, 2);
+  assert.equal(filters.params.length, 4, "each populated column filter uses one shared bound value");
+  assert.deepEqual(filters.params, [
+    "%LifeSaver\\_24\\%%",
+    "%O'Brien\\%' OR 1=1 --\\\\%",
+    "%Funeral\\_Plan%",
+    "%NC\\%100%",
+  ], "new filters bind literal substrings with every LIKE metacharacter escaped");
+  assert.ok(filters.conditions.every((condition) => !condition.includes("O'Brien")), "SQL payload never enters SQL text");
+  assert.match(filters.conditions[0], /\$3/);
+  assert.match(filters.conditions[1], /\$4/);
+  assert.ok(filters.conditions.slice(0, 4).every((condition) => condition.includes(" OR ")), "columns within each filter are ORed");
+  assert.equal(filters.conditions.filter((condition) => condition.includes("jsonb_array_length")).length, 1);
+  assert.ok(filters.conditions.join(" AND ").includes(") AND ("), "separate column filters combine with AND");
+  assert.deepEqual(buildHistoricalRegisterColumnFilters({ warnings: "without" }).params, []);
+  assert.match(buildHistoricalRegisterColumnFilters({ warnings: "without" }).conditions[0], /= 0$/);
+  assert.deepEqual(buildHistoricalRegisterColumnFilters({ warnings: "" }), { conditions: [], params: [] });
+  assert.equal(parseHistoricalRegisterWarnings("with"), "with");
+  assert.equal(parseHistoricalRegisterWarnings(" without "), "without");
+  assert.equal(parseHistoricalRegisterWarnings(""), "");
+  assert.equal(parseHistoricalRegisterWarnings("maybe"), null, "unknown warning modes are invalid");
+  assert.equal(parseHistoricalRegisterWarnings(["with"]), null, "non-string warning query values are invalid");
   console.log("master-register in-memory retention regression tests passed");
 }
 
