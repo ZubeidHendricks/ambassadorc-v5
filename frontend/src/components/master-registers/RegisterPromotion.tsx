@@ -130,7 +130,7 @@ export function RegisterPromotion() {
           <ul className="mt-2 grid list-disc gap-x-6 pl-5 md:grid-cols-2">
             <li>Clients are deduplicated by South African ID number.</li>
             <li>Imported sales are historical and unverified—not revenue or newly sold business.</li>
-            <li>Policies are PENDING only where the exact source premium and date are available.</li>
+            <li>Policies require an exact source premium and date; they start PENDING unless confirmed cancelled.</li>
             <li><b>REGISTER-</b> values are internal references, not insurer policy numbers.</li>
             <li>Missing or ambiguous data stays in review and is not silently invented.</li>
             <li>No payments, earnings, messages, calls or legacy records are created.</li>

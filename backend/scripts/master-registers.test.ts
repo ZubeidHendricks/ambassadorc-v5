@@ -56,6 +56,8 @@ async function main() {
   assert.ok(filters.conditions.every((condition) => !condition.includes("O'Brien")), "SQL payload never enters SQL text");
   assert.match(filters.conditions[0], /\$3/);
   assert.match(filters.conditions[1], /\$4/);
+  assert.match(filters.conditions[2], /r\."salesAgent"/, "agent filter preserves immutable source-agent matching");
+  assert.match(filters.conditions[2], /c\."salesAgent"/, "agent filter also matches verified corrections");
   assert.ok(filters.conditions.slice(0, 4).every((condition) => condition.includes(" OR ")), "columns within each filter are ORed");
   assert.equal(filters.conditions.filter((condition) => condition.includes("jsonb_array_length")).length, 1);
   assert.ok(filters.conditions.join(" AND ").includes(") AND ("), "separate column filters combine with AND");

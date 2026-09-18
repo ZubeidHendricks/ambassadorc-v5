@@ -22,3 +22,11 @@ The user explicitly authorized promoting the existing registers into operational
 **Why:** They want to demonstrate the usable data already held by this application, not wait for the old database or present empty operational pages.
 
 **How to apply:** Preserve the archive and use a traceable, duplicate-safe promotion. Historical entries remain unverified; source premiums are not collections, internal references are not insurer-issued policy numbers, and the importing administrator is a record owner rather than the original salesperson. Never fabricate activation, payment, referral attribution or earnings to fill a screen. Do not restore legacy connections without a new explicit request.
+
+## Owner-confirmed corrections
+
+Keep owner-confirmed corrections alongside the retained source. A current confirmation of active/cancelled status is not permission to rewrite historical monthly evidence.
+
+**Why:** The owner supplied verified corrections without a historical effective date. Backdating them would invent when a policy changed; treating an active-source confirmation as a new activation could start unintended collections or remuneration.
+
+**How to apply:** Show confirmed register evidence separately from native workflow status. Suppress confirmed duplicates operationally, but do not initiate cover or billing for a retained record solely from its source-status confirmation. Preserve passport values without converting them into South African ID numbers.

@@ -128,6 +128,14 @@ export type UserRole = 'AMBASSADOR' | 'AGENT' | 'ADMIN' | 'QA_OFFICER'
 
 export type MasterRegisterType = 'LIFESAVER_24' | 'LEGAL'
 
+export interface HistoricalRegisterVerifiedCorrection {
+  salesAgent?: string | null
+  identityType?: string | null
+  confirmedStatus?: string | null
+  note?: string | null
+  verifiedAt?: string | null
+}
+
 export interface MasterRegisterSheet {
   name: string
   state: string
@@ -184,6 +192,7 @@ export interface HistoricalRegisterRow {
   email?: string | null
   inceptionDateText?: string | null
   groupName?: string | null
+  verifiedCorrection?: HistoricalRegisterVerifiedCorrection | null
   committedAt: string
 }
 
@@ -278,6 +287,39 @@ export async function commitRegisterPromotion(fingerprint: string) {
 
 export async function getRegisterPromotionStatus() {
   const response = await request<RegisterPromotionStatus>('/register-promotion/status')
+  return response.data!
+}
+
+// ─── Confirmed register corrections (admin-only, additive evidence) ──────────
+
+export interface RegisterCorrectionItem {
+  sourceRowId: number
+  registerType: MasterRegisterType
+  sourceSheet: string
+  sourceRowNumber: number
+  salesAgent: string | null
+  identityType: string | null
+  confirmedStatus: string | null
+  note: string
+  applied: boolean
+}
+
+export interface RegisterCorrectionStatus {
+  items: RegisterCorrectionItem[]
+  appliedCount: number
+  pendingCount: number
+}
+
+export async function getRegisterCorrections() {
+  const response = await request<RegisterCorrectionStatus>('/register-corrections')
+  return response.data!
+}
+
+export async function applyRegisterCorrections() {
+  const response = await request<RegisterCorrectionStatus>('/register-corrections/apply', {
+    method: 'POST',
+    body: JSON.stringify({ confirmation: 'APPLY_CONFIRMED_REGISTER_CORRECTIONS' }),
+  })
   return response.data!
 }
 
@@ -1003,6 +1045,9 @@ export interface Policy {
   endDate?: string
   agentId?: number
   agentName?: string
+  /** User-confirmed historical register evidence, separate from native policy status. */
+  verifiedRegisterStatus?: string | null
+  verifiedRegisterNote?: string | null
   createdAt: string
 }
 
@@ -1034,6 +1079,9 @@ export interface Sale {
   source?: string | null
   /** Compact stored status marker for sales promoted from the retained register. */
   foxStatus?: string | null
+  /** User-confirmed historical register evidence, separate from native sale workflow status. */
+  verifiedRegisterStatus?: string | null
+  verifiedRegisterNote?: string | null
   createdAt: string
 }
 

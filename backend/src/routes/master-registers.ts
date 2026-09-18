@@ -205,7 +205,9 @@ export function buildHistoricalRegisterColumnFilters(
     `concat_ws(' ', r."firstName", r."surname")`,
     `r."idNumber"`,
   ]);
-  addSubstring(filters.productAgent, [`r."productType"`, `r."salesAgent"`]);
+  // Search both the immutable source value and the separately verified
+  // correction. Keeping the source column preserves audit-oriented searches.
+  addSubstring(filters.productAgent, [`r."productType"`, `r."salesAgent"`, `c."salesAgent"`]);
   addSubstring(filters.reference, [`r."persalNetcashRef"`, `r."persalNumber"`]);
 
   if (filters.warnings === "with") {
@@ -523,7 +525,7 @@ router.get("/rows", async (req: AuthRequest, res: Response) => {
     if (search) {
       params.push(`%${search}%`);
       const p = `$${params.length}`;
-      conditions.push(`(r."idNumber" ILIKE ${p} OR r."surname" ILIKE ${p} OR r."firstName" ILIKE ${p} OR r."persalNumber" ILIKE ${p} OR r."persalNetcashRef" ILIKE ${p} OR r."cellNo" ILIKE ${p} OR r."email" ILIKE ${p} OR r."salesAgent" ILIKE ${p} OR r."productType" ILIKE ${p} OR r."deductionType" ILIKE ${p} OR r."groupName" ILIKE ${p})`);
+      conditions.push(`(r."idNumber" ILIKE ${p} OR r."surname" ILIKE ${p} OR r."firstName" ILIKE ${p} OR r."persalNumber" ILIKE ${p} OR r."persalNetcashRef" ILIKE ${p} OR r."cellNo" ILIKE ${p} OR r."email" ILIKE ${p} OR r."salesAgent" ILIKE ${p} OR c."salesAgent" ILIKE ${p} OR r."productType" ILIKE ${p} OR r."deductionType" ILIKE ${p} OR r."groupName" ILIKE ${p})`);
     }
     if (REGISTER_TYPES.includes(registerType as RegisterType)) add(`i."registerType"=?`, registerType);
     if (sheet) add(`r."sourceSheet"=?`, sheet);
@@ -538,13 +540,21 @@ router.get("/rows", async (req: AuthRequest, res: Response) => {
     params.push(...columnFilters.params);
     const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
     const count = await prisma.$queryRawUnsafe<any[]>(
-      `SELECT COUNT(*)::int AS total FROM "historical_register_rows" r JOIN "historical_register_imports" i ON i."id"=r."importId" ${where}`, ...params,
+      `SELECT COUNT(*)::int AS total FROM "historical_register_rows" r
+       JOIN "historical_register_imports" i ON i."id"=r."importId"
+       LEFT JOIN "historical_register_corrections" c ON c."sourceRowId"=r."id"
+       ${where}`, ...params,
     );
     const records = await prisma.$queryRawUnsafe<any[]>(
       `SELECT r."id",r."sourceSheet",r."sourceSheetState",r."sourceRowNumber",r."rowKind",r."validationFlags",
         r."salesAgent",r."productType",r."deductionType",r."persalNetcashRef",r."persalNumber",r."surname",r."firstName",r."idNumber",r."cellNo",r."email",r."inceptionDateText",r."groupName",
-        i."id" AS "importId",i."registerType",i."sourceName",i."committedAt"
-       FROM "historical_register_rows" r JOIN "historical_register_imports" i ON i."id"=r."importId"
+        i."id" AS "importId",i."registerType",i."sourceName",i."committedAt",
+         CASE WHEN c."id" IS NULL THEN NULL ELSE jsonb_build_object(
+           'salesAgent',c."salesAgent",'identityType',c."identityType",
+           'confirmedStatus',c."confirmedStatus",'note',c."note",'verifiedAt',c."verifiedAt"
+         ) END AS "verifiedCorrection"
+         FROM "historical_register_rows" r JOIN "historical_register_imports" i ON i."id"=r."importId"
+         LEFT JOIN "historical_register_corrections" c ON c."sourceRowId"=r."id"
        ${where} ORDER BY i."committedAt" DESC,r."sourceSheet",r."sourceRowNumber" LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       ...params, limit, offset,
     );
@@ -564,8 +574,15 @@ router.get("/rows/:id", async (req: AuthRequest, res: Response) => {
       return;
     }
     const rows = await prisma.$queryRawUnsafe<any[]>(
-      `SELECT r.*,i."registerType",i."sourceName",i."committedAt" FROM "historical_register_rows" r
-       JOIN "historical_register_imports" i ON i."id"=r."importId" WHERE r."id"=$1`, id,
+      `SELECT r.*,i."registerType",i."sourceName",i."committedAt",
+         CASE WHEN c."id" IS NULL THEN NULL ELSE jsonb_build_object(
+           'salesAgent',c."salesAgent",'identityType',c."identityType",
+           'confirmedStatus',c."confirmedStatus",'note',c."note",'verifiedAt',c."verifiedAt"
+         ) END AS "verifiedCorrection"
+       FROM "historical_register_rows" r
+       JOIN "historical_register_imports" i ON i."id"=r."importId"
+       LEFT JOIN "historical_register_corrections" c ON c."sourceRowId"=r."id"
+       WHERE r."id"=$1`, id,
     );
     if (!rows[0]) { res.status(404).json({ success: false, error: "Historical register row not found." }); return; }
     const key = getBankDetailsEncryptionKey();

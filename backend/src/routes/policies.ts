@@ -131,10 +131,26 @@ router.get("/", async (req: AuthRequest, res: Response) => {
       prisma.policy.findMany({
         where, skip, take: limit,
         orderBy: { createdAt: "desc" },
-        include: { client: { select: { firstName: true, lastName: true } }, product: { select: { name: true } } },
+        include: {
+          client: { select: { firstName: true, lastName: true } },
+          product: { select: { name: true } },
+          sale: { select: { source: true } },
+        },
       }),
       prisma.policy.count({ where }),
     ]);
+    const historicalRowIds = policies
+      .map((policy: any) => /^HISTORICAL_REGISTER:(\d+)$/.exec(policy.sale?.source ?? "")?.[1])
+      .filter(Boolean)
+      .map(Number);
+    const correctionRows = historicalRowIds.length
+      ? await prisma.$queryRawUnsafe<any[]>(
+        `SELECT "sourceRowId","confirmedStatus","note"
+           FROM "historical_register_corrections" WHERE "sourceRowId"=ANY($1::int[])`,
+        historicalRowIds,
+      )
+      : [];
+    const corrections = new Map(correctionRows.map((item) => [Number(item.sourceRowId), item]));
     const rows = policies.map((p: any) => ({
       id: p.id, policyNumber: p.policyNumber,
       clientId: p.clientId,
@@ -147,6 +163,8 @@ router.get("/", async (req: AuthRequest, res: Response) => {
       endDate: p.endDate,
       agentName: "",
       createdAt: p.createdAt,
+      verifiedRegisterStatus: corrections.get(Number(/^HISTORICAL_REGISTER:(\d+)$/.exec(p.sale?.source ?? "")?.[1]))?.confirmedStatus ?? null,
+      verifiedRegisterNote: corrections.get(Number(/^HISTORICAL_REGISTER:(\d+)$/.exec(p.sale?.source ?? "")?.[1]))?.note ?? null,
     }));
     res.json({ success: true, data: { policies: rows, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } } });
   } catch (error) {

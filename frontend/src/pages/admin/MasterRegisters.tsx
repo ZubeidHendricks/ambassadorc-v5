@@ -8,6 +8,7 @@ import { ImportPanel } from '@/components/master-registers/ImportPanel'
 import { ImportHistory } from '@/components/master-registers/ImportHistory'
 import { RegisterDetail } from '@/components/master-registers/RegisterDetail'
 import { RegisterPromotion } from '@/components/master-registers/RegisterPromotion'
+import { RegisterCorrections } from '@/components/master-registers/RegisterCorrections'
 import {
   commitMasterRegister, getHistoricalRegisterImports, getHistoricalRegisterRow, getHistoricalRegisterRows,
   previewMasterRegister, type HistoricalRegisterDetail, type HistoricalRegisterImport, type HistoricalRegisterRow,
@@ -195,6 +196,7 @@ export default function MasterRegisters() {
           </div>
         )}
         <RegisterPromotion />
+        <RegisterCorrections onApplied={refresh} />
         <Tabs defaultValue="search" className="p-3 sm:p-5">
           <TabsList aria-label="Master register sections" className="mb-5 w-full max-w-2xl border-[#d5e0ed] bg-[#e9eff7]">
             <TabsTrigger value="search">Archive search</TabsTrigger>

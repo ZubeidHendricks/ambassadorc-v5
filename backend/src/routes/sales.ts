@@ -346,6 +346,18 @@ router.get("/", async (req: AuthRequest, res: Response) => {
         }),
         prisma.sale.count({ where }),
       ]);
+      const historicalRowIds = sales
+        .map((sale: any) => /^HISTORICAL_REGISTER:(\d+)$/.exec(sale.source ?? "")?.[1])
+        .filter(Boolean)
+        .map(Number);
+      const correctionRows = historicalRowIds.length
+        ? await prisma.$queryRawUnsafe<any[]>(
+          `SELECT "sourceRowId","confirmedStatus","note"
+             FROM "historical_register_corrections" WHERE "sourceRowId"=ANY($1::int[])`,
+          historicalRowIds,
+        )
+        : [];
+      const corrections = new Map(correctionRows.map((item) => [Number(item.sourceRowId), item]));
 
       const mapped = sales.map((s: any) => ({
         id: s.id,
@@ -363,6 +375,8 @@ router.get("/", async (req: AuthRequest, res: Response) => {
         campaignId: null,
         campaignName: null,
         createdAt: s.createdAt,
+        verifiedRegisterStatus: corrections.get(Number(/^HISTORICAL_REGISTER:(\d+)$/.exec(s.source ?? "")?.[1]))?.confirmedStatus ?? null,
+        verifiedRegisterNote: corrections.get(Number(/^HISTORICAL_REGISTER:(\d+)$/.exec(s.source ?? "")?.[1]))?.note ?? null,
       }));
 
       res.json({

@@ -54,6 +54,9 @@ export function RegisterDetail({
         .includes(needle)
     ))
   }, [detail, filter, headerByColumn])
+  const visibleFlags = detail.verifiedCorrection?.identityType === 'PASSPORT'
+    ? detail.validationFlags.filter((flag) => flag !== 'MALFORMED_ID_NUMBER')
+    : detail.validationFlags
 
   useEffect(() => {
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -99,10 +102,22 @@ export function RegisterDetail({
         <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
           {detail.linkageNotice}
         </p>
+        {detail.verifiedCorrection && (
+          <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950">
+            <p className="font-semibold">Verified correction · original source retained</p>
+            <dl className="mt-2 grid gap-2 sm:grid-cols-2">
+              {detail.verifiedCorrection.salesAgent && <div><dt className="text-xs font-medium">Corrected sales agent</dt><dd>{detail.verifiedCorrection.salesAgent}</dd></div>}
+              {detail.verifiedCorrection.identityType && <div><dt className="text-xs font-medium">Identity classification</dt><dd>{detail.verifiedCorrection.identityType === 'PASSPORT' ? 'Passport · native client import remains in identity review' : detail.verifiedCorrection.identityType}</dd></div>}
+              {detail.verifiedCorrection.confirmedStatus && <div><dt className="text-xs font-medium">Confirmed register status</dt><dd>{detail.verifiedCorrection.confirmedStatus} · not a native policy workflow change</dd></div>}
+              {detail.verifiedCorrection.note && <div><dt className="text-xs font-medium">Confirmation note</dt><dd>{detail.verifiedCorrection.note}</dd></div>}
+              {detail.verifiedCorrection.salesAgent && <div><dt className="text-xs font-medium">Original source sales agent</dt><dd>{detail.salesAgent || 'Blank in source'}</dd></div>}
+            </dl>
+          </div>
+        )}
         <Tabs key={detail.id} defaultValue="overview" className="mt-5">
           <TabsList aria-label="Record detail sections" className="mb-4">
             <TabsTrigger value="overview">
-              Overview{detail.validationFlags?.length ? ` · ${detail.validationFlags.length} warnings` : ''}
+              Overview{visibleFlags.length ? ` · ${visibleFlags.length} warnings` : ''}
             </TabsTrigger>
             <TabsTrigger value="monthly">Monthly history</TabsTrigger>
             <TabsTrigger value="source">Original source cells</TabsTrigger>
@@ -131,18 +146,18 @@ export function RegisterDetail({
             {detail.clientCandidate.lastName}. This archive row is not linked and nothing was changed.
           </p>
         )}
-        {detail.validationFlags?.length > 0 && (
+        {visibleFlags.length > 0 && (
           <div className="mt-3 rounded-lg border border-amber-200 bg-white p-3 text-sm text-slate-700">
             <b>Preserved warnings:</b>
             <ul className="mt-1 list-inside list-disc">
-              {detail.validationFlags.map((flag, index) => (
+              {visibleFlags.map((flag, index) => (
                 <li key={`${flag}-${index}`}>{flagLabel(flag)}</li>
               ))}
             </ul>
           </div>
         )}
-            {!detail.validationFlags?.length && (
-              <p className="mt-3 text-sm text-slate-600">No preserved validation warnings for this row.</p>
+            {!visibleFlags.length && (
+              <p className="mt-3 text-sm text-slate-600">{detail.verifiedCorrection?.identityType === 'PASSPORT' ? 'The original malformed-ID warning is superseded by the verified passport classification; native identity review is still required.' : 'No preserved validation warnings for this row.'}</p>
             )}
           </TabsContent>
 

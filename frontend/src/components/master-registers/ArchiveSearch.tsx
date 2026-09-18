@@ -33,6 +33,12 @@ type Props = {
 
 const registerName = (type: MasterRegisterType) => type === 'LIFESAVER_24' ? 'LifeSaver 24' : 'Legal'
 
+function effectiveWarnings(row: HistoricalRegisterRow) {
+  return row.verifiedCorrection?.identityType === 'PASSPORT'
+    ? row.validationFlags.filter((flag) => flag !== 'MALFORMED_ID_NUMBER')
+    : row.validationFlags
+}
+
 export function ArchiveSearch({
   records,
   pagination,
@@ -208,17 +214,19 @@ export function ArchiveSearch({
                   <td className="border border-[#b9cadb] p-3">
                     {[row.firstName, row.surname].filter(Boolean).join(' ') || '—'}
                     <div className="mt-1 font-mono text-xs text-slate-500">{row.idNumber || 'No ID'}</div>
+                    {row.verifiedCorrection?.identityType === 'PASSPORT' && <span className="mt-1 inline-flex rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold uppercase text-blue-800">Verified passport · identity review</span>}
                   </td>
                   <td className="border border-[#b9cadb] p-3">
                     {row.productType || '—'}
-                    <div className="mt-1 text-xs text-slate-500">{row.salesAgent || 'No sales agent'}</div>
+                    <div className="mt-1 text-xs text-slate-500">{row.verifiedCorrection?.salesAgent || row.salesAgent || 'No sales agent'}</div>
+                    {row.verifiedCorrection?.salesAgent && <div className="mt-1 text-[10px] font-bold uppercase text-emerald-700">Confirmed correction · source preserved</div>}
                   </td>
                   <td className="border border-[#b9cadb] p-3">
                     {row.persalNetcashRef || row.persalNumber || '—'}
                   </td>
                   <td className="border border-[#b9cadb] p-3">
-                    {row.validationFlags?.length
-                      ? <span className="text-xs text-amber-800">{row.validationFlags.length} warning(s)</span>
+                    {effectiveWarnings(row).length
+                      ? <span className="text-xs text-amber-800">{effectiveWarnings(row).length} warning(s)</span>
                       : '—'}
                   </td>
                   <td className="border border-[#b9cadb] p-3">

@@ -69,7 +69,7 @@ export default function Policies() {
     {
       key: 'status',
       header: 'Status',
-      render: (r) => <div><StatusBadge status={r.status} />{r.policyNumber.startsWith('REGISTER-') && <span className="mt-1 block text-[10px] font-bold uppercase text-amber-700">Register import · unverified</span>}</div>,
+      render: (r) => <div><StatusBadge status={r.status} />{r.policyNumber.startsWith('REGISTER-') && <span className="mt-1 block text-[10px] font-bold uppercase text-amber-700">Register import · unverified</span>}{r.verifiedRegisterStatus && <div className="mt-1"><span className="inline-flex rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-blue-800">Confirmed register status: {r.verifiedRegisterStatus}</span>{r.verifiedRegisterNote && <p className="mt-1 max-w-48 text-[10px] normal-case text-gray-500">{r.verifiedRegisterNote}</p>}<p className="mt-1 max-w-48 text-[10px] normal-case text-gray-500">Source evidence · not proof of activated cover</p></div>}</div>,
     },
     {
       key: 'startDate',

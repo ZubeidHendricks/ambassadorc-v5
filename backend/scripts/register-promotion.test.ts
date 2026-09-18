@@ -4,6 +4,7 @@ import {
   mapHistoricalPromotionRow,
   parseHistoricalInceptionDate,
   promoteRegisters,
+  previewPromotion,
   setRegisterPromotionDependenciesForTests,
 } from "../src/services/register-promotion";
 
@@ -89,7 +90,7 @@ const fakeDb: any = {
   ambassador: { findUnique: async () => ({ id: 7, role: "ADMIN", isActive: true }) },
   $queryRawUnsafe: async (sql: string, ...values: any[]) => {
     if (sql.includes(`FROM "historical_register_imports"`)) {
-      return [{ id: 1, contentHash: "a".repeat(64), dataRows: 1 }];
+      return [{ id: 1, contentHash: "a".repeat(64), dataRows: 1, correctionState }];
     }
     if (sql.includes(`COUNT(*)::int`) && sql.includes(`historical_register_rows`)) return [{ count: 1 }];
     if (sql.includes(`FROM "historical_register_rows"`)) return Number(values[0]) < 42 ? [archiveRow] : [];
@@ -152,6 +153,7 @@ const fakeDb: any = {
   },
   auditLog: { create: async ({ data }: any) => { persisted.audits.push(data); return data; } },
 };
+let correctionState = "";
 setRegisterPromotionDependenciesForTests({
   db: fakeDb,
   key: () => Buffer.alloc(32),
@@ -186,6 +188,13 @@ async function testIdempotentPromotion() {
   assert.equal(persisted.policies[0].status, "PENDING");
   assert.equal(persisted.audits.reduce((sum, item) => sum + item.details.salesCreated, 0), 1);
   assert.equal(JSON.stringify(persisted.audits).includes("8001015009087"), false, "audit must be count-only");
+  const stalePreview = await previewPromotion();
+  correctionState = "verified-correction-changed";
+  await assert.rejects(
+    promoteRegisters(7, stalePreview.fingerprint),
+    /changed after preview/,
+    "a verified correction must invalidate an older promotion preview",
+  );
   setRegisterPromotionDependenciesForTests();
   console.log("register promotion mapping and idempotency regression tests passed");
 }

@@ -2,9 +2,9 @@ import crypto from "crypto";
 import prisma from "../lib/prisma";
 import { decryptBankValue, getBankDetailsEncryptionKey } from "../lib/bank-crypto";
 import { historicalPremiumMinorUnits } from "./historical-global-book";
+import { HISTORICAL_REGISTER_OPERATION_LOCK_KEY } from "./register-promotion-lock";
 
 const PAGE_SIZE = 200;
-const LOCK_KEY = "historical-register-operational-promotion-v1";
 const PRODUCT_DESCRIPTION = "Imported product; no default rate configured. See source-specific premiums on records.";
 // The current database column is VARCHAR(10). This is the unambiguous, storage-safe
 // representation of HISTORICAL_UNVERIFIED until that existing column is enlarged.
@@ -57,6 +57,9 @@ type ArchiveRow = {
   persalNumber: string | null;
   inceptionDateText: string | null;
   rawPayloadCiphertext: string;
+  correctedSalesAgent?: string | null;
+  identityType?: string | null;
+  confirmedStatus?: string | null;
 };
 
 export type MappedPromotionRow = {
@@ -78,6 +81,7 @@ export type MappedPromotionRow = {
   premiumAmount: string | null;
   inceptionDate: Date | null;
   review: boolean;
+  verifiedRegisterStatus: string | null;
   /** Internal tie-breaker so a full source first name wins over initials. */
   clientNameQuality: number;
 };
@@ -210,19 +214,23 @@ export function mapHistoricalPromotionRow(row: Omit<ArchiveRow, "rawPayloadCiphe
       email: clean(row.email, 255),
     },
     product,
-    capturedBy: clean(row.salesAgent, 200),
+    capturedBy: clean(row.correctedSalesAgent, 200) ?? clean(row.salesAgent, 200),
     collectionMethod: clean(row.deductionType, 20),
     persalNumber: clean(row.persalNumber, 40),
     premiumAmount,
     inceptionDate,
     review: premiumAmount === null || inceptionDate === null,
+    verifiedRegisterStatus: clean(row.confirmedStatus, 20),
     clientNameQuality: clean(row.firstName, 100) ? 2 : 1,
   };
 }
 
 async function sourceFingerprint(db: any): Promise<{ sourceRows: number; fingerprint: string }> {
   const imports = await db.$queryRawUnsafe(
-    `SELECT "id","contentHash","dataRows" FROM "historical_register_imports" ORDER BY "id"`,
+    `SELECT i."id",i."contentHash",i."dataRows",
+       (SELECT COALESCE(string_agg(concat_ws(':',c."sourceRowId",c."salesAgent",c."identityType",c."confirmedStatus",c."note",c."updatedAt"),'|' ORDER BY c."sourceRowId"),'')
+          FROM "historical_register_corrections" c) AS "correctionState"
+       FROM "historical_register_imports" i ORDER BY i."id"`,
   );
   const countRows = await db.$queryRawUnsafe(
     `SELECT COUNT(*)::int AS count FROM "historical_register_rows" WHERE "rowKind"='DATA'`,
@@ -231,15 +239,16 @@ async function sourceFingerprint(db: any): Promise<{ sourceRows: number; fingerp
   const expected = imports.reduce((sum: number, item: any) => sum + Number(item.dataRows), 0);
   if (sourceRows !== expected) throw new Error("Historical archive row count does not match immutable import metadata.");
   const fingerprint = crypto.createHash("sha256")
-    .update(JSON.stringify(imports.map((item: any) => [Number(item.id), String(item.contentHash), Number(item.dataRows)])))
+    .update(JSON.stringify(imports.map((item: any) => [Number(item.id), String(item.contentHash), Number(item.dataRows), item.correctionState ?? ""])))
     .update(`:${sourceRows}:promotion-v1`)
     .digest("hex");
   return { sourceRows, fingerprint };
 }
 
-type SkipReasons = { identity: number; contact: number; name: number; product: number };
+type SkipReasons = { identity: number; passport: number; contact: number; name: number; product: number };
 
 function skipReason(row: ArchiveRow, payload: unknown): keyof SkipReasons | null {
+  if (row.identityType === "PASSPORT") return "passport";
   if (!normalizedId(row.idNumber)) return "identity";
   if (!normalizedCell(row.cellNo)) return "contact";
   if (!clean(row.surname, 100) || !(clean(row.firstName, 100) ?? clean(row.initials, 100))) return "name";
@@ -253,15 +262,17 @@ async function readMappedRows(): Promise<{ rows: MappedPromotionRow[]; sourceRow
   const key = dependencies.key();
   if (freshness.sourceRows && !key) throw new Error("Historical-register encrypted storage is not configured.");
   const rows: MappedPromotionRow[] = [];
-  const skipReasons: SkipReasons = { identity: 0, contact: 0, name: 0, product: 0 };
+  const skipReasons: SkipReasons = { identity: 0, passport: 0, contact: 0, name: 0, product: 0 };
   let cursor = 0;
   let scanned = 0;
   for (;;) {
     const page = await db.$queryRawUnsafe(
-      `SELECT "id","title","firstName","initials","surname","idNumber","cellNo","email","productType",
-              "salesAgent","deductionType","persalNumber","inceptionDateText","rawPayloadCiphertext"
-       FROM "historical_register_rows"
-       WHERE "rowKind"='DATA' AND "id">$1 ORDER BY "id" LIMIT ${PAGE_SIZE}`,
+      `SELECT r."id",r."title",r."firstName",r."initials",r."surname",r."idNumber",r."cellNo",r."email",r."productType",
+              r."salesAgent",r."deductionType",r."persalNumber",r."inceptionDateText",r."rawPayloadCiphertext",
+              c."salesAgent" AS "correctedSalesAgent",c."identityType",c."confirmedStatus"
+       FROM "historical_register_rows" r
+       LEFT JOIN "historical_register_corrections" c ON c."sourceRowId"=r."id"
+       WHERE r."rowKind"='DATA' AND r."id">$1 ORDER BY r."id" LIMIT ${PAGE_SIZE}`,
       cursor,
     );
     if (!page.length) break;
@@ -338,10 +349,10 @@ export async function previewPromotion(): Promise<PromotionPreview> {
     reviewRows: importable.filter((row) => row.review).length,
     skippedRows: scan.skippedRows,
     warnings: [
-      "Imported records remain unverified, NEW/PENDING, and do not activate collections, documents, leads, dialling, referrals, earnings, or commissions.",
+      "Imported records default to unverified NEW/PENDING; confirmed-cancelled duplicates stay CANCELLED. Importing does not activate collections, documents, leads, dialling, referrals, earnings, or commissions.",
       "Policy references beginning REGISTER- are internal archive references, not insurer-issued policy numbers.",
       "Products are inactive with a zero default rate because no agreed default rate is configured; source PREMIUM is retained per sale.",
-      `Skipped source rows by first actionable reason: invalid/missing 13-digit ID ${scan.skipReasons.identity}; invalid/missing cellphone ${scan.skipReasons.contact}; missing first-name/initials or surname ${scan.skipReasons.name}; unrecognized product ${scan.skipReasons.product}.`,
+      `Skipped source rows by first actionable reason: invalid/missing 13-digit ID ${scan.skipReasons.identity}; verified passport awaiting passport-aware client support ${scan.skipReasons.passport}; invalid/missing cellphone ${scan.skipReasons.contact}; missing first-name/initials or surname ${scan.skipReasons.name}; unrecognized product ${scan.skipReasons.product}.`,
       `Review sales without a policy: missing/invalid/out-of-range exact source PREMIUM ${missingPremium}; missing/invalid source inception date ${missingDate}. Reasons may overlap. A null sale premium means the source PREMIUM was not safely usable; no default was substituted.`,
     ],
     fingerprint: scan.fingerprint,
@@ -371,7 +382,10 @@ export async function promoteRegisters(adminId: number, fingerprint?: string): P
         clientsCreated: 0, productsCreated: 0, salesCreated: 0,
         policiesCreated: 0, alreadyImported: 0, reviewRows: 0,
       };
-      await tx.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, LOCK_KEY);
+      await tx.$executeRawUnsafe(
+        `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+        HISTORICAL_REGISTER_OPERATION_LOCK_KEY,
+      );
       const currentOwner = await tx.ambassador.findUnique({
         where: { id: adminId }, select: { role: true, isActive: true },
       });
@@ -435,7 +449,9 @@ export async function promoteRegisters(adminId: number, fingerprint?: string): P
         const productId = productIds.get(row.product.code);
         if (!clientId || !productId) throw new Error("Promotion could not resolve its client or product.");
         return {
-            clientId, productId, agentId: adminId, status: "NEW", source: row.source,
+            clientId, productId, agentId: adminId,
+            status: row.verifiedRegisterStatus === "CANCELLED" ? "CANCELLED" : "NEW",
+            source: row.source,
             capturedBy: row.capturedBy, foxStatus: HISTORICAL_UNVERIFIED_FOX_STATUS,
             premiumAmount: row.premiumAmount, collectionMethod: row.collectionMethod,
             persalNumber: row.persalNumber,
@@ -459,7 +475,9 @@ export async function promoteRegisters(adminId: number, fingerprint?: string): P
         if (!clientId || !productId || !saleId) throw new Error("Promotion could not resolve its policy relations.");
         return [{
           clientId, productId, saleId, policyNumber: row.policyNumber,
-          status: "PENDING", premiumAmount: row.premiumAmount, startDate: row.inceptionDate,
+          status: row.verifiedRegisterStatus === "CANCELLED" ? "CANCELLED" : "PENDING",
+          premiumAmount: row.premiumAmount, startDate: row.inceptionDate,
+          endDate: row.verifiedRegisterStatus === "CANCELLED" ? new Date() : null,
         }];
       });
       if (policyData.length) {
