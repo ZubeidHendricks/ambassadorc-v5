@@ -7,13 +7,14 @@ import { getSalesTab, salesNavigationTarget } from '@/lib/sales-navigation'
 import { LogOut, ChevronLeft, ChevronRight, ChevronDown, X } from 'lucide-react'
 
 interface SidebarProps {
+  desktopHidden?: boolean
   collapsed: boolean
   onToggle: () => void
   mobileOpen: boolean
   onMobileClose: () => void
 }
 
-export default function Sidebar({ collapsed: desktopCollapsed, onToggle, mobileOpen, onMobileClose }: SidebarProps) {
+export default function Sidebar({ desktopHidden = false, collapsed: desktopCollapsed, onToggle, mobileOpen, onMobileClose }: SidebarProps) {
   const { user, logout } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
@@ -55,6 +56,8 @@ export default function Sidebar({ collapsed: desktopCollapsed, onToggle, mobileO
       )}>
         {collapsed ? <LogoMark size={30} /> : <Logo size={30} textSize="text-[15px]" />}
         <button
+          type="button"
+          aria-label="Close navigation menu"
           onClick={onMobileClose}
           className="ml-auto md:hidden rounded-xl p-1.5 text-gray-400 hover:bg-black/5 hover:text-gray-600 transition-colors"
         >
@@ -204,8 +207,9 @@ export default function Sidebar({ collapsed: desktopCollapsed, onToggle, mobileO
   return (
     <>
       {/* Desktop sidebar */}
-      <aside className={cn(
-        'win11-sidebar hidden md:flex flex-col h-screen sticky top-0 z-30 transition-all duration-300 ease-in-out',
+      <aside id="desktop-navigation" aria-label="Main navigation" className={cn(
+        'win11-sidebar hidden shrink-0 flex-col h-screen sticky top-0 z-30 transition-all duration-300 ease-in-out',
+        !desktopHidden && 'md:flex',
         collapsed ? 'w-[64px]' : 'w-60'
       )}>
         {sidebarContent}
@@ -215,7 +219,7 @@ export default function Sidebar({ collapsed: desktopCollapsed, onToggle, mobileO
       {mobileOpen && (
         <div className="fixed inset-0 z-50 md:hidden">
           <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" onClick={onMobileClose} />
-          <aside className="win11-sidebar absolute left-0 top-0 h-full w-72 animate-slide-in shadow-2xl">
+          <aside id="mobile-navigation" aria-label="Main navigation" className="win11-sidebar absolute left-0 top-0 h-full w-72 max-w-[85vw] animate-slide-in shadow-2xl">
             {sidebarContent}
           </aside>
         </div>

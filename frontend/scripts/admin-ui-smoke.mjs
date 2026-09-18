@@ -302,6 +302,25 @@ async function assertRenderedSidebar(vite, setRole) {
   }
   setRole('AGENT')
   assert(!renderRawSidebar().includes('Daily Activities'), 'Agents should not see Daily Activities')
+  setRole('ADMIN')
+  for (const collapsed of [false, true]) {
+    const hiddenSidebar = renderRawSidebar({ desktopHidden: true, collapsed })
+    const desktopAside = hiddenSidebar.match(/<aside id="desktop-navigation"[^>]*>/)?.[0]
+    assert(desktopAside?.includes('hidden'), 'Hidden desktop sidebar should be display:none')
+    assert(!desktopAside.includes('md:flex'), 'Hidden sidebar must not consume desktop width')
+    assert(renderRawSidebar({ desktopHidden: false, collapsed }).includes('md:flex'), 'Sidebar should be restorable in either width mode')
+    assert(renderRawSidebar({ desktopHidden: true, collapsed, mobileOpen: true }).includes('id="mobile-navigation"'), 'Hiding desktop navigation must not disable the mobile menu')
+  }
+  const { default: Header } = await vite.ssrLoadModule('/src/components/layout/Header.tsx')
+  for (const sidebarHidden of [false, true]) {
+    const html = renderToString(React.createElement(Header, {
+      sidebarHidden, mobileOpen: false, onDesktopMenuToggle() {}, onMobileMenuToggle() {}, onCommandPaletteOpen() {},
+    }))
+    const label = sidebarHidden ? 'Show navigation menu' : 'Hide navigation menu'
+    assert(html.includes(`aria-label="${label}"`), 'Desktop hamburger should describe the available action')
+    assert(html.includes(`aria-expanded="${!sidebarHidden}" aria-controls="desktop-navigation"`), 'Desktop hamburger should expose menu state')
+    assert(html.includes('aria-controls="mobile-navigation"'), 'Mobile hamburger should retain its independent drawer')
+  }
   setSmokeLocation('/admin')
   const renderSidebar = (role) => {
     setRole(role)

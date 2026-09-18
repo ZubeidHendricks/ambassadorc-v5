@@ -42,10 +42,13 @@ const routeTitles: Record<string, string> = {
 
 interface HeaderProps {
   onMobileMenuToggle: () => void
+  onDesktopMenuToggle: () => void
+  sidebarHidden: boolean
+  mobileOpen: boolean
   onCommandPaletteOpen: () => void
 }
 
-export default function Header({ onMobileMenuToggle, onCommandPaletteOpen }: HeaderProps) {
+export default function Header({ onMobileMenuToggle, onDesktopMenuToggle, sidebarHidden, mobileOpen, onCommandPaletteOpen }: HeaderProps) {
   const { user } = useAuth()
   const location = useLocation()
 
@@ -61,15 +64,29 @@ export default function Header({ onMobileMenuToggle, onCommandPaletteOpen }: Hea
       <div className="flex h-full items-center justify-between px-5 lg:px-6 gap-4">
 
         {/* Left — hamburger + page title */}
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <button
+            type="button"
+            onClick={onDesktopMenuToggle}
+            className="hidden md:inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-gray-600 hover:bg-black/[0.06] hover:text-gray-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            aria-label={sidebarHidden ? 'Show navigation menu' : 'Hide navigation menu'}
+            title={sidebarHidden ? 'Show navigation menu' : 'Hide navigation menu'}
+            aria-expanded={!sidebarHidden}
+            aria-controls="desktop-navigation"
+          >
+            <Menu className="h-5 w-5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
             onClick={onMobileMenuToggle}
-            className="md:hidden rounded-xl p-1.5 text-gray-400 hover:bg-black/[0.06] hover:text-gray-700 transition-colors"
-            aria-label="Toggle menu"
+            className="md:hidden inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-gray-600 hover:bg-black/[0.06] hover:text-gray-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={mobileOpen}
+            aria-controls="mobile-navigation"
           >
             <Menu className="h-5 w-5" />
           </button>
-          <h1 className="text-[15px] font-semibold text-gray-900 tracking-tight">{pageTitle}</h1>
+          <h1 className="truncate text-[15px] font-semibold text-gray-900 tracking-tight">{pageTitle}</h1>
         </div>
 
         {/* Center — search pill */}
