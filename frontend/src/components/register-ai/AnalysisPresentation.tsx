@@ -7,7 +7,15 @@ import type { RegisterAiAnswer, RegisterAiChartSpec, RegisterAiTableSpec } from 
 
 const chartColors = ['#0067C0', '#0AB3CC', '#8264E3', '#D6803B']
 
-function formatValue(value: string | number | null, unit: 'text' | 'rows' | 'ZAR') {
+export function formatChartTick(value: number, unit: 'rows' | 'ZAR') {
+  const compact = new Intl.NumberFormat('en-ZA', {
+    notation: Math.abs(value) >= 1000 ? 'compact' : 'standard',
+    maximumFractionDigits: 1,
+  }).format(value)
+  return unit === 'ZAR' ? `R${compact}` : compact
+}
+
+export function formatValue(value: string | number | null, unit: 'text' | 'rows' | 'ZAR') {
   if (value == null || value === '') return '—'
   if (unit === 'ZAR') {
     const raw = String(value)
@@ -19,7 +27,7 @@ function formatValue(value: string | number | null, unit: 'text' | 'rows' | 'ZAR
   return String(value)
 }
 
-function EvidenceTable({ table }: { table: RegisterAiTableSpec }) {
+export function EvidenceTable({ table }: { table: RegisterAiTableSpec }) {
   return <div tabIndex={0} aria-label={`Scrollable ${table.title} table`} className="max-w-full overflow-x-auto rounded-xl border border-slate-200 bg-white focus-visible:ring-2 focus-visible:ring-primary">
     <table className="w-full min-w-[540px] text-left text-sm">
       <caption className="sr-only">{table.title}</caption>
@@ -29,7 +37,7 @@ function EvidenceTable({ table }: { table: RegisterAiTableSpec }) {
   </div>
 }
 
-function TrustedChart({ chart, table }: { chart: RegisterAiChartSpec; table: RegisterAiTableSpec }) {
+export function TrustedChart({ chart, table }: { chart: RegisterAiChartSpec; table: RegisterAiTableSpec }) {
   const [view, setView] = useState<'chart' | 'table'>('chart')
   const data = useMemo(() => table.rows.map((row) => {
     const drawingRow: Record<string, string | number | null> = { ...row }
@@ -53,7 +61,7 @@ function TrustedChart({ chart, table }: { chart: RegisterAiChartSpec; table: Reg
         <Chart data={data} margin={{ top: 8, right: 10, left: 2, bottom: 8 }}>
           <CartesianGrid vertical={false} stroke="#dbe6ea" />
           <XAxis dataKey={chart.categoryKey} tick={{ fill: '#4b6470', fontSize: 12 }} axisLine={false} tickLine={false} />
-          <YAxis tick={{ fill: '#4b6470', fontSize: 12 }} axisLine={false} tickLine={false} tickFormatter={(value) => chart.unit === 'ZAR' ? `R${Number(value).toLocaleString('en-ZA')}` : Number(value).toLocaleString('en-ZA')} />
+          <YAxis width={72} tick={{ fill: '#4b6470', fontSize: 12 }} axisLine={false} tickLine={false} tickFormatter={(value) => formatChartTick(Number(value), chart.unit)} />
           <Tooltip formatter={(value, _name, item) => {
             const exact = table.rows.find(row => row[chart.categoryKey] === item.payload?.[chart.categoryKey])
             return formatValue(exact?.[String(item.dataKey)] ?? String(value), chart.unit)
