@@ -4,14 +4,14 @@ interface LogoMarkProps {
   tone?: 'light' | 'dark'
 }
 
-export function LogoMark({ size = 36, className, tone = 'dark' }: LogoMarkProps) {
+export function LogoMark({ size = 36, className }: LogoMarkProps) {
   return (
     <img
       width={size}
       height={size}
-      src="/foxpro-face.png"
-      alt="FoxPro"
-      className={`shrink-0 object-contain ${tone === 'light' ? 'invert' : ''} ${className ?? ''}`}
+      src="/cortex/mark.jpg"
+      alt="Cortex"
+      className={`shrink-0 rounded-md bg-white object-contain ${className ?? ''}`}
     />
   )
 }
@@ -24,13 +24,13 @@ interface LogoProps {
   tone?: 'light' | 'dark'
 }
 
-export function Logo({ size = 32, textSize = 'text-sm', className, collapsed, tone = 'dark' }: LogoProps) {
+export function Logo({ size = 32, className, collapsed, tone = 'dark' }: LogoProps) {
   return (
-    <div role="img" aria-label="FoxPro" className={`inline-flex shrink-0 items-center ${className ?? ''}`}>
+    <div role="img" aria-label="Cortex" className={`inline-flex shrink-0 items-center ${className ?? ''}`}>
       {collapsed ? <LogoMark size={size} tone={tone} /> : (
-        <span aria-hidden="true" className={`inline-flex items-center font-bold tracking-tight ${tone === 'light' ? 'text-white' : 'text-black'} ${textSize}`}>
-          F<img src="/foxpro-face.png" alt="" className={`mx-[0.03em] inline-block h-[1.35em] w-[1.35em] shrink-0 object-contain ${tone === 'light' ? 'invert' : ''}`} />XPro
-        </span>
+        <img src="/cortex/logo.jpg" alt="" aria-hidden="true" width={size * 4} height={size}
+          style={{ width: size * 4 + 12, height: size + 12 }}
+          className="rounded-md bg-white p-1.5 object-contain" />
       )}
     </div>
   )

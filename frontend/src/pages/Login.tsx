@@ -1,13 +1,14 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/components/ui/toast'
 import { ArrowRight, Eye, EyeOff } from 'lucide-react'
-import { Logo, LogoMark } from '@/components/ui/Logo'
+import { Logo } from '@/components/ui/Logo'
+import { CortexIntro, shouldShowCortexIntro } from '@/components/CortexIntro'
 import { getSetupAdminAvailability } from '@/lib/api'
 
 export default function Login() {
-  const { login } = useAuth()
+  const { login, user, loading: authLoading } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const { toast } = useToast()
@@ -18,6 +19,17 @@ export default function Login() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [setupAvailable, setSetupAvailable] = useState(false)
+  const [intro, setIntro] = useState(shouldShowCortexIntro)
+  const mobileInput = useRef<HTMLInputElement>(null)
+  const introCompleted = useRef(false)
+  const finishIntro = useCallback(() => {
+    introCompleted.current = true
+    setIntro(false)
+  }, [])
+
+  useEffect(() => {
+    if (!intro && introCompleted.current) mobileInput.current?.focus()
+  }, [intro])
 
   useEffect(() => {
     let active = true
@@ -51,6 +63,11 @@ export default function Login() {
     } finally {
       setLoading(false)
     }
+  }
+
+  if (intro && !user) {
+    if (authLoading) return <div className="min-h-screen bg-white" role="status" aria-label="Loading Cortex" />
+    return <CortexIntro onComplete={finishIntro} />
   }
 
   return (
@@ -111,7 +128,7 @@ export default function Login() {
 
         {/* Bottom */}
         <div className="relative flex items-center justify-between">
-          <p className="text-[11px] text-white/20">&copy; {new Date().getFullYear()} AmbassadorC</p>
+          <p className="text-[11px] text-white/20">&copy; {new Date().getFullYear()} Cortex</p>
           <Link to="/" className="text-[11px] text-white/30 hover:text-white/60 transition-colors">Back to home</Link>
         </div>
       </div>
@@ -127,7 +144,7 @@ export default function Login() {
 
           {/* Heading */}
           <div className="mb-8">
-            <h1 className="text-2xl font-black tracking-tight text-white">Welcome back</h1>
+            <h1 className="text-2xl font-black tracking-tight text-white">Welcome to Cortex</h1>
             <p className="mt-1.5 text-sm text-white/40">Sign in to your account to continue.</p>
             {location.state && (location.state as { setupComplete?: boolean }).setupComplete && (
               <p className="mt-2 text-sm text-[#0AB3CC]">Administrator account created. Sign in with the details you just chose.</p>
@@ -151,6 +168,8 @@ export default function Login() {
                   Mobile Number
                 </label>
                 <input
+                  ref={mobileInput}
+                  aria-label="Mobile number"
                   type="tel"
                   value={mobileNo}
                   onChange={(e) => setMobileNo(e.target.value)}
