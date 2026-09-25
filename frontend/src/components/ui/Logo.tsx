@@ -9,9 +9,9 @@ export function LogoMark({ size = 36, className }: LogoMarkProps) {
     <img
       width={size}
       height={size}
-      src="/cortex/mark.jpg"
+      src="/cortex/mark.png"
       alt="Cortex"
-      className={`shrink-0 rounded-md bg-white object-contain ${className ?? ''}`}
+      className={`shrink-0 object-contain ${className ?? ''}`}
     />
   )
 }
@@ -28,9 +28,9 @@ export function Logo({ size = 32, className, collapsed, tone = 'dark' }: LogoPro
   return (
     <div role="img" aria-label="Cortex" className={`inline-flex shrink-0 items-center ${className ?? ''}`}>
       {collapsed ? <LogoMark size={size} tone={tone} /> : (
-        <img src="/cortex/logo.jpg" alt="" aria-hidden="true" width={size * 4} height={size}
+        <img src={tone === 'light' ? '/cortex/logo-light.png' : '/cortex/logo.png'} alt="" aria-hidden="true" width={size * 4} height={size}
           style={{ width: size * 4 + 12, height: size + 12 }}
-          className="rounded-md bg-white p-1.5 object-contain" />
+          className="object-contain" />
       )}
     </div>
   )
