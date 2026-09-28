@@ -65,16 +65,46 @@ interface ExportStatusDetailRow {
   syncedAt: DateLike;
 }
 
-interface MonthlyPremiumRow {
-  productName: string;
-  premiumAmount: NumericLike;
-  exportedSales: number;
-  debitOrder: number;
-  debitSuccessful: number;
-  debitFailed: number;
-  persal: number;
-  persalSuccessful: number;
-  persalFailed: number;
+interface MonthlyPremiumPreview {
+  year: number;
+  month: number | null;
+  generatedAt: string;
+  source: string;
+  rows: Array<{ productName: string; premiumAmount: string | null; collectionMethod: string; capturedSales: number }>;
+  unavailable: string;
+}
+
+// Native capture records contain a collection method and a quoted premium, but
+// neither provider settlement nor verified banked/failed collection outcomes.
+// Never turn QA, cancellation or policy activation into payment evidence.
+async function buildMonthlyPremiumPreview(period: ReportPeriod): Promise<MonthlyPremiumPreview> {
+  const start = new Date(Date.UTC(period.year, period.month ? period.month - 1 : 0, 1));
+  const end = new Date(Date.UTC(period.year, period.month ?? 12, 1));
+  const sales = await prisma.sale.findMany({
+    where: {
+      createdAt: { gte: start, lt: end },
+      OR: [{ source: null }, { source: { not: { startsWith: "HISTORICAL_REGISTER:" } } }],
+    },
+    select: { source: true, premiumAmount: true, collectionMethod: true, product: { select: { name: true } } },
+  });
+  const grouped = new Map<string, MonthlyPremiumPreview["rows"][number]>();
+  for (const sale of sales) {
+    if (isHistoricalRegisterSource(sale.source)) continue;
+    const productName = sale.product?.name ?? "Unknown product";
+    const premiumAmount = sale.premiumAmount?.toString() ?? null;
+    const collectionMethod = sale.collectionMethod === "DEBIT_ORDER" ? "Debit Order (provider unverified)"
+      : sale.collectionMethod === "PERSAL" ? "PERSAL" : "Unspecified / other";
+    const key = JSON.stringify([productName, premiumAmount, collectionMethod]);
+    const row = grouped.get(key) ?? { productName, premiumAmount, collectionMethod, capturedSales: 0 };
+    row.capturedSales++;
+    grouped.set(key, row);
+  }
+  return {
+    year: period.year, month: period.month ?? null, generatedAt: new Date().toISOString(),
+    source: "Native sales capture (createdAt); excludes historical register promotions",
+    rows: [...grouped.values()].sort((a, b) => a.productName.localeCompare(b.productName) || a.collectionMethod.localeCompare(b.collectionMethod)),
+    unavailable: "Banked revenue, successful/failed collections and lost revenue are unavailable: native sales capture has no verified provider settlement mapping. Captured sales are not exported or collected sales.",
+  };
 }
 
 interface GlobalBookRow {
@@ -325,67 +355,6 @@ async function getNativeExportStatusData(period: ReportPeriod): Promise<{ summar
     };
   });
   return { summaryRows: [...summary.values()], detailRows };
-}
-
-async function getSyncMonthlyPremiumRows(period: ReportPeriod): Promise<MonthlyPremiumRow[]> {
-  const groupSql = statusCaseSql("s");
-  const premiumSql = productPremiumSql("s", await hasSyncSagepayTransactions());
-  const activityDateSql = `COALESCE(s."LastUpdated", s."DateLoaded", s._synced_at)`;
-  return runReportQuery<MonthlyPremiumRow[]>(
-    `WITH sales AS (
-       SELECT COALESCE(s."ProductName", 'Unknown') as "productName",
-              ${premiumSql}::numeric as "premiumAmount",
-              ${groupSql} as "statusGroup",
-              ((COALESCE(s."Status", '') || ' ' || COALESCE(s."SubStatus", '') || ' ' || COALESCE(s."LastOutcome", '')) ILIKE '%persal%') as "isPersal"
-       FROM sync_sales_data s
-       WHERE ${syncPeriodWhere(activityDateSql, period)}
-     )
-     SELECT "productName",
-            "premiumAmount",
-            COUNT(*)::integer as "exportedSales",
-            SUM(CASE WHEN NOT "isPersal" THEN 1 ELSE 0 END)::integer as "debitOrder",
-            SUM(CASE WHEN NOT "isPersal" AND "statusGroup" IN ('qlink_uploaded', 'qa_passed', 'exported_awaiting_outcome') THEN 1 ELSE 0 END)::integer as "debitSuccessful",
-            SUM(CASE WHEN NOT "isPersal" AND "statusGroup" IN ('repair', 'cancelled') THEN 1 ELSE 0 END)::integer as "debitFailed",
-            SUM(CASE WHEN "isPersal" THEN 1 ELSE 0 END)::integer as "persal",
-            SUM(CASE WHEN "isPersal" AND "statusGroup" IN ('qlink_uploaded', 'qa_passed', 'exported_awaiting_outcome') THEN 1 ELSE 0 END)::integer as "persalSuccessful",
-            SUM(CASE WHEN "isPersal" AND "statusGroup" IN ('repair', 'cancelled') THEN 1 ELSE 0 END)::integer as "persalFailed"
-     FROM sales
-     GROUP BY "productName", "premiumAmount"
-     ORDER BY "productName"`
-  );
-}
-
-async function getNativeMonthlyPremiumRows(period: ReportPeriod): Promise<MonthlyPremiumRow[]> {
-  const policies = await prisma.policy.findMany({
-    include: { product: { select: { name: true, premiumAmount: true } } },
-  });
-  const rows = new Map<string, MonthlyPremiumRow>();
-  for (const policy of policies) {
-    if (!dateInReportPeriod(policy.updatedAt ?? policy.createdAt, period)) continue;
-    // REGISTER policies are a historical book, not exports or collection
-    // attempts. They are reported by the dedicated historical Global Book.
-    if (policy.policyNumber.startsWith("REGISTER-")) continue;
-    const productName = policy.product?.name ?? "Unknown";
-    const premiumAmount = Number(policy.premiumAmount);
-    const key = `${productName}|${premiumAmount}`;
-    const row = rows.get(key) ?? {
-      productName,
-      premiumAmount,
-      exportedSales: 0,
-      debitOrder: 0,
-      debitSuccessful: 0,
-      debitFailed: 0,
-      persal: 0,
-      persalSuccessful: 0,
-      persalFailed: 0,
-    };
-    row.exportedSales += 1;
-    row.debitOrder += 1;
-    if (String(policy.status) === "ACTIVE") row.debitSuccessful += 1;
-    if (["LAPSED", "CANCELLED"].includes(String(policy.status))) row.debitFailed += 1;
-    rows.set(key, row);
-  }
-  return [...rows.values()].sort((a, b) => a.productName.localeCompare(b.productName));
 }
 
 async function getSyncGlobalBookRows(period: ReportPeriod): Promise<{ rows: GlobalBookRow[]; productRows: ProductBookRow[] }> {
@@ -863,6 +832,16 @@ router.get("/operations/export-status", async (req: AuthRequest, res: Response) 
   }
 });
 
+router.get("/operations/monthly-premium/preview", async (req: AuthRequest, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    res.json({ success: true, data: await buildMonthlyPremiumPreview(parseReportPeriod(req)) });
+  } catch (error) {
+    console.error("Monthly premium preview error:", error);
+    res.status(500).json({ success: false, error: "Monthly premium native capture preview is unavailable." });
+  }
+});
+
 router.get("/operations/monthly-premium", async (req: AuthRequest, res: Response) => {
   if (!requireAdmin(req, res)) return;
 
@@ -871,75 +850,32 @@ router.get("/operations/monthly-premium", async (req: AuthRequest, res: Response
     const workbook = new ExcelJS.Workbook();
     workbook.creator = "AmbassadorC v5";
     workbook.created = new Date();
-    const syncAvailable = await hasSyncTables();
-    const rows = syncAvailable ? await getSyncMonthlyPremiumRows(period) : await getNativeMonthlyPremiumRows(period);
+    const preview = await buildMonthlyPremiumPreview(period);
 
     const sheet = workbook.addWorksheet("MONTHLY PREMIUM");
     sheet.columns = [
-      { header: "Product", key: "productName", width: 28 },
-      { header: "Prem", key: "premiumAmount", width: 12 },
-      { header: "Exported Sales", key: "exportedSales", width: 16 },
-      { header: "Debit Order", key: "debitOrder", width: 14 },
-      { header: "Successful", key: "debitSuccessful", width: 14 },
-      { header: "Banked Revenue", key: "debitRevenue", width: 18 },
-      { header: "Failed", key: "debitFailed", width: 12 },
-      { header: "Lost Revenue", key: "debitLostRevenue", width: 18 },
-      { header: "Persal", key: "persal", width: 12 },
-      { header: "Successful", key: "persalSuccessful", width: 14 },
-      { header: "Banked Revenue", key: "persalRevenue", width: 18 },
-      { header: "Failed", key: "persalFailed", width: 12 },
-      { header: "Lost Revenue", key: "persalLostRevenue", width: 18 },
-      { header: "Total Banked Revenue", key: "totalRevenue", width: 22 },
-      { header: "Total Lost Revenue", key: "totalLostRevenue", width: 20 },
+      { header: "Product (native capture)", key: "productName", width: 30 },
+      { header: "Quoted premium (R)", key: "premiumAmount", width: 22 },
+      { header: "Collection method (captured)", key: "collectionMethod", width: 30 },
+      { header: "Captured sales", key: "capturedSales", width: 18 },
     ];
-    let totalExported = 0;
-    let totalRevenue = 0;
-    let totalLostRevenue = 0;
-    for (const sourceRow of rows) {
-      const premiumAmount = Number(sourceRow.premiumAmount ?? 0);
-      const debitSuccessful = Number(sourceRow.debitSuccessful ?? 0);
-      const debitFailed = Number(sourceRow.debitFailed ?? 0);
-      const persalSuccessful = Number(sourceRow.persalSuccessful ?? 0);
-      const persalFailed = Number(sourceRow.persalFailed ?? 0);
-      const debitRevenue = debitSuccessful * premiumAmount;
-      const debitLostRevenue = debitFailed * premiumAmount;
-      const persalRevenue = persalSuccessful * premiumAmount;
-      const persalLostRevenue = persalFailed * premiumAmount;
-      const totalRowRevenue = debitRevenue + persalRevenue;
-      const totalRowLostRevenue = debitLostRevenue + persalLostRevenue;
-      totalExported += Number(sourceRow.exportedSales ?? 0);
-      totalRevenue += totalRowRevenue;
-      totalLostRevenue += totalRowLostRevenue;
-      sheet.addRow({
-        ...sourceRow,
-        premiumAmount,
-        debitOrder: Number(sourceRow.debitOrder ?? 0),
-        debitSuccessful,
-        debitRevenue,
-        debitFailed,
-        debitLostRevenue,
-        persal: Number(sourceRow.persal ?? 0),
-        persalSuccessful,
-        persalRevenue,
-        persalFailed,
-        persalLostRevenue,
-        totalRevenue: totalRowRevenue,
-        totalLostRevenue: totalRowLostRevenue,
-      });
+    for (const row of preview.rows) {
+      const added = sheet.addRow({ ...row, premiumAmount: row.premiumAmount === null ? null : Number(row.premiumAmount) });
+      added.getCell("collectionMethod").fill = {
+        type: "pattern", pattern: "solid",
+        fgColor: { argb: row.collectionMethod === "PERSAL" ? "FFDDD6FE" : row.collectionMethod.startsWith("Debit Order") ? "FFCCFBF1" : "FFF1F5F9" },
+      };
     }
-    const totalRow = sheet.addRow({
-      productName: "TOTAL",
-      exportedSales: totalExported,
-      totalRevenue,
-      totalLostRevenue,
-    });
+    const totalRow = sheet.addRow({ productName: "TOTAL CAPTURED", capturedSales: preview.rows.reduce((sum, row) => sum + row.capturedSales, 0) });
     totalRow.font = { bold: true };
     totalRow.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFEF9C3" } };
     prepareWorksheet(sheet, "FF7C3AED");
-    styleNumberColumns(sheet, ["exportedSales", "debitOrder", "debitSuccessful", "debitFailed", "persal", "persalSuccessful", "persalFailed"]);
-    styleNumberColumns(sheet, ["premiumAmount", "debitRevenue", "debitLostRevenue", "persalRevenue", "persalLostRevenue", "totalRevenue", "totalLostRevenue"], moneyFormat);
-    addDictionarySheet(workbook);
-    addMetadataSheet(workbook, "Monthly Premium", syncAvailable ? "Synced FoxPro tables" : "Native fallback tables", period);
+    styleNumberColumns(sheet, ["capturedSales"]);
+    styleNumberColumns(sheet, ["premiumAmount"], moneyFormat);
+    const notes = workbook.addWorksheet("Source and limitations");
+    notes.columns = [{ header: "Field", key: "field", width: 28 }, { header: "Value", key: "value", width: 120 }];
+    notes.addRows([{ field: "Period", value: period.label }, { field: "Source", value: preview.source }, { field: "Unavailable", value: preview.unavailable }]);
+    prepareWorksheet(notes, "FF475569");
     await sendWorkbook(res, workbook, period.month ? `Monthly_Premium_Report_${period.year}_${String(period.month).padStart(2, "0")}` : `Monthly_Premium_Report_${period.year}`);
   } catch (error) {
     console.error("Monthly premium report error:", error);

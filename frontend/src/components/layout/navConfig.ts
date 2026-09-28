@@ -68,7 +68,7 @@ export const sections: NavSectionConfig[] = [
     title: 'Workspace Home',
     roles: ['ADMIN'],
     items: [
-      { to: '/admin/ask-registers', label: 'Ask Historical Registers', icon: SearchCheck },
+      { to: '/admin/ask-registers', label: 'Ask CORTEX', icon: SearchCheck },
       { to: '/admin', label: 'Operations Overview', icon: LayoutDashboard },
     ],
   },
@@ -95,10 +95,12 @@ export const sections: NavSectionConfig[] = [
     roles: ['AGENT', 'QA_OFFICER', 'ADMIN'],
     items: [
       { to: '/admin/sales?tab=dashboard', label: 'Sales Dashboard', icon: LayoutDashboard },
+      { to: '/admin/sales?tab=capture', label: 'Sales Capture', icon: UserPlus },
+      { to: '/admin/sales?tab=pipeline', label: 'Sales Pipeline', icon: Kanban },
       { to: '/admin/qa', label: 'QA Validation', icon: ClipboardCheck, roles: ['QA_OFFICER', 'ADMIN'] },
       {
         to: '/admin/daily-export',
-        label: 'Daily Activities',
+        label: 'LifeSaver Daily Processing',
         icon: FileCheck2,
         roles: ['QA_OFFICER', 'ADMIN'],
         children: [

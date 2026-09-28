@@ -54,30 +54,10 @@ const reportLayouts = {
     sheets: [
       {
         name: 'MONTHLY PREMIUM',
-        headers: [
-          'Product',
-          'Prem',
-          'Exported Sales',
-          'Debit Order',
-          'Successful',
-          'Banked Revenue',
-          'Failed',
-          'Lost Revenue',
-          'Persal',
-          'Successful',
-          'Banked Revenue',
-          'Failed',
-          'Lost Revenue',
-          'Total Banked Revenue',
-          'Total Lost Revenue',
-        ],
+        headers: ['Product (native capture)', 'Quoted premium (R)', 'Collection method (captured)', 'Captured sales'],
       },
       {
-        name: 'Status Dictionary',
-        headers: ['Group', 'Label', 'Stage', 'Action', 'Examples', 'Description'],
-      },
-      {
-        name: 'Report Metadata',
+        name: 'Source and limitations',
         headers: ['Field', 'Value'],
       },
     ],
@@ -248,6 +228,23 @@ async function main() {
   await expectFailure(token, 'PUT', '/admin/agents/not-a-number/campaign', { campaignId: null }, 400, 'Invalid agent or campaign ID')
   await expectWorkbook(token, '/reports/operations/export-status', reportLayouts.exportStatus)
   await expectWorkbook(token, '/reports/operations/monthly-premium', reportLayouts.monthlyPremium)
+  const monthly = await expectSuccess(token, '/reports/operations/monthly-premium/preview', (data) => {
+    assert(data.source.includes('Native sales capture'), 'Monthly preview must identify the native source')
+    assert(data.unavailable.includes('Banked revenue'), 'Monthly preview must disclose unavailable banked revenue')
+    assert(Array.isArray(data.rows), 'Monthly preview missing rows')
+    assert(data.rows.every((row) => ['PERSAL', 'Debit Order (provider unverified)', 'Unspecified / other'].includes(row.collectionMethod)), 'Monthly preview must not invent provider mappings')
+  })
+  const monthlyWorkbook = await fetch(`${API_BASE}/reports/operations/monthly-premium`, { headers: { Authorization: `Bearer ${token}` } })
+  const parsedMonthly = new ExcelJS.Workbook()
+  await parsedMonthly.xlsx.load(Buffer.from(await monthlyWorkbook.arrayBuffer()))
+  const sheet = parsedMonthly.getWorksheet('MONTHLY PREMIUM')
+  assert(sheet.rowCount === monthly.rows.length + 2, 'Monthly workbook row count differs from preview')
+  for (const [index, row] of monthly.rows.entries()) {
+    const excelRow = sheet.getRow(index + 2)
+    assert(excelRow.getCell(1).value === row.productName, 'Monthly product differs from preview')
+    assert(excelRow.getCell(3).value === row.collectionMethod, 'Monthly method differs from preview')
+    assert(excelRow.getCell(4).value === row.capturedSales, 'Monthly count differs from preview')
+  }
   const reportYear = new Date().getFullYear()
   await expectWorkbook(token, `/reports/operations/global-book?year=${reportYear}`, {
     sheets: reportLayouts.globalBook.sheets,

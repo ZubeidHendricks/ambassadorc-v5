@@ -139,8 +139,9 @@ export default function RegisterChatWorkspace(props: RegisterChatWorkspaceProps)
               Historical archive
             </p>
             <h1 className="truncate font-serif text-xl font-semibold tracking-tight text-[#233130]">
-              Ask Registers
+              Ask CORTEX
             </h1>
+            <p className="text-xs text-[#52645b]">Historical retained registers only · read-only questions</p>
           </div>
           <div className="flex items-center gap-1 sm:gap-2">
             <Link

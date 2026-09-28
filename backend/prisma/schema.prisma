@@ -137,6 +137,9 @@ enum WelcomePackType {
 }
 
 enum WelcomePackStatus {
+  GENERATED
+  QUEUED
+  FAILED
   SENT
   VIEWED
   SIGNED
@@ -682,7 +685,7 @@ model WelcomePack {
   policyId     Int
   type         WelcomePackType
   templateName String            @db.VarChar(200)
-  status       WelcomePackStatus @default(SENT)
+  status       WelcomePackStatus @default(GENERATED)
   sentAt       DateTime?
   viewedAt     DateTime?
   signedAt     DateTime?
@@ -802,6 +805,11 @@ model PremiumChange {
   approvedBy    String?             @db.VarChar(200)
   status        PremiumChangeStatus @default(PENDING)
   createdAt     DateTime            @default(now())
+  // ACCEPTED means the gateway accepted the request, not delivery to the client.
+  noticeStatus  String              @default("NOT_SENT") @db.VarChar(24)
+  noticeProviderId String?           @db.VarChar(200)
+  noticeError   String?             @db.VarChar(300)
+  noticeAttemptedAt DateTime?
 
   policy Policy @relation(fields: [policyId], references: [id], onDelete: Restrict)
 

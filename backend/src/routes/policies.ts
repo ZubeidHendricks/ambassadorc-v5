@@ -12,6 +12,7 @@ import crypto from "crypto";
 import { POLICY_STATUS_TRANSITIONS, transitionLinkedPolicyStatus } from "../services/policy-activation";
 import { createPolicyForSale } from "../services/sale-qa-policy";
 import { SaleLifecycleError } from "../services/sale-lifecycle-lock";
+import { requestPolicyPremiumChange, decidePolicyPremiumChange, dispatchPremiumNotice, PremiumPolicyError } from "../services/premium-policy-change";
 
 const router = Router();
 
@@ -175,6 +176,31 @@ router.get("/", async (req: AuthRequest, res: Response) => {
 
 // ─── GET /api/policies/premium-changes ─────────────────────────────────────
 
+// Native-only search: sync IDs are intentionally excluded from editable policies.
+router.get("/native-active", async (req: AuthRequest, res: Response) => {
+  if (req.ambassador?.role !== "ADMIN") return res.status(403).json({ success: false, error: "Admin access required." });
+  const search = String(req.query.search ?? "").trim().slice(0, 100);
+  try {
+    const policies = await prisma.policy.findMany({
+      where: { status: "ACTIVE", ...(search ? { OR: [
+        { policyNumber: { contains: search, mode: "insensitive" } },
+        { client: { OR: [
+          { firstName: { contains: search, mode: "insensitive" } },
+          { lastName: { contains: search, mode: "insensitive" } },
+        ] } },
+      ] } : {}) },
+      take: 20, orderBy: { createdAt: "desc" },
+      include: { client: { select: { firstName: true, lastName: true } }, product: { select: { name: true } } },
+    });
+    res.json({ success: true, data: policies.map(p => ({
+      id: p.id, policyNumber: p.policyNumber, clientName: `${p.client.firstName} ${p.client.lastName}`,
+      productName: p.product.name, premiumAmount: Number(p.premiumAmount),
+    })) });
+  } catch {
+    res.status(500).json({ success: false, error: "Could not search native policies." });
+  }
+});
+
 router.get("/premium-changes", async (req: AuthRequest, res: Response) => {
   try {
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
@@ -206,6 +232,10 @@ router.get("/premium-changes", async (req: AuthRequest, res: Response) => {
       requestedBy: "",
       approvedBy: c.approvedBy ?? null,
       createdAt: c.createdAt,
+      noticeStatus: c.noticeStatus,
+      noticeError: c.noticeError,
+      noticeProviderId: c.noticeProviderId,
+      noticeAttemptedAt: c.noticeAttemptedAt,
       source: "native" as const,
     });
 
@@ -295,6 +325,7 @@ router.get("/premium-changes", async (req: AuthRequest, res: Response) => {
 
 router.put("/premium-changes/:id", async (req: AuthRequest, res: Response) => {
   try {
+    if (req.ambassador?.role !== "ADMIN") return res.status(403).json({ success: false, error: "Admin access required." });
     const id = parseInt(req.params.id);
 
     if (isNaN(id)) {
@@ -313,61 +344,42 @@ router.put("/premium-changes/:id", async (req: AuthRequest, res: Response) => {
       return;
     }
 
-    const existing = await prisma.premiumChange.findUnique({ where: { id } });
-
-    if (!existing) {
-      res.status(404).json({ success: false, error: "Premium change request not found." });
-      return;
-    }
-
-    if (existing.status !== "PENDING") {
-      res.status(400).json({
-        success: false,
-        error: "This premium change request has already been processed.",
-      });
-      return;
-    }
-
     const { status } = validation.data;
-
-    const change = await prisma.premiumChange.update({
-      where: { id },
-      data: {
-        status,
-        approvedBy: String(req.ambassador!.id),
-      },
+    const change = await decidePolicyPremiumChange(prisma, {
+      id, status, confirmed: req.body.confirmNotice === true,
+      actorId: req.ambassador!.id, ipAddress: req.ip ?? null,
     });
-
-    // If approved, update the policy premium amount
     if (status === "APPROVED") {
-      await prisma.policy.update({
-        where: { id: existing.policyId },
-        data: { premiumAmount: existing.newAmount },
-      });
+      // Approval commits independently of document rendering and gateway availability.
+      try {
+        const notice = await dispatchPremiumNotice(prisma, id);
+        return res.json({ success: true, data: notice });
+      } catch {
+        return res.json({ success: true, data: change, noticeError: "Approved. Notice dispatch could not complete; review notice status before retrying." });
+      }
     }
-
-    await prisma.auditLog.create({
-      data: {
-        userId: String(req.ambassador!.id),
-        action: status === "APPROVED" ? "APPROVE" : "REJECT",
-        entity: "PremiumChange",
-        entityId: String(id),
-        details: {
-          policyId: existing.policyId,
-          oldAmount: existing.oldAmount.toString(),
-          newAmount: existing.newAmount.toString(),
-        },
-        ipAddress: req.ip ?? null,
-      },
-    });
-
     res.json({ success: true, data: change });
   } catch (error) {
+    if (error instanceof PremiumPolicyError) return res.status(error.statusCode).json({ success: false, error: error.message });
     console.error("Approve/reject premium change error:", error);
     res.status(500).json({
       success: false,
       error: "An unexpected error occurred.",
     });
+  }
+});
+
+router.post("/premium-changes/:id/retry-notice", async (req: AuthRequest, res: Response) => {
+  if (req.ambassador?.role !== "ADMIN") return res.status(403).json({ success: false, error: "Admin access required." });
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0 || req.body?.confirmNotice !== true)
+    return res.status(400).json({ success: false, error: "Valid ID and explicit notice retry confirmation required." });
+  try {
+    const change = await dispatchPremiumNotice(prisma, id);
+    return res.json({ success: true, data: change });
+  } catch (error) {
+    if (error instanceof PremiumPolicyError) return res.status(error.statusCode).json({ success: false, error: error.message });
+    return res.status(500).json({ success: false, error: "Notice dispatch failed; review status before retrying." });
   }
 });
 
@@ -492,6 +504,7 @@ router.put("/:id/status", async (req: AuthRequest, res: Response) => {
 
 router.post("/:id/premium-change", async (req: AuthRequest, res: Response) => {
   try {
+    if (req.ambassador?.role !== "ADMIN") return res.status(403).json({ success: false, error: "Admin access required." });
     const policyId = parseInt(req.params.id);
 
     if (isNaN(policyId)) {
@@ -510,51 +523,18 @@ router.post("/:id/premium-change", async (req: AuthRequest, res: Response) => {
       return;
     }
 
-    const policy = await prisma.policy.findUnique({ where: { id: policyId } });
-
-    if (!policy) {
-      res.status(404).json({ success: false, error: "Policy not found." });
-      return;
-    }
-
-    // Check for existing pending change
-    const pendingChange = await prisma.premiumChange.findFirst({
-      where: { policyId, status: "PENDING" },
-    });
-
-    if (pendingChange) {
-      res.status(409).json({
-        success: false,
-        error: "There is already a pending premium change for this policy.",
-      });
-      return;
-    }
-
     const { oldAmount, newAmount, reason, effectiveDate } = validation.data;
-
-    const change = await prisma.premiumChange.create({
-      data: {
-        policyId,
-        oldAmount,
-        newAmount,
-        reason: reason ?? null,
-        effectiveDate: new Date(effectiveDate),
-      },
-    });
-
-    await prisma.auditLog.create({
-      data: {
-        userId: String(req.ambassador!.id),
-        action: "REQUEST",
-        entity: "PremiumChange",
-        entityId: String(change.id),
-        details: { policyId, oldAmount, newAmount },
-        ipAddress: req.ip ?? null,
-      },
+    if (!reason?.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate) ||
+      new Date(`${effectiveDate}T00:00:00.000Z`).toISOString().slice(0, 10) !== effectiveDate)
+      return res.status(400).json({ success: false, error: "Reason and valid YYYY-MM-DD effective date are required." });
+    const change = await requestPolicyPremiumChange(prisma, {
+      policyId, expectedAmount: oldAmount, newAmount, reason: reason.trim(), effectiveDate,
+      actorId: req.ambassador!.id, ipAddress: req.ip ?? null,
     });
 
     res.status(201).json({ success: true, data: change });
   } catch (error) {
+    if (error instanceof PremiumPolicyError) return res.status(error.statusCode).json({ success: false, error: error.message });
     console.error("Premium change request error:", error);
     res.status(500).json({
       success: false,

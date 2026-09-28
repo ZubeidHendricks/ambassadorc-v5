@@ -1206,6 +1206,10 @@ export interface SmsRecord {
 }
 
 export interface PremiumChange {
+  noticeStatus?: 'NOT_SENT' | 'SENDING' | 'FAILED' | 'UNKNOWN' | 'ACCEPTED'
+  noticeError?: string | null
+  noticeProviderId?: string | null
+  noticeAttemptedAt?: string | null
   id: number
   policyId?: number
   policyNumber?: string
@@ -1465,6 +1469,14 @@ export async function updateProduct(id: number, payload: Partial<CreateProductPa
     body: JSON.stringify(payload),
   })
   return res.data!
+}
+
+export async function updateCatalogueTierPremium(tierId: number, premiumAmount: number) {
+  const res = await request(`/products/tiers/${tierId}`, {
+    method: 'PUT',
+    body: JSON.stringify({ premiumAmount }),
+  })
+  return res.data
 }
 
 // ─── Premium Changes ───────────────────────────────────────────────

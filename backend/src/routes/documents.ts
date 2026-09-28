@@ -9,6 +9,12 @@ import { authenticate, AuthRequest } from "../middleware/auth";
 import { hasSyncTables } from "../lib/syncCheck";
 import { startPdf, startPdfBuffer, finishPdf, addLetterPage, sectionHeading, keyValueTable, paragraph, formatRand, formatDate, COMPANY } from "../lib/pdf";
 import { sendUltraMsgDocument } from "../integrations/ultramsg";
+import { renderPremiumIncreasePdf } from "../lib/premium-notice-pdf";
+import { getUltraMsgStatus } from "../integrations/ultramsg";
+import { prepareDailyWelcomePacks, prepareWelcomePack, WelcomePackAlreadyExists } from "../lib/welcome-pack-preparation";
+import { claimWelcomePackSend, finishWelcomePackSend } from "../lib/welcome-pack-delivery";
+import { sendConfirmedDocument } from "../lib/welcome-pack-gateway";
+import { dispatchPremiumNotice, PremiumPolicyError } from "../services/premium-policy-change";
 
 // PDF routes expose client PII — restrict to back-office roles
 function requireBackOffice(req: AuthRequest, res: Response): boolean {
@@ -122,43 +128,6 @@ function renderWelcomePackPdf(doc: PDFKit.PDFDocument, data: WelcomePackPdfData)
     `For further enquiries or more information, please do not hesitate to contact our Client Services Department on Tel No: ${COMPANY.phone} or email us at ${COMPANY.email}.`
   );
   paragraph(doc, `Kind regards,\n\n${COMPANY.signatory}\nAdministration Manager`);
-}
-
-function renderPremiumIncreasePdf(doc: PDFKit.PDFDocument, change: any) {
-  const { policy } = change;
-  const client = policy.client;
-  const product = policy.product;
-  const oldAmt = Number(change.oldAmount);
-  const newAmt = Number(change.newAmount);
-  const pct = oldAmt > 0 ? (((newAmt - oldAmt) / oldAmt) * 100).toFixed(1) : null;
-
-  paragraph(doc, `Dear ${client.title ? client.title + " " : ""}${client.firstName} ${client.lastName},`);
-  paragraph(
-    doc,
-    `We are writing to inform you of an adjustment to the monthly premium on your ${product.name} policy (${policy.policyNumber}), effective ${formatDate(change.effectiveDate)}.`
-  );
-
-  sectionHeading(doc, "Premium Change Details");
-  keyValueTable(doc, [
-    ["Policy number", policy.policyNumber],
-    ["Product", product.name],
-    ["Current monthly premium", formatRand(oldAmt)],
-    ["New monthly premium", formatRand(newAmt)],
-    ...(pct ? ([["Change", `${newAmt >= oldAmt ? "+" : ""}${pct}%`]] as [string, string][]) : []),
-    ["Effective date", formatDate(change.effectiveDate)],
-    ...(change.reason ? ([["Reason", change.reason]] as [string, string][]) : []),
-  ]);
-
-  sectionHeading(doc, "What This Means For You");
-  paragraph(
-    doc,
-    `THEREFORE, your ${product.name} premium will increase from ${formatRand(oldAmt)} per month to ${formatRand(newAmt)} per month as from ${formatDate(change.effectiveDate)}. No action is required from you — your debit order or PERSAL deduction will be updated automatically.`
-  );
-  paragraph(
-    doc,
-    `It has become necessary to apply this premium adjustment in order to successfully continue to provide our services and the benefits under your policy, as underwritten by ${COMPANY.underwriter}. Should you wish to make enquiries, or have questions regarding this premium increase, please do not hesitate to contact our offices on ${COMPANY.phone} or ${COMPANY.email}.`
-  );
-  paragraph(doc, `Kind Regards,\n\n${COMPANY.signatory}\n${COMPANY.signatoryRole}`);
 }
 
 // ─── Sync-table (FoxPro) fallbacks — list endpoints expose sync IDs when
@@ -360,13 +329,15 @@ router.use(authenticate);
 
 router.get("/welcome-pack", async (req: AuthRequest, res: Response) => {
   try {
+    if (!requireBackOffice(req, res)) return;
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 20));
     const skip = (page - 1) * limit;
 
     const syncAvailable = await hasSyncTables();
 
-    if (syncAvailable) {
+    const nativeCount = await prisma.welcomePack.count();
+    if (syncAvailable && (req.query.source === "sync" || nativeCount === 0)) {
       const [rows, countRow] = await Promise.all([
         prisma.$queryRawUnsafe<any[]>(
           `WITH paged AS (
@@ -382,7 +353,7 @@ router.get("/welcome-pack", async (req: AuthRequest, res: Response) => {
              CASE WHEN p."SmartbillState" ILIKE '%sign%' THEN 'signed'
                   WHEN p."SmartbillState" ILIKE '%view%' OR p."SmartbillState" ILIKE '%open%' THEN 'viewed' ELSE 'sent' END as status,
              p."Date" as "sentAt", NULL::timestamptz as "viewedAt", NULL::timestamptz as "signedAt",
-             NULL::text as "downloadUrl", p._synced_at as "createdAt"
+             NULL::text as "downloadUrl", p._synced_at as "createdAt", true as "deliveryUnverified", 'sync' as source
            FROM paged p LEFT JOIN sync_sales_data sd ON sd."CellPhone" = p.local_phone`,
           limit, skip
         ),
@@ -398,17 +369,26 @@ router.get("/welcome-pack", async (req: AuthRequest, res: Response) => {
         skip, take: limit,
         orderBy: { createdAt: "desc" },
         select: { id: true, clientId: true, status: true, sentAt: true, viewedAt: true, signedAt: true, createdAt: true,
-          client: { select: { firstName: true, lastName: true } } },
+          client: { select: { firstName: true, lastName: true } },
+          policy: { select: { product: { select: { name: true } } } } },
       }),
       prisma.welcomePack.count(),
     ]);
+    const successAudits = await prisma.auditLog.findMany({
+      where: { entity: "WelcomePack", action: { in: ["WHATSAPP_SEND_SUCCESS", "SEND_WHATSAPP"] },
+        entityId: { in: docs.map((d) => String(d.id)) } },
+      select: { entityId: true },
+    });
+    const verified = new Set(successAudits.map((a) => a.entityId));
     const rows = (docs as any[]).map((d) => ({
       id: d.id,
       clientId: d.clientId,
       clientName: d.client ? `${d.client.firstName} ${d.client.lastName}` : "Unknown",
       productId: 0,
-      productName: "Unknown",
-      status: d.status?.toLowerCase() ?? "sent",
+      productName: d.policy?.product?.name ?? "Unknown",
+      status: d.status?.toLowerCase() ?? "generated",
+      deliveryUnverified: d.status === "SENT" && !verified.has(String(d.id)),
+      source: "native",
       sentAt: d.sentAt, viewedAt: d.viewedAt, signedAt: d.signedAt,
       downloadUrl: null, createdAt: d.createdAt,
     }));
@@ -419,10 +399,47 @@ router.get("/welcome-pack", async (req: AuthRequest, res: Response) => {
   }
 });
 
+router.get("/welcome-pack/readiness", (req: AuthRequest, res: Response) => {
+  if (!requireBackOffice(req, res)) return;
+  res.json({ success: true, data: { whatsappConfigured: getUltraMsgStatus().configured } });
+});
+
+router.get("/welcome-pack/eligible-policies", async (req: AuthRequest, res: Response) => {
+  if (!requireBackOffice(req, res)) return;
+  const clientId = parseId(req.query.clientId);
+  if (clientId === null) {
+    res.status(400).json({ success: false, error: "A valid client ID is required." });
+    return;
+  }
+  try {
+    const policies = await prisma.policy.findMany({
+      where: { clientId, welcomePacks: { none: {} } },
+      select: { id: true, policyNumber: true },
+      orderBy: { id: "desc" },
+      take: 100,
+    });
+    res.json({ success: true, data: policies });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error instanceof Error ? error.message : "Could not load policies." });
+  }
+});
+
+// Operator-run, bounded preparation. Autoscale instances do not schedule this route.
+router.post("/welcome-pack/prepare-daily", async (req: AuthRequest, res: Response) => {
+  if (!requireBackOffice(req, res)) return;
+  try {
+    const result = await prepareDailyWelcomePacks(50, prisma, String(req.ambassador!.id));
+    res.json({ success: true, data: result });
+  } catch (error) {
+    res.status(500).json({ success: false, error: error instanceof Error ? error.message : "Preparation failed." });
+  }
+});
+
 // ─── POST /api/documents/welcome-pack ──────────────────────────────────────
 
 router.post("/welcome-pack", async (req: AuthRequest, res: Response) => {
   try {
+    if (!requireBackOffice(req, res)) return;
     const validation = createWelcomePackSchema.safeParse(req.body);
 
     if (!validation.success) {
@@ -458,40 +475,14 @@ router.post("/welcome-pack", async (req: AuthRequest, res: Response) => {
       return;
     }
 
-    const welcomePack = await prisma.welcomePack.create({
-      data: {
-        clientId,
-        policyId,
-        type: type || "HTML",
-        templateName: templateName || "default",
-        sentAt: new Date(),
-        status: "SENT",
-      },
-      include: {
-        client: { select: { id: true, firstName: true, lastName: true } },
-        policy: {
-          select: {
-            id: true,
-            policyNumber: true,
-            product: { select: { id: true, name: true } },
-          },
-        },
-      },
-    });
-
-    await prisma.auditLog.create({
-      data: {
-        userId: String(req.ambassador!.id),
-        action: "CREATE",
-        entity: "WelcomePack",
-        entityId: String(welcomePack.id),
-        details: { clientId, policyId, templateName },
-        ipAddress: req.ip ?? null,
-      },
-    });
+    const welcomePack = await prepareWelcomePack(policyId, clientId, templateName || "default", type || "HTML", String(req.ambassador!.id), req.ip);
 
     res.status(201).json({ success: true, data: welcomePack });
   } catch (error) {
+    if (error instanceof WelcomePackAlreadyExists) {
+      res.status(409).json({ success: false, error: error.message });
+      return;
+    }
     console.error("Generate welcome pack error:", error);
     res.status(500).json({
       success: false,
@@ -558,8 +549,9 @@ router.get("/welcome-pack/:id/pdf", async (req: AuthRequest, res: Response) => {
       return;
     }
 
-    // Try the sync source first (list serves sync IDs when tables exist), then native
-    const syncData = (await hasSyncTables()) ? await loadSyncWelcomePackData(id) : null;
+    // Native ids take priority; synced history is only used when no native pack exists.
+    const nativePack = await prisma.welcomePack.findUnique({ where: { id }, select: { id: true } });
+    const syncData = (req.query.source === "sync" || !nativePack) && (await hasSyncTables()) ? await loadSyncWelcomePackData(id) : null;
     if (syncData) {
       const doc = startPdf(
         res,
@@ -975,81 +967,66 @@ router.post("/welcome-pack/:id/send-whatsapp", async (req: AuthRequest, res: Res
     if (!requireBackOffice(req, res)) return;
     const id = parseId(req.params.id);
     if (id === null) {
-      await recordWhatsAppSend(req, "WelcomePack", String(req.params.id ?? ""), 0, "", false, "Invalid welcome pack ID.");
       res.status(400).json({ success: false, error: "Invalid welcome pack ID." });
       return;
     }
-
-    // The list endpoint serves sync IDs when sync tables exist, so try the
-    // sync source first, then fall back to a native record with that ID.
-    const syncData = (await hasSyncTables()) ? await loadSyncWelcomePackData(id) : null;
-    if (syncData) {
-      if (!syncData.phone) {
-        await recordWhatsAppSend(req, "SyncWelcomePack", id, 0, "", false, "No cellphone number on record for this welcome pack.");
-        res.status(400).json({ success: false, error: "This welcome pack has no cellphone number on record." });
-        return;
-      }
-      const { doc, done } = startPdfBuffer({ title: "Welcome Pack — New Client", reference: syncData.idNumber ?? undefined });
-      renderSyncWelcomePackPdf(doc, syncData);
-      finishPdf(doc);
-      const pdf = await done;
-
-      const result = await sendUltraMsgDocument(
-        syncData.phone,
-        `WelcomePack_${safeFilePart(syncData.lastName ?? String(id))}.pdf`,
-        pdf,
-        `Hi ${syncData.firstName ?? "there"}, please find your Lifesaver welcome pack attached.`
-      );
-
-      await recordWhatsAppSend(req, "SyncWelcomePack", id, 0, syncData.phone, result.sent, result.error);
-
-      if (!result.sent) {
-        res.status(result.configured ? 502 : 503).json({ success: false, error: result.error ?? "WhatsApp send failed." });
-        return;
-      }
-      res.json({ success: true, data: { sent: true, phone: result.phone } });
+    if (req.body?.confirm !== true) {
+      res.status(400).json({ success: false, error: "Explicit send confirmation is required." });
       return;
     }
-
+    const pack = await prisma.welcomePack.findUnique({ where: { id } });
+    if (!pack) {
+      res.status(404).json({ success: false, error: "Native welcome pack not found. Historical synced records cannot be resent from this action." });
+      return;
+    }
+    if (pack.status !== "GENERATED" || pack.sentAt) {
+      res.status(409).json({ success: false, error: "This pack has already been attempted or sent. Do not retry without reconciling the gateway and audit trail." });
+      return;
+    }
+    if (!getUltraMsgStatus().configured) {
+      res.status(503).json({ success: false, error: "WhatsApp gateway is not configured. No send attempted." });
+      return;
+    }
     const data = await loadWelcomePackPdfData(id);
     if (!data) {
-      await recordWhatsAppSend(req, "WelcomePack", id, 0, "", false, "Welcome pack not found.");
       res.status(404).json({ success: false, error: "Welcome pack not found." });
       return;
     }
     if (!data.client.cellphone) {
-      await recordWhatsAppSend(req, "WelcomePack", id, data.client.id, "", false, "No cellphone number on record.");
       res.status(400).json({ success: false, error: "This client has no cellphone number on record." });
       return;
     }
 
-    const { doc, done } = startPdfBuffer({ title: "Welcome Pack — New Client", reference: data.policy.policyNumber });
-    renderWelcomePackPdf(doc, data);
-    finishPdf(doc);
-    const pdf = await done;
-
-    const result = await sendUltraMsgDocument(
-      data.client.cellphone,
-      `WelcomePack_${safeFilePart(data.policy.policyNumber)}.pdf`,
-      pdf,
-      `Hi ${data.client.firstName}, please find your Lifesaver welcome pack for policy ${data.policy.policyNumber} attached.`
-    );
-
-    await recordWhatsAppSend(req, "WelcomePack", id, data.client.id, data.client.cellphone, result.sent, result.error);
+    if (!(await claimWelcomePackSend(id, String(req.ambassador!.id)))) {
+      res.status(409).json({ success: false, error: "A send attempt is already in progress or previously completed. Reconcile before retrying." });
+      return;
+    }
+    let result: { sent: boolean; configured: boolean; phone: string; error?: string };
+    try {
+      const { doc, done } = startPdfBuffer({ title: "Welcome Pack — New Client", reference: data.policy.policyNumber });
+      renderWelcomePackPdf(doc, data);
+      finishPdf(doc);
+      const pdf = await done;
+      result = await sendConfirmedDocument(
+        data.client.cellphone,
+        `WelcomePack_${safeFilePart(data.policy.policyNumber)}.pdf`,
+        pdf,
+        `Hi ${data.client.firstName}, please find your Lifesaver welcome pack for policy ${data.policy.policyNumber} attached.`
+      );
+    } catch (error) {
+      result = { sent: false, configured: true, phone: data.client.cellphone,
+        error: error instanceof Error ? error.message : "PDF preparation or gateway failed." };
+    }
+    await finishWelcomePackSend(id, String(req.ambassador!.id), data.client.id, result.phone, result);
 
     if (!result.sent) {
       res.status(result.configured ? 502 : 503).json({ success: false, error: result.error ?? "WhatsApp send failed." });
       return;
     }
-
-    // Mark the pack as sent now
-    await prisma.welcomePack.update({ where: { id }, data: { status: "SENT", sentAt: new Date() } });
-
-    res.json({ success: true, data: { sent: true, phone: result.phone } });
+    res.json({ success: true, data: { sent: true, phone: result.phone, message: "Provider accepted the document; delivery is not confirmed." } });
   } catch (error) {
     console.error("Welcome pack WhatsApp send error:", error);
-    await recordWhatsAppSend(req, "WelcomePack", String(req.params.id ?? ""), 0, "", false, "Unexpected server error.");
-    if (!res.headersSent) res.status(500).json({ success: false, error: "An unexpected error occurred." });
+    if (!res.headersSent) res.status(500).json({ success: false, error: "Send outcome could not be confirmed. Check the gateway and audit trail before any retry." });
   }
 });
 
@@ -1104,42 +1081,31 @@ router.post("/premium-increase/:id/send-whatsapp", async (req: AuthRequest, res:
       return;
     }
 
-    const change = await prisma.premiumChange.findUnique({
-      where: { id },
-      include: { policy: { include: { client: true, product: true } } },
-    });
-    if (!change) {
-      await recordWhatsAppSend(req, "PremiumChange", id, 0, "", false, "Premium change not found.");
-      res.status(404).json({ success: false, error: "Premium change not found." });
+    // Native notices must use the same persistent claim as policy approval/retry.
+    // The legacy document endpoint cannot bypass approval or resend an accepted notice.
+    if (req.ambassador?.role !== "ADMIN") {
+      res.status(403).json({ success: false, error: "Admin access required for native policy notices." });
       return;
     }
-    const client = change.policy.client;
-    if (!client.cellphone) {
-      await recordWhatsAppSend(req, "PremiumChange", id, client.id, "", false, "No cellphone number on record.");
-      res.status(400).json({ success: false, error: "This client has no cellphone number on record." });
+    if (req.body?.confirmNotice !== true) {
+      res.status(400).json({ success: false, error: "Explicit native policy notice confirmation required." });
       return;
     }
-
-    const { doc, done } = startPdfBuffer({ title: "Premium Adjustment Notice", reference: change.policy.policyNumber });
-    renderPremiumIncreasePdf(doc, change);
-    finishPdf(doc);
-    const pdf = await done;
-
-    const result = await sendUltraMsgDocument(
-      client.cellphone,
-      `PremiumIncrease_${safeFilePart(change.policy.policyNumber)}.pdf`,
-      pdf,
-      `Hi ${client.firstName}, please find an important notice about the premium on your policy ${change.policy.policyNumber} attached.`
-    );
-
-    await recordWhatsAppSend(req, "PremiumChange", id, client.id, client.cellphone, result.sent, result.error);
-
-    if (!result.sent) {
-      res.status(result.configured ? 502 : 503).json({ success: false, error: result.error ?? "WhatsApp send failed." });
-      return;
+    try {
+      const notice = await dispatchPremiumNotice(prisma, id);
+      res.json({ success: true, data: {
+        sent: notice.noticeStatus === "ACCEPTED",
+        noticeStatus: notice.noticeStatus,
+        noticeError: notice.noticeError,
+        noticeProviderId: notice.noticeProviderId,
+      } });
+    } catch (error) {
+      if (error instanceof PremiumPolicyError) {
+        res.status(error.statusCode).json({ success: false, error: error.message });
+        return;
+      }
+      throw error;
     }
-
-    res.json({ success: true, data: { sent: true, phone: result.phone } });
   } catch (error) {
     console.error("Premium increase WhatsApp send error:", error);
     await recordWhatsAppSend(req, "PremiumChange", String(req.params.id ?? ""), 0, "", false, "Unexpected server error.");
@@ -1151,6 +1117,10 @@ router.post("/premium-increase/:id/send-whatsapp", async (req: AuthRequest, res:
 router.post("/interim-comms/send-whatsapp", async (req: AuthRequest, res: Response) => {
   try {
     if (!requireBackOffice(req, res)) return;
+    if (req.body?.confirm !== true) {
+      res.status(400).json({ success: false, error: "Explicit send confirmation is required." });
+      return;
+    }
     const { clientId: rawClientId, subject: rawSubject, body: rawBody } = req.body ?? {};
 
     const clientId = parseId(rawClientId);
@@ -1186,7 +1156,7 @@ router.post("/interim-comms/send-whatsapp", async (req: AuthRequest, res: Respon
       finishPdf(doc);
       const pdf = await done;
 
-      const result = await sendUltraMsgDocument(
+      const result = await sendConfirmedDocument(
         syncClient.cellphone,
         `InterimComms_${safeFilePart(syncClient.lastName ?? String(clientId))}_${clientId}.pdf`,
         pdf,
@@ -1230,7 +1200,7 @@ router.post("/interim-comms/send-whatsapp", async (req: AuthRequest, res: Respon
     finishPdf(doc);
     const pdf = await done;
 
-    const result = await sendUltraMsgDocument(
+    const result = await sendConfirmedDocument(
       client.cellphone,
       `InterimComms_${safeFilePart(client.lastName)}_${client.id}.pdf`,
       pdf,

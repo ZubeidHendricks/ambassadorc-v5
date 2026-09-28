@@ -7,10 +7,9 @@ import {
   getProducts,
   createProduct,
   updateProduct,
-  requestPremiumChange,
+  updateCatalogueTierPremium,
   type Product,
   type CreateProductPayload,
-  type RequestPremiumChangePayload,
   type PaginationInfo,
 } from '@/lib/api'
 
@@ -70,7 +69,6 @@ export default function Products({ embedded = false, onSaved }: { embedded?: boo
     currentAmount: number
   } | null>(null)
   const [newPremium, setNewPremium] = useState(0)
-  const [effectiveDate, setEffectiveDate] = useState('')
 
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -150,26 +148,26 @@ export default function Products({ embedded = false, onSaved }: { embedded?: boo
   ) => {
     setSelectedTier({ productId, tierId, tierName, currentAmount })
     setNewPremium(currentAmount)
-    setEffectiveDate('')
+    setError(null)
     setPremiumModal(true)
   }
 
   const handlePremiumSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!selectedTier) return
+    if (!Number.isFinite(newPremium) || newPremium <= 0) {
+      setError('Enter a premium greater than zero.')
+      return
+    }
     setSaving(true)
+    setError(null)
     try {
-      const payload: RequestPremiumChangePayload = {
-        productId: selectedTier.productId,
-        tierId: selectedTier.tierId,
-        newAmount: newPremium,
-        effectiveDate,
-      }
-      await requestPremiumChange(payload)
+      await updateCatalogueTierPremium(selectedTier.tierId, newPremium)
+      await loadProducts()
       setPremiumModal(false)
       onSaved?.()
-    } catch {
-      // handle
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the catalogue tier rate.')
     } finally {
       setSaving(false)
     }
@@ -460,8 +458,8 @@ export default function Products({ embedded = false, onSaved }: { embedded?: boo
       <Modal
         open={premiumModal}
         onOpenChange={setPremiumModal}
-        title="Adjust Premium"
-        description={selectedTier ? `Adjusting premium for ${selectedTier.tierName} tier.` : ''}
+        title="Update Catalogue Tier Rate"
+        description={selectedTier ? `Update the catalogue rate for ${selectedTier.tierName}. Existing client premiums will not change.` : ''}
       >
         {selectedTier && (
           <form onSubmit={handlePremiumSubmit} className="space-y-5">
@@ -481,7 +479,9 @@ export default function Products({ embedded = false, onSaved }: { embedded?: boo
               <div className="mt-2 flex items-center gap-3">
                 <input
                   type="number"
-                  min={0}
+                  min={0.01}
+                  step={0.01}
+                  required
                   value={newPremium}
                   onChange={(e) => setNewPremium(Number(e.target.value))}
                   className="w-28 rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
@@ -494,25 +494,16 @@ export default function Products({ embedded = false, onSaved }: { embedded?: boo
                 <span className="text-xs text-gray-400">from R{selectedTier.currentAmount}</span>
               </div>
             </div>
-            <div>
-              <label className="mb-1 block text-sm font-medium text-gray-700">Effective Date</label>
-              <input
-                type="date"
-                required
-                value={effectiveDate}
-                onChange={(e) => setEffectiveDate(e.target.value)}
-                className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
-              />
-            </div>
             <div className="rounded-lg bg-amber-50 p-3">
               <p className="text-sm text-amber-700">
-                This change will be submitted for approval and may affect active policies on this tier.
+                Saving updates this catalogue tier immediately. To change an existing client's premium and generate a notice, use the policy-specific change section in Premium Rates.
               </p>
             </div>
+            {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
             <div className="flex justify-end gap-3 pt-2">
               <Button type="button" variant="ghost" onClick={() => setPremiumModal(false)}>Cancel</Button>
               <Button type="submit" disabled={saving || newPremium === selectedTier.currentAmount}>
-                {saving ? 'Submitting...' : 'Submit Change'}
+                {saving ? 'Saving...' : 'Save Catalogue Rate'}
               </Button>
             </div>
           </form>

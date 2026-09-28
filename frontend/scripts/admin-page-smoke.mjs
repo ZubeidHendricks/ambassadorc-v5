@@ -71,6 +71,24 @@ async function checkReportsDownloadControls(token) {
   try {
     await page.route('**/api/reports/operations/**', async (route) => {
       const url = new URL(route.request().url())
+      if (url.pathname.endsWith('/monthly-premium/preview')) {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            success: true,
+            data: {
+              year: Number(url.searchParams.get('year')),
+              month: url.searchParams.has('month') ? Number(url.searchParams.get('month')) : null,
+              generatedAt: new Date().toISOString(),
+              source: 'Native sales capture (createdAt); excludes historical register promotions',
+              unavailable: 'Banked revenue and collection outcomes are unavailable without verified provider settlement.',
+              rows: [],
+            },
+          }),
+        })
+        return
+      }
       if (url.pathname.endsWith('/global-book/preview')) {
         const year = Number(url.searchParams.get('year'))
         const month = url.searchParams.get('month')

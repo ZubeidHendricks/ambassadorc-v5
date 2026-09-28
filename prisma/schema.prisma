@@ -137,6 +137,9 @@ enum WelcomePackType {
 }
 
 enum WelcomePackStatus {
+  GENERATED
+  QUEUED
+  FAILED
   SENT
   VIEWED
   SIGNED
@@ -682,7 +685,7 @@ model WelcomePack {
   policyId     Int
   type         WelcomePackType
   templateName String            @db.VarChar(200)
-  status       WelcomePackStatus @default(SENT)
+  status       WelcomePackStatus @default(GENERATED)
   sentAt       DateTime?
   viewedAt     DateTime?
   signedAt     DateTime?
@@ -802,6 +805,11 @@ model PremiumChange {
   approvedBy    String?             @db.VarChar(200)
   status        PremiumChangeStatus @default(PENDING)
   createdAt     DateTime            @default(now())
+  // ACCEPTED means the gateway accepted the request, not delivery to the client.
+  noticeStatus  String              @default("NOT_SENT") @db.VarChar(24)
+  noticeProviderId String?           @db.VarChar(200)
+  noticeError   String?             @db.VarChar(300)
+  noticeAttemptedAt DateTime?
 
   policy Policy @relation(fields: [policyId], references: [id], onDelete: Restrict)
 
@@ -1266,6 +1274,7 @@ model HistoricalRegisterRow {
   createdAt            DateTime @default(now())
 
   registerImport HistoricalRegisterImport @relation(fields: [importId], references: [id], onDelete: Cascade)
+  verifiedCorrection HistoricalRegisterCorrection?
 
   @@unique([importId, sourceSheet, sourceRowNumber])
   @@index([importId, sourceSheet, sourceRowNumber])
@@ -1274,4 +1283,24 @@ model HistoricalRegisterRow {
   @@index([persalNumber])
   @@index([productType])
   @@map("historical_register_rows")
+}
+
+/// Administrator-verified facts that supplement, but never replace, an
+/// immutable historical register row.
+model HistoricalRegisterCorrection {
+  id              Int      @id @default(autoincrement())
+  sourceRowId     Int      @unique
+  salesAgent      String?  @db.VarChar(255)
+  identityType    String?  @db.VarChar(20)
+  confirmedStatus String?  @db.VarChar(20)
+  note            String?  @db.Text
+  verifiedBy      Int
+  verifiedAt      DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  sourceRow HistoricalRegisterRow @relation(fields: [sourceRowId], references: [id], onDelete: Restrict)
+
+  @@index([identityType])
+  @@index([confirmedStatus])
+  @@map("historical_register_corrections")
 }

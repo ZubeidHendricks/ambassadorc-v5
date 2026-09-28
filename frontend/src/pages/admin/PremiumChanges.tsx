@@ -11,8 +11,9 @@ import {
 } from '@/lib/api'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import Products from './Products'
+import PolicyPremiumPanel from './PolicyPremiumPanel'
 
-const STORAGE_KEY = 'foxbill_product_links'
+const STORAGE_KEY = 'cortex_product_links'
 
 type WorksheetProduct = { productName: string; currentPremium: number }
 type PremiumDraft = { premium: string; effectiveDate: string; status: string; error: string }
@@ -60,7 +61,7 @@ function productAutoMatch(product: Product, worksheetProduct: WorksheetProduct) 
 export default function PremiumChanges() {
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedTab = searchParams.get('tab')
-  const activeTab = requestedTab === 'products' || requestedTab === 'letters' ? requestedTab : 'rates'
+  const activeTab = requestedTab === 'products' || requestedTab === 'letters' || requestedTab === 'policies' ? requestedTab : 'rates'
   const [products, setProducts] = useState<Product[]>([])
   const [drafts, setDrafts] = useState<Record<string, PremiumDraft>>(createInitialDrafts)
   const [loadingProducts, setLoadingProducts] = useState(true)
@@ -269,10 +270,10 @@ export default function PremiumChanges() {
                 <TrendingUp className="h-6 w-6" aria-hidden="true" />
               </div>
               <div>
-                <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#3971ad]">Foxbill workspace</p>
+                <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#3971ad]">CORTEX workspace</p>
                 <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#182b44]">Premium Rates</h1>
                 <p className="mt-1 max-w-2xl text-sm leading-6 text-slate-600">
-                  Manage products, maintain live rates, and prepare customer premium increase letters in one workspace.
+                  Manage catalogue rates separately from individual policy premiums and customer notices.
                 </p>
               </div>
             </div>
@@ -292,6 +293,9 @@ export default function PremiumChanges() {
             <TabsTrigger value="products" className="data-[state=active]:bg-white data-[state=active]:text-[#185ca8]">
               Products
             </TabsTrigger>
+            <TabsTrigger value="policies" className="data-[state=active]:bg-white data-[state=active]:text-[#185ca8]">
+              Policy premiums
+            </TabsTrigger>
             <TabsTrigger value="letters" className="data-[state=active]:bg-white data-[state=active]:text-[#185ca8]">
               Customer letters
               {changes.length > 0 && (
@@ -306,8 +310,8 @@ export default function PremiumChanges() {
             <div className="flex flex-col gap-3 rounded-xl border border-[#cddceb] bg-[#eff6fd] px-4 py-3 text-sm text-[#355879] sm:flex-row sm:items-center">
               <Info className="h-4 w-4 shrink-0 text-[#3475b9]" aria-hidden="true" />
               <p>
-                <strong className="font-semibold text-[#254b70]">Rate updates save immediately.</strong>{' '}
-                The selected date is included on letters; it does not schedule the database update.
+                <strong className="font-semibold text-[#254b70]">Catalogue product price updates save immediately.</strong>{' '}
+                They do not update any policy premium. The date on catalogue letters does not schedule a policy change; use Policy premiums for a specific client policy.
               </p>
             </div>
             {productsError ? (
@@ -331,6 +335,10 @@ export default function PremiumChanges() {
 
           <TabsContent value="products" className="m-0 focus-visible:outline-none">
             <Products embedded onSaved={() => { void loadProducts(); void loadChanges() }} />
+          </TabsContent>
+
+          <TabsContent value="policies" className="m-0 focus-visible:outline-none">
+            <PolicyPremiumPanel changes={changes} refresh={loadChanges} />
           </TabsContent>
 
           <TabsContent value="letters" className="m-0 space-y-4 focus-visible:outline-none">
@@ -585,7 +593,7 @@ function LettersTable({ changes, letterBusyId, waBusyId, onDownload, onWhatsApp 
                   <ChevronRight className="mx-1 inline h-3.5 w-3.5 text-[#6492bd]" />
                   {money(Number(change.newAmount))}
                   <br />
-                  Letter date: {change.effectiveDate ? new Date(change.effectiveDate).toLocaleDateString('en-ZA') : '—'}
+                      Effective date: {change.effectiveDate ? new Date(change.effectiveDate).toLocaleDateString('en-ZA') : '—'}
                   <span className="mx-1 text-slate-300">|</span>
                   {change.status}
                 </td>
@@ -603,11 +611,11 @@ function LettersTable({ changes, letterBusyId, waBusyId, onDownload, onWhatsApp 
                     <button
                       type="button"
                       onClick={() => onWhatsApp(change)}
-                      disabled={waBusyId === change.id}
+                      disabled={waBusyId === change.id || change.source === 'native'}
                       className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#b9d9c8] bg-[#f4fbf7] px-3 text-xs font-semibold text-[#28704d] hover:bg-[#e8f6ee] disabled:opacity-45"
                     >
                       <MessageCircle className="h-3.5 w-3.5" />
-                      {waBusyId === change.id ? 'Sending' : 'WhatsApp'}
+                      {change.source === 'native' ? 'Use policy notice status' : waBusyId === change.id ? 'Sending' : 'WhatsApp'}
                     </button>
                   </div>
                 </td>

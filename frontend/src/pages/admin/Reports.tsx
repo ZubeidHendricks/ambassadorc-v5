@@ -12,6 +12,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { FileDown, Users, CheckCircle2, FileSpreadsheet, BarChart3, BookOpen, Gauge } from 'lucide-react'
 import GlobalBookReport from './GlobalBookReport'
+import MonthlyPremiumReport from './MonthlyPremiumReport'
 
 const reportTabs = [
   { value: 'export-status', label: 'Export Status', icon: Gauge },
@@ -19,73 +20,6 @@ const reportTabs = [
   { value: 'global-book', label: 'Global Book', icon: BookOpen },
   { value: 'activation-ledger', label: 'Activation Ledger', icon: FileSpreadsheet },
 ] as const
-
-const monthlyPremiumRows = [
-  {
-    productName: 'Lifesaver 24 Basic',
-    premiumAmount: 259,
-    exportedSales: 400,
-    debitOrder: 150,
-    debitSuccessful: 130,
-    debitRevenue: 33670,
-    debitFailed: 20,
-    debitLostRevenue: 5180,
-    persal: 250,
-    persalSuccessful: 230,
-    persalRevenue: 59570,
-    persalFailed: 20,
-    persalLostRevenue: 5180,
-  },
-  {
-    productName: 'Lifesaver 24 Plus',
-    premiumAmount: 349,
-    exportedSales: 5,
-    debitOrder: 1,
-    debitSuccessful: 1,
-    debitRevenue: 349,
-    debitFailed: 0,
-    debitLostRevenue: 0,
-    persal: 4,
-    persalSuccessful: 4,
-    persalRevenue: 1396,
-    persalFailed: 0,
-    persalLostRevenue: 0,
-  },
-  {
-    productName: 'Lifesaver legal Basic',
-    premiumAmount: 179,
-    exportedSales: 65,
-    debitOrder: 40,
-    debitSuccessful: 35,
-    debitRevenue: 6265,
-    debitFailed: 5,
-    debitLostRevenue: 895,
-    persal: 25,
-    persalSuccessful: 20,
-    persalRevenue: 3580,
-    persalFailed: 5,
-    persalLostRevenue: 895,
-  },
-  {
-    productName: 'Lifesaver legal Plus',
-    premiumAmount: 299,
-    exportedSales: 1,
-    debitOrder: 0,
-    debitSuccessful: 0,
-    debitRevenue: 0,
-    debitFailed: 0,
-    debitLostRevenue: 0,
-    persal: 1,
-    persalSuccessful: 1,
-    persalRevenue: 299,
-    persalFailed: 0,
-    persalLostRevenue: 0,
-  },
-]
-
-function formatWorksheetNumber(value: number) {
-  return value === 0 ? '' : value.toLocaleString('en-US', { maximumFractionDigits: 0 })
-}
 
 export default function Reports() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -118,24 +52,6 @@ export default function Reports() {
   const selectedPeriodLabel = reportMonth
     ? `${monthOptions.find((month) => month.value === reportMonth)?.label} ${reportYear}`
     : `Full year ${reportYear}`
-  const monthlyPremiumTotals = monthlyPremiumRows.reduce(
-    (totals, row) => ({
-      exportedSales: totals.exportedSales + row.exportedSales,
-      debitRevenue: totals.debitRevenue + row.debitRevenue,
-      debitLostRevenue: totals.debitLostRevenue + row.debitLostRevenue,
-      persalRevenue: totals.persalRevenue + row.persalRevenue,
-      persalLostRevenue: totals.persalLostRevenue + row.persalLostRevenue,
-    }),
-    {
-      exportedSales: 0,
-      debitRevenue: 0,
-      debitLostRevenue: 0,
-      persalRevenue: 0,
-      persalLostRevenue: 0,
-    }
-  )
-  const totalBankedRevenue = monthlyPremiumTotals.debitRevenue + monthlyPremiumTotals.persalRevenue
-  const totalLostRevenue = monthlyPremiumTotals.debitLostRevenue + monthlyPremiumTotals.persalLostRevenue
   async function handleDownload() {
     setDownloading(true)
     setDownloadError('')
@@ -285,8 +201,9 @@ export default function Reports() {
             <CardDescription>
               {activeTab === 'global-book'
                 ? `Read-only reporting from imported historical LifeSaver registers for ${selectedPeriodLabel}.`
-                : <>Download an Excel workbook using live operations data for {selectedPeriodLabel}.
-                  Workbook previews show illustrative layout values, not live totals.</>}
+                : activeTab === 'monthly-premium'
+                  ? `Native sales capture for ${selectedPeriodLabel}; collection outcomes unavailable without verified settlement evidence.`
+                  : `Download the Export Status workbook for ${selectedPeriodLabel}.`}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -300,81 +217,11 @@ export default function Reports() {
             </TabsContent>
 
             <TabsContent className="min-w-0" value="monthly-premium">
-            <p className="mb-3 text-sm text-gray-500">Scroll inside the table to view all columns.</p>
-            <div id="monthly-premium-preview" className="mb-6 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-              <div className="border-b border-gray-200 bg-gray-50 px-6 py-4">
-                <p className="text-xs font-semibold uppercase tracking-[0.25em] text-primary">Monthly Premium Page</p>
-                <h3 className="mt-1 text-lg font-bold text-gray-900">Monthly Premium</h3>
-                <p className="mt-1 text-sm text-gray-500">Exported sales, Debit Order banked revenue, Persal banked revenue, failed counts, and lost revenue.</p>
-              </div>
-              <div role="region" aria-label="Monthly Premium table" tabIndex={0} className="max-w-full overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
-                <table className="min-w-[1200px] w-full border-collapse text-sm">
-                  <thead className="bg-gray-50 text-xs font-bold uppercase tracking-wide text-gray-600">
-                    <tr>
-                      <th className="border-b border-gray-200 px-4 py-3 text-left">Product</th>
-                      <th className="border-b border-gray-200 px-4 py-3 text-right">Prem</th>
-                      <th className="border-b border-gray-200 px-4 py-3 text-right">Exported Sales</th>
-                      <th className="border-b border-gray-200 px-4 py-3 text-right">Debit Order</th>
-                      <th className="border-b border-gray-200 px-4 py-3 text-right">Successful</th>
-                      <th className="border-b border-gray-200 px-4 py-3 text-right">Banked Revenue</th>
-                      <th className="border-b border-gray-200 px-4 py-3 text-right">Failed</th>
-                      <th className="border-b border-gray-200 px-4 py-3 text-right">Lost Revenue</th>
-                      <th className="border-b border-gray-200 px-4 py-3 text-right">Persal</th>
-                      <th className="border-b border-gray-200 px-4 py-3 text-right">Successful</th>
-                      <th className="border-b border-gray-200 px-4 py-3 text-right">Banked Revenue</th>
-                      <th className="border-b border-gray-200 px-4 py-3 text-right">Failed</th>
-                      <th className="border-b border-gray-200 px-4 py-3 text-right">Lost Revenue</th>
-                      <th className="border-b border-gray-200 px-4 py-3 text-right">Total Banked</th>
-                      <th className="border-b border-gray-200 px-4 py-3 text-right">Total Lost</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {monthlyPremiumRows.map((row) => (
-                      <tr key={row.productName} className="border-b border-gray-100 hover:bg-gray-50">
-                        <td className="px-4 py-3 font-medium text-gray-900">{row.productName}</td>
-                        <td className="px-4 py-3 text-right text-gray-700">{formatWorksheetNumber(row.premiumAmount)}</td>
-                        <td className="px-4 py-3 text-right text-gray-700">{formatWorksheetNumber(row.exportedSales)}</td>
-                        <td className="px-4 py-3 text-right text-gray-700">{formatWorksheetNumber(row.debitOrder)}</td>
-                        <td className="px-4 py-3 text-right text-gray-700">{formatWorksheetNumber(row.debitSuccessful)}</td>
-                        <td className="px-4 py-3 text-right text-gray-700">{formatWorksheetNumber(row.debitRevenue)}</td>
-                        <td className="px-4 py-3 text-right text-red-600">{formatWorksheetNumber(row.debitFailed)}</td>
-                        <td className="px-4 py-3 text-right text-red-600">{formatWorksheetNumber(row.debitLostRevenue)}</td>
-                        <td className="px-4 py-3 text-right text-gray-700">{formatWorksheetNumber(row.persal)}</td>
-                        <td className="px-4 py-3 text-right text-gray-700">{formatWorksheetNumber(row.persalSuccessful)}</td>
-                        <td className="px-4 py-3 text-right text-gray-700">{formatWorksheetNumber(row.persalRevenue)}</td>
-                        <td className="px-4 py-3 text-right text-red-600">{formatWorksheetNumber(row.persalFailed)}</td>
-                        <td className="px-4 py-3 text-right text-red-600">{formatWorksheetNumber(row.persalLostRevenue)}</td>
-                        <td className="px-4 py-3 text-right text-gray-700"></td>
-                        <td className="px-4 py-3 text-right text-gray-700"></td>
-                      </tr>
-                    ))}
-                    <tr className="border-t-2 border-gray-300 bg-gray-50 font-semibold text-gray-900">
-                      <td className="px-4 py-3">Actual Revenue</td>
-                      <td className="px-4 py-3 text-right"></td>
-                      <td className="px-4 py-3 text-right">{formatWorksheetNumber(monthlyPremiumTotals.exportedSales)}</td>
-                      <td className="px-4 py-3 text-right"></td>
-                      <td className="px-4 py-3 text-right"></td>
-                      <td className="px-4 py-3 text-right">{formatWorksheetNumber(monthlyPremiumTotals.debitRevenue)}</td>
-                      <td className="px-4 py-3 text-right"></td>
-                      <td className="px-4 py-3 text-right text-red-600">{formatWorksheetNumber(monthlyPremiumTotals.debitLostRevenue)}</td>
-                      <td className="px-4 py-3 text-right"></td>
-                      <td className="px-4 py-3 text-right"></td>
-                      <td className="px-4 py-3 text-right">{formatWorksheetNumber(monthlyPremiumTotals.persalRevenue)}</td>
-                      <td className="px-4 py-3 text-right"></td>
-                      <td className="px-4 py-3 text-right text-red-600">{formatWorksheetNumber(monthlyPremiumTotals.persalLostRevenue)}</td>
-                      <td className="px-4 py-3 text-right">{formatWorksheetNumber(totalBankedRevenue)}</td>
-                      <td className="px-4 py-3 text-right text-red-600">{formatWorksheetNumber(totalLostRevenue)}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {operationsDownloadButton('monthly-premium', 'Monthly Premium')}
+              {activeTab === 'monthly-premium' && <MonthlyPremiumReport year={reportYear} month={reportMonth} />}
             </TabsContent>
 
             <TabsContent className="min-w-0" value="global-book">
-              <GlobalBookReport year={reportYear} month={reportMonth} />
+              {activeTab === 'global-book' && <GlobalBookReport year={reportYear} month={reportMonth} />}
             </TabsContent>
           </CardContent>
         </Card>

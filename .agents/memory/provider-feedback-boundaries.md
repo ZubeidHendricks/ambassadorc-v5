@@ -32,3 +32,9 @@ Historical master-register imports preserve source records separately from opera
 **Why:** The user requires all source data retained, but a sheet labelled Active and a monthly Paid cell are not sufficient authorization to create new sales, payment transactions or retrospective earnings.
 
 **How to apply:** Keep original source values and provenance accessible. Any later conversion into operational clients, policies or payment events needs explicit mapping and reconciliation; never silently activate archived records.
+
+The CORTEX naming request applies to workspace branding, not the insurer's legal identity or an assertion of statutory-notice compliance. A native policy premium update is not confirmation of a changed bank/PERSAL deduction.
+
+**Why:** The interface notes combined branding, policy changes and statutory communications, but supplied no legal notice-period rules or authorization to change collection-provider instructions.
+
+**How to apply:** Preserve legal issuer/underwriter details, avoid promising automatic deduction changes in PDFs, and keep catalogue rates, policy premiums, gateway acceptance and recipient delivery distinct. Require explicit approval before policy changes and message attempts; uncertain gateway outcomes must be reconciled rather than blindly retried.

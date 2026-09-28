@@ -45,13 +45,13 @@ export default function PipelineAnalytics({ overview = false }: { overview?: boo
     setLoading(false)
   }, [authLoading, isAdmin, overview])
   useEffect(() => { void load() }, [load])
-  const visibleSteps = overview ? steps.slice(0, 6) : steps
+  const visibleSteps = overview ? [steps[0], steps[3], steps[5]] : steps
   return (
     <div className="space-y-6 p-6 lg:p-8 animate-fade-in bg-gray-50/50 min-h-full">
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-gray-200 pb-4">
         <div><p className="text-[10px] font-bold uppercase tracking-[.2em] text-primary">LifeSaver operations workspace</p>
           <h1 className="mt-1 text-2xl font-black tracking-tight text-gray-900">{overview ? 'Operations Overview' : 'Pipeline Analytics'}</h1>
-          <p className="mt-1 text-sm text-gray-500">Native operational sales only. Stages overlap; they are not conversion rates.</p>
+          <p className="mt-1 text-sm text-gray-500">{overview ? 'Production status and output snapshot. Open Pipeline Analytics for every stage.' : 'Full native operational stage breakdown. Stages overlap; they are not conversion rates.'}</p>
         </div>
         <Button variant="outline" onClick={() => void load()} disabled={loading}><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />Refresh</Button>
       </header>
@@ -87,7 +87,7 @@ export default function PipelineAnalytics({ overview = false }: { overview?: boo
       {loading && !data && <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{Array.from({ length: 6 }).map((_, i) => <div key={i} className="h-28 animate-pulse rounded-xl bg-gray-200" />)}</div>}
       {data && <><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {visibleSteps.map(([key, label, to], index) => <Link key={key} to={to} className="group rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition hover:border-primary/50">
-          <p className="text-[10px] font-bold tracking-widest text-gray-400">STEP {index + 1}</p><p className="mt-2 text-sm font-bold text-gray-700">{label}</p><p className="mt-2 text-3xl font-black text-gray-900">{data.stages[key].toLocaleString()}</p>
+          <p className="text-[10px] font-bold tracking-widest text-gray-400">{overview ? 'SNAPSHOT' : `STEP ${index + 1}`}</p><p className="mt-2 text-sm font-bold text-gray-700">{label}</p><p className="mt-2 text-3xl font-black text-gray-900">{data.stages[key].toLocaleString()}</p>
         </Link>)}
       </div>
       <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm"><div className="flex items-center justify-between"><h2 className="text-sm font-black text-gray-900">Provider feedback position</h2><span className="text-xs text-gray-500">Updated {new Date(data.generatedAt).toLocaleString('en-ZA')}</span></div>
