@@ -40,3 +40,11 @@ The SQL callback can truncate successful result output around 1 MiB, even when t
 **Why:** A larger read returned success but truncated CSV/JSON; treating success as a complete dataset would silently omit records.
 
 **How to apply:** Bound exported pages by byte size, reject malformed/truncated output, and reconcile against exact database counts. Traverse actual primary keys; row counts do not imply contiguous IDs.
+
+## New enum values and publish transactions
+
+Avoid database defaults referencing enum values introduced by the same publish. Prefer an explicit required status on application inserts when the default is unnecessary.
+
+**Why:** Publish validation rejected adding a welcome-pack enum value and immediately using it as a default: PostgreSQL requires the enum addition to commit before that value can be used. Restoring a legacy SENT default would misrepresent document delivery.
+
+**How to apply:** Inspect both database schemas and all creation paths first. Keep Prisma and development defaults aligned; removing an unnecessary default preserves existing records but requires every writer to supply status. Recompute the publish diff to confirm no immediate use of a newly added enum remains. Do not bypass Publish with production DDL.

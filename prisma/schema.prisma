@@ -685,7 +685,8 @@ model WelcomePack {
   policyId     Int
   type         WelcomePackType
   templateName String            @db.VarChar(200)
-  status       WelcomePackStatus @default(GENERATED)
+  // Explicit on creation: do not reference a newly added enum value in a database default.
+  status       WelcomePackStatus
   sentAt       DateTime?
   viewedAt     DateTime?
   signedAt     DateTime?
