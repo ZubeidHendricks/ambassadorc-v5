@@ -49,7 +49,7 @@ export default function QualityAssurance() {
         )
       )
       if (updated.writeBack?.status) {
-        setActionMessage(`FoxPro SalesData row ${updated.writeBack.sourceId ?? id} updated successfully.`)
+        setActionMessage(`Source SalesData row ${updated.writeBack.sourceId ?? id} updated successfully.`)
       }
     } catch (error) {
       setActionError(error instanceof Error ? error.message : 'QA update failed.')
@@ -78,7 +78,7 @@ export default function QualityAssurance() {
       </div>
 
       <div className="rounded-xl border border-blue-100 bg-blue-50 p-4 text-sm text-blue-900">
-        <span className="font-semibold">FoxPro QA flow:</span> SUBMIT sends a sale to export, REPAIR keeps it in operations for correction, and CANCEL stops the sale before collection.
+        <span className="font-semibold">QA flow:</span> SUBMIT sends a sale to export, REPAIR keeps it in operations for correction, and CANCEL stops the sale before collection.
       </div>
 
       {actionError && (
@@ -184,7 +184,7 @@ export default function QualityAssurance() {
                       <StatusBadge status={item.status} />
                       {item.writeBack?.status && (
                         <p className="mt-1 text-xs text-emerald-700">
-                          FoxPro write-back {item.writeBack.status}
+                          Source write-back {item.writeBack.status}
                           {item.writeBack.sourceId ? ` for SalesData #${item.writeBack.sourceId}` : ''}.
                         </p>
                       )}

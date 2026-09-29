@@ -136,7 +136,7 @@ export const sections: NavSectionConfig[] = [
           { to: '/admin/workflows', label: 'Workflows', icon: GitBranch },
           { to: '/admin/integrations', label: 'Integrations', icon: Plug },
           { to: '/admin/sql', label: 'SQL Console', icon: Terminal },
-          { to: '/admin/sync', label: 'FoxPro Sync', icon: ArrowLeftRight },
+          { to: '/admin/sync', label: 'Source Data Sync', icon: ArrowLeftRight },
         ],
       },
       { to: '/admin/master-registers', label: 'Historical Registers', icon: Archive },

@@ -23,7 +23,7 @@ const routeTitles: Record<string, string> = {
   '/admin/sms': 'SMS Center',
   '/admin/premium-changes': 'Premium Rates',
   '/admin/sql': 'SQL Console',
-  '/admin/sync': 'FoxPro Sync',
+  '/admin/sync': 'Source Data Sync',
   '/admin/reports': 'Operations Exports',
   '/admin/export-status': 'Export & Provider Operations',
   '/admin/daily-export': 'Daily Export',
@@ -55,7 +55,7 @@ export default function Header({ onMobileMenuToggle, onDesktopMenuToggle, sideba
   const pageTitle = location.pathname === '/admin/sales'
     ? salesTabs.find(tab => tab.value === getSalesTab(location.search))!.label
     : routeTitles[location.pathname]
-      ?? (location.pathname.startsWith('/admin/leads/') ? 'Lead Journey' : 'AmbassadorC')
+      ?? (location.pathname.startsWith('/admin/leads/') ? 'Lead Journey' : 'CORTEX')
 
   if (!user) return null
 

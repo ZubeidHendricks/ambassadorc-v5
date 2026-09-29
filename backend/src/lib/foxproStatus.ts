@@ -89,7 +89,7 @@ export const FOXPRO_STATUS_DEFINITIONS: FoxProStatusDefinition[] = [
     examples: ["Unknown", "Blank status"],
     stage: "Review",
     action: "Review and map if recurring",
-    description: "Statuses that do not yet match a known FoxPro operations bucket.",
+    description: "Statuses that do not yet match a known source operations bucket.",
   },
 ];
 

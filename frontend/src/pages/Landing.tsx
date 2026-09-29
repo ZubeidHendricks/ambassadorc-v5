@@ -312,7 +312,7 @@ export default function Landing() {
               Referral operations, made accountable.
             </h2>
             <p className="relative mt-4 text-sm text-white/40 max-w-md mx-auto leading-relaxed">
-              Join South African insurance teams already using AmbassadorC to manage policies, commissions, and client relationships.
+              Use CORTEX to manage policies, commissions, and client relationships in one place.
             </p>
             <div className="relative mt-10 flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
               <Link to="/login"
@@ -336,7 +336,7 @@ export default function Landing() {
             <Logo size={22} textSize="text-xs" tone="light" />
           </div>
           <p className="text-[11px] text-white/20">
-            &copy; {new Date().getFullYear()} AmbassadorC Insurance Platform. All rights reserved.
+             &copy; {new Date().getFullYear()} CORTEX Insurance Platform. All rights reserved.
           </p>
           <div className="flex items-center gap-6 text-[11px] text-white/30">
             <a href="#platform" className="hover:text-white/60 transition-colors">Platform</a>

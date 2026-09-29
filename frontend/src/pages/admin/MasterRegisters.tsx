@@ -154,7 +154,7 @@ export default function MasterRegisters() {
                 <FileLock2 className="h-6 w-6" aria-hidden="true" />
               </div>
               <div>
-                <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#3971ad]">Foxbill archive workspace</p>
+                <p className="text-xs font-bold uppercase tracking-[0.16em] text-[#3971ad]">Document archive workspace</p>
                 <h1 className="mt-1 text-2xl font-semibold tracking-tight text-[#182b44]">Master Registers</h1>
                 <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-600">
                   Preserve encrypted LifeSaver and Legal workbooks as searchable historical evidence, separate from live insurance operations.

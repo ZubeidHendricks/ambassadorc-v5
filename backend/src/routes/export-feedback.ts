@@ -55,7 +55,7 @@ export const PIPELINE_PROVIDER_LABELS: Record<Provider, string> = {
 export const PIPELINE_NOTICES = [
   "Scope is native operational sales only; historical master-register archives and sync data are excluded.",
   "Stage counts are cumulative or current operational counts and intentionally overlap; they are not a conversion funnel.",
-  "Ready for export uses the same QA and export eligibility rules as daily file generation. A raw FoxPro status T alone is not export-ready.",
+  "Ready for export uses the same QA and export eligibility rules as daily file generation. A raw source status T alone is not export-ready.",
   "Generated files are internal call files only; generated does not mean sent to a provider.",
   "QLINK is the internal export branch; Guardrisk is its feedback source.",
 ] as const;

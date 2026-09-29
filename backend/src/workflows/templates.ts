@@ -31,7 +31,7 @@ const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         actionType: "SEND_SMS",
         config: {
           template:
-            "Welcome to AmbassadorC, {{firstName}}! Operations has created your invited ambassador account in {{province}}. Submission itself does not earn a payment. You earn R100 only after an attributed policy successfully activates, plus one R1,000 monthly bonus at 11 or more successful activations.",
+            "Welcome to CORTEX, {{firstName}}! Operations has created your invited ambassador account in {{province}}. Submission itself does not earn a payment. You earn R100 only after an attributed policy successfully activates, plus one R1,000 monthly bonus at 11 or more successful activations.",
           recipientField: "mobileNo",
           smsType: "WELCOME",
         },
@@ -93,7 +93,7 @@ const WORKFLOW_TEMPLATES: WorkflowTemplate[] = [
         actionType: "SEND_SMS",
         config: {
           template:
-            "Dear {{clientFirstName}}, your insurance application has been approved. Policy details will follow shortly. Ref: {{saleId}}. Thank you for choosing AmbassadorC.",
+            "Dear {{clientFirstName}}, your insurance application has been approved. Policy details will follow shortly. Ref: {{saleId}}. Thank you for choosing CORTEX.",
           recipientField: "clientCellphone",
           smsType: "QA_VERIFY",
         },

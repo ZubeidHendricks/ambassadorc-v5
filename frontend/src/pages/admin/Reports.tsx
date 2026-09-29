@@ -211,7 +211,7 @@ export default function Reports() {
               <div className="rounded-lg border bg-emerald-50 p-6">
                 <Gauge className="mx-auto mb-1 h-5 w-5 text-emerald-600" />
                 <p className="text-center text-sm font-semibold text-emerald-700">Export Status Workbook</p>
-                <p className="mt-2 text-center text-sm text-gray-600">FoxPro groups, raw statuses, and the status dictionary for the selected reporting period.</p>
+                <p className="mt-2 text-center text-sm text-gray-600">Source status groups, raw statuses, and the status dictionary for the selected reporting period.</p>
               </div>
               {operationsDownloadButton('export-status', 'Export Status')}
             </TabsContent>

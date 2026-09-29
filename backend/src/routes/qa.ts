@@ -309,7 +309,7 @@ router.post("/:id/verdict", async (req: AuthRequest, res: Response) => {
             ipAddress: req.ip ?? null,
           },
         });
-        res.status(502).json({ success: false, error: `FoxPro write-back failed: ${message}` });
+        res.status(502).json({ success: false, error: `Source write-back failed: ${message}` });
         return;
       }
       let localStagingUpdate: { status: string; error?: string } = { status: "success" };

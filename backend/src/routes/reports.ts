@@ -453,7 +453,7 @@ function addDictionarySheet(workbook: ExcelJS.Workbook) {
   prepareWorksheet(sheet, "FF334155");
 }
 
-function addMetadataSheet(workbook: ExcelJS.Workbook, reportName: string, dataSource: "Synced FoxPro tables" | "Native fallback tables", period?: ReportPeriod) {
+function addMetadataSheet(workbook: ExcelJS.Workbook, reportName: string, dataSource: "Synced source tables" | "Native fallback tables", period?: ReportPeriod) {
   const sheet = workbook.addWorksheet("Report Metadata");
   sheet.columns = [
     { header: "Field", key: "field", width: 28 },
@@ -464,7 +464,7 @@ function addMetadataSheet(workbook: ExcelJS.Workbook, reportName: string, dataSo
     ...(period ? [{ field: "Reporting Period", value: period.label }] : []),
     { field: "Generated At", value: new Date().toISOString() },
     { field: "Data Source", value: dataSource },
-    { field: "Fallback Note", value: dataSource === "Native fallback tables" ? "Synced FoxPro tables were unavailable, so this workbook uses native application records with reduced FoxPro granularity." : "Workbook uses synced FoxPro operational records." },
+    { field: "Fallback Note", value: dataSource === "Native fallback tables" ? "Synced source tables were unavailable, so this workbook uses native application records with reduced historical status detail." : "Workbook uses synced historical operational records." },
   ]);
   prepareWorksheet(sheet, "FF475569");
 }
@@ -545,7 +545,7 @@ router.get("/ambassador-earnings", async (req: AuthRequest, res: Response) => {
     });
 
     const workbook = new ExcelJS.Workbook();
-    workbook.creator = "AmbassadorC v5";
+    workbook.creator = "CORTEX";
     workbook.created = new Date();
 
     const summarySheet = workbook.addWorksheet("Activation Ledger");
@@ -764,7 +764,7 @@ router.get("/operations/export-status", async (req: AuthRequest, res: Response) 
   try {
     const period = parseReportPeriod(req);
     const workbook = new ExcelJS.Workbook();
-    workbook.creator = "AmbassadorC v5";
+    workbook.creator = "CORTEX";
     workbook.created = new Date();
 
     const syncAvailable = await hasSyncTables();
@@ -777,7 +777,7 @@ router.get("/operations/export-status", async (req: AuthRequest, res: Response) 
       { header: "Product", key: "productName", width: 28 },
       { header: "Premium", key: "premiumAmount", width: 14 },
       { header: "Status Group", key: "label", width: 30 },
-      { header: "FoxPro Group", key: "statusGroup", width: 24 },
+      { header: "Source Group", key: "statusGroup", width: 24 },
       { header: "Count", key: "count", width: 12 },
       { header: "Estimated Premium", key: "estimatedPremium", width: 20 },
       { header: "Next Action", key: "action", width: 44 },
@@ -807,7 +807,7 @@ router.get("/operations/export-status", async (req: AuthRequest, res: Response) 
       { header: "Agent", key: "agentName", width: 24 },
       { header: "Source", key: "source", width: 30 },
       { header: "Status", key: "label", width: 30 },
-      { header: "Raw FoxPro Status", key: "rawStatus", width: 36 },
+      { header: "Raw Source Status", key: "rawStatus", width: 36 },
       { header: "Sub Status", key: "subStatus", width: 30 },
       { header: "Last Outcome", key: "lastOutcome", width: 36 },
       { header: "Date Loaded", key: "dateLoaded", width: 18 },
@@ -824,7 +824,7 @@ router.get("/operations/export-status", async (req: AuthRequest, res: Response) 
     styleNumberColumns(detailSheet, ["premiumAmount"], moneyFormat);
 
     addDictionarySheet(workbook);
-    addMetadataSheet(workbook, "Export Status", syncAvailable ? "Synced FoxPro tables" : "Native fallback tables", period);
+    addMetadataSheet(workbook, "Export Status", syncAvailable ? "Synced source tables" : "Native fallback tables", period);
     await sendWorkbook(res, workbook, period.month ? `Export_Status_Report_${period.year}_${String(period.month).padStart(2, "0")}` : `Export_Status_Report_${period.year}`);
   } catch (error) {
     console.error("Export status report error:", error);
@@ -848,7 +848,7 @@ router.get("/operations/monthly-premium", async (req: AuthRequest, res: Response
   try {
     const period = parseReportPeriod(req);
     const workbook = new ExcelJS.Workbook();
-    workbook.creator = "AmbassadorC v5";
+    workbook.creator = "CORTEX";
     workbook.created = new Date();
     const preview = await buildMonthlyPremiumPreview(period);
 
@@ -901,7 +901,7 @@ function historicalGlobalBookError(error: unknown, fallback: string) {
 
 export function historicalGlobalBookWorkbook(report: HistoricalGlobalBookReport) {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = "AmbassadorC v5";
+  workbook.creator = "CORTEX";
   workbook.created = new Date(report.generatedAt);
   const monthColumns = report.months.map((item) => ({ header: item.key, key: item.key, width: 14 }));
 

@@ -35,6 +35,8 @@ Historical master-register imports preserve source records separately from opera
 
 The CORTEX naming request applies to workspace branding, not the insurer's legal identity or an assertion of statutory-notice compliance. A native policy premium update is not confirmation of a changed bank/PERSAL deduction.
 
+Visible platform branding should use CORTEX and Document archive workspace, not inherited FoxPro/FoxBill/AmbassadorC names. Document delivery is part of CORTEX, not a separate branded system. Keep historical provenance truthful using neutral source terminology rather than implying CORTEX originated archived records.
+
 **Why:** The interface notes combined branding, policy changes and statutory communications, but supplied no legal notice-period rules or authorization to change collection-provider instructions.
 
 **How to apply:** Preserve legal issuer/underwriter details, avoid promising automatic deduction changes in PDFs, and keep catalogue rates, policy premiums, gateway acceptance and recipient delivery distinct. Require explicit approval before policy changes and message attempts; uncertain gateway outcomes must be reconciled rather than blindly retried.

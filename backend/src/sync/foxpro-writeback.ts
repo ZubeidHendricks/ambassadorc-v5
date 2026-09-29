@@ -30,15 +30,15 @@ async function getSourceColumns(tableName: string): Promise<Set<string>> {
 
 export async function writeQaResultToFoxPro(sourceId: number, result: FoxProQaResult): Promise<FoxProQaWriteBackResult> {
   if (!Number.isInteger(sourceId) || sourceId <= 0) {
-    throw new Error("The synced QA row does not include a valid FoxPro SalesData id.");
+    throw new Error("The synced QA row does not include a valid source SalesData id.");
   }
 
   const columns = await getSourceColumns("SalesData");
   if (!columns.has("id")) {
-    throw new Error("FoxPro SalesData is missing the id column required for safe write-back.");
+    throw new Error("Source SalesData is missing the id column required for safe write-back.");
   }
   if (!columns.has("Status")) {
-    throw new Error("FoxPro SalesData is missing the Status column required for QA write-back.");
+    throw new Error("Source SalesData is missing the Status column required for QA write-back.");
   }
 
   const values = foxProQaWriteBackValues(result);
@@ -56,7 +56,7 @@ export async function writeQaResultToFoxPro(sourceId: number, result: FoxProQaRe
 
   const rowsAffected = update.rowsAffected?.[0] ?? 0;
   if (rowsAffected !== 1) {
-    throw new Error(`FoxPro write-back affected ${rowsAffected} rows; expected exactly 1.`);
+    throw new Error(`Source write-back affected ${rowsAffected} rows; expected exactly 1.`);
   }
 
   return {

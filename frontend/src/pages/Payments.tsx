@@ -56,7 +56,7 @@ export default function Payments() {
       <div className="mb-6">
         <h1 className="text-2xl font-bold text-gray-900">My Payments</h1>
         <p className="mt-1 text-sm text-gray-500">
-          Your FNB Cash Send payment history from AmbassadorC
+          Your FNB Cash Send payment history from CORTEX
         </p>
       </div>
 
