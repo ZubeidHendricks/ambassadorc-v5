@@ -10,6 +10,7 @@
 
 import { Router, Request, Response } from "express";
 import prisma from "../lib/prisma.js";
+import { assessProviderSale, providerPreflightInput } from "../services/provider-preflight";
 import { authenticate } from "../middleware/auth.js";
 import {
   qlinkService,
@@ -46,6 +47,40 @@ function requireAdmin(req: Request, res: Response): boolean {
 }
 
 // ── GET /api/integrations — List all integration configs ───────────────────
+
+// Does not export, contact providers, activate policies or send documents.
+router.post("/providers/preflight", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  const parsed = providerPreflightInput.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ success: false, error: "Supply two distinct positive integer sale IDs: netcashSaleId and qlinkSaleId." });
+  }
+  try {
+    const { netcashSaleId, qlinkSaleId } = parsed.data;
+    const [sales, configs] = await Promise.all([
+      prisma.sale.findMany({
+        where: { id: { in: [netcashSaleId, qlinkSaleId] } },
+        select: { id: true, status: true, collectionMethod: true, department: true,
+          persalNumber: true, qualityChecks: { select: { status: true } } },
+      }),
+      prisma.integrationConfig.findMany({
+        where: { name: { in: ["NETCASH", "QLINK"] } },
+        select: { name: true, status: true },
+      }),
+    ]);
+    const results = (["NETCASH", "QLINK"] as const).map(provider => {
+      const id = provider === "NETCASH" ? netcashSaleId : qlinkSaleId;
+      return assessProviderSale(provider, id, sales.find(s => s.id === id) ?? null,
+        configs.find(c => c.name === provider)?.status ?? null);
+    });
+    return res.json({ success: true, data: {
+      mode: "READ_ONLY_PREFLIGHT", checkedAt: new Date().toISOString(),
+      submissionReady: false, providerContacted: false, results,
+    } });
+  } catch {
+    return res.status(500).json({ success: false, error: "Could not check provider readiness. No submission was attempted." });
+  }
+});
 
 router.get("/", async (_req: Request, res: Response) => {
   try {
