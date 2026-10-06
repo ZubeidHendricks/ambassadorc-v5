@@ -442,3 +442,17 @@ mtime_ms = 1789754601236
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:26919ee1-38c8-46a6-81f4-60f156efec59/f58516a9-b45c-41a5-8ad9-08c0d1248a35/d849bc93-0675-4465-bddc-fb7323d41b5a"
 storage_version_token = "1789754625428800"
 content_type = "image/svg+xml"
+
+[[outputs]]
+id = "JVsyk9RSN4an1DGt4y-Ib"
+uri = "file://attached_assets/cortex-risk-and-ransomware-plan.html"
+type = "html"
+title = "Cortex Risk Register & Ransomware Response Plan"
+description = "Printable audit evidence checklist, 12 prioritised risks, proposed owners and deadlines, ransomware response steps and recovery approval gates. Unverified controls are clearly labelled."
+logical_id = "dc6e7c53-94b3-4e5e-b432-175d763b3a7c"
+content_hash = "sha256:e984435ec1c05f37901698d9ae053f7e09891638d1156918c2ad5669e366dd25"
+size = 24508
+mtime_ms = 1791319739104
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:26919ee1-38c8-46a6-81f4-60f156efec59/dc6e7c53-94b3-4e5e-b432-175d763b3a7c/2f69cb26-b9df-4973-8782-10e61c2db18d"
+storage_version_token = "1791319753869355"
+content_type = "text/html"
