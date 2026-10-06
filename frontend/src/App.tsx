@@ -27,6 +27,7 @@ import WorkflowInstance from '@/pages/admin/WorkflowInstance'
 import Documents from '@/pages/admin/Documents'
 import SmsCenter from '@/pages/admin/SmsCenter'
 import Integrations from '@/pages/admin/Integrations'
+import SecurityHandbook from '@/pages/admin/SecurityHandbook'
 import SqlQuery from '@/pages/admin/SqlQuery'
 import SyncDashboard from '@/pages/admin/SyncDashboard'
 import Reports from '@/pages/admin/Reports'
@@ -256,6 +257,14 @@ export default function App() {
           element={
             <ProtectedRoute allowedRoles={['ADMIN']}>
               <Integrations />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/admin/security-handbook"
+          element={
+            <ProtectedRoute allowedRoles={['ADMIN']}>
+              <SecurityHandbook />
             </ProtectedRoute>
           }
         />

@@ -9,6 +9,8 @@
  */
 
 import { Router, Request, Response } from "express";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import prisma from "../lib/prisma.js";
 import { assessProviderSale, providerPreflightInput } from "../services/provider-preflight";
 import { authenticate } from "../middleware/auth.js";
@@ -107,6 +109,17 @@ router.get("/", async (_req: Request, res: Response) => {
 });
 
 // ── GET /api/integrations/:name — Get specific integration detail ──────────
+
+router.get("/handbook/document", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  res.setHeader("Cache-Control", "no-store");
+  try {
+    const html = await readFile(resolve(__dirname, "../../../attached_assets/cortex-team-security-handbook.html"), "utf8");
+    return res.json({ success: true, html });
+  } catch {
+    return res.status(503).json({ success: false, error: "The security handbook is unavailable. Please contact your administrator." });
+  }
+});
 
 router.get("/:name", async (req: Request, res: Response) => {
   try {

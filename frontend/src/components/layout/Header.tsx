@@ -19,6 +19,7 @@ const routeTitles: Record<string, string> = {
   '/admin/ai-agents': 'AI Agents',
   '/admin/workflows': 'Workflows',
   '/admin/integrations': 'Integrations',
+  '/admin/security-handbook': 'Security Handbook',
   '/admin/documents': 'Documents',
   '/admin/sms': 'SMS Center',
   '/admin/premium-changes': 'Premium Rates',

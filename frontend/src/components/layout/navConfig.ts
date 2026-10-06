@@ -140,6 +140,7 @@ export const sections: NavSectionConfig[] = [
         ],
       },
       { to: '/admin/master-registers', label: 'Historical Registers', icon: Archive },
+      { to: '/admin/security-handbook', label: 'Security Handbook', icon: Shield },
     ],
   },
 ]

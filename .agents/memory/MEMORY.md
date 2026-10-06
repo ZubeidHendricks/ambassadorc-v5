@@ -9,3 +9,4 @@
 - [Register AI boundaries](register-ai-boundaries.md) — User means Grok/xAI, not Groq; no silent provider fallback. Keep identifiers local, totals exact, and cache identities separate from redacted prompts.
 - [Register month headers](register-month-headers.md) — real workbooks use Excel date-typed month headings; text-only test fixtures miss display/parser differences.
 - [Historical reporting meaning](historical-reporting-meaning.md) — Global Book should reflect imported registers without inventing provider codes, collected payments or live policy states.
+- [Team documentation](team-documentation.md) — provide a clickable app page, not only an HTML download; keep internal security procedures behind sign-in.
