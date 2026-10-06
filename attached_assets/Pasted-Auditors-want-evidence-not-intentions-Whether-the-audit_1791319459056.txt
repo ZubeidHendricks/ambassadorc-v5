@@ -1,0 +1,56 @@
+Auditors want **evidence**, not intentions. Whether the audit comes from Lifesaver, its underwriter, or a compliance review after the MIP breach, these are the things they usually ask to see.
+
+**Governance and accountability**
+
+- Who your Information Officer is (POPIA requires one) and proof they're registered with the Information Regulator.
+- Your POPIA role in writing: are you a responsible party or an operator for Lifesaver?
+- The signed agreement with Lifesaver or the insurer, including data protection and breach-reporting clauses.
+- An information security policy, even a short one, with a date and someone who owns it.
+
+**Data inventory**
+
+- What personal data you collect, why, where it's stored, who can access it and how long you keep it.
+- Copies of the privacy notice and consent wording on the landing pages and WhatsApp flow.
+- Proof that you only collect what's needed (data minimisation).
+- How you delete or archive old leads.
+
+**Access control**
+
+- A list of users and admins for every system: Facebook/Meta, WhatsApp Business, hosting, email, forms, CRM.
+- Proof that MFA is turned on (screenshots are fine).
+- How access is given and removed, especially when someone leaves.
+- Password manager use, and no shared logins.
+
+**Third parties (the MIP question)**
+
+- A register of every vendor that touches personal data.
+- Operator agreements under POPIA s21 with security and breach-notification clauses.
+- What due diligence you did on each vendor, such as security questionnaires or certifications.
+- A direct answer to whether you, or any vendor, use MIP Holdings or an affected administrator.
+
+**Technical security**
+
+- How lead data is protected: HTTPS, encryption, where backups live.
+- Patch and update practices for the site and plugins.
+- Logging: can you show who accessed data and when?
+- Proof that no credentials sit in plain text in tickets, docs or repos.
+
+**Incident response**
+
+- A written incident response plan with named roles.
+- An incident register, even an empty one, plus a record of how you checked for MIP exposure.
+- The POPIA s22 notification process and templates.
+- Ideally, evidence of a test or tabletop exercise.
+
+**Training and awareness**
+
+- Records showing that anyone handling leads has done POPIA and phishing awareness training.
+
+**Insurance-specific**
+
+- Underwriters are now bound by the FSCA/PA Joint Standards on IT governance (JS1 of 2023) and cybersecurity and cyber resilience (JS2 of 2024). They pass those requirements down to outsourced parties, so expect their security questionnaire to follow those standards.
+- If you only do marketing and lead generation, they'll check that you don't give advice or close sales unless you're authorised under FAIS. Have your role description ready.
+
+**What to do now:** create one folder with a subfolder for each heading above, and start with the vendor register, the MFA screenshots and the MIP exposure check. Those three are the most likely first requests right now.
+
+I'm not a lawyer or auditor, so check the exact scope with Lifesaver's compliance team. I can turn this into an evidence checklist doc with status columns if that would help.
