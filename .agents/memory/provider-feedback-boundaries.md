@@ -40,3 +40,9 @@ Visible platform branding should use CORTEX and Document archive workspace, not 
 **Why:** The interface notes combined branding, policy changes and statutory communications, but supplied no legal notice-period rules or authorization to change collection-provider instructions.
 
 **How to apply:** Preserve legal issuer/underwriter details, avoid promising automatic deduction changes in PDFs, and keep catalogue rates, policy premiums, gateway acceptance and recipient delivery distinct. Require explicit approval before policy changes and message attempts; uncertain gateway outcomes must be reconciled rather than blindly retried.
+
+Do not replace the confirmed Q-Link XML/SFTP approach with REST solely because documentation lists collection endpoints and a QA environment.
+
+**Why:** The documentation reviewed on 2026-10-12 labels collection instructions SOCPEN (87) while also mentioning PERSAL rules in field descriptions. A documented QA URL does not establish PERSAL enablement, account access, or isolation from real deductions.
+
+**How to apply:** Obtain provider confirmation of PERSAL REST eligibility and safe test onboarding first. Documentation login credentials are not transaction credentials; immediate instruction acceptance is not proof of collection.
