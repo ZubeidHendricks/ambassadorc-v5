@@ -42,8 +42,8 @@ const DEFAULT_CONFIGS: DefaultConfig[] = [
     credentials: {
       username: "",
       password: "",
-      institutionId: "",
-      payrollIdentifier: "",
+      institutionId: "0290",
+      payrollIdentifier: "3396",
     },
     settings: { testMode: true },
   },
