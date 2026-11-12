@@ -2485,7 +2485,7 @@ export interface Bank {
 
 export async function getIntegrations() {
   const res = await request<IntegrationConfig[]>('/integrations')
-  return res.data!
+  return res.data!.map(config => ({ ...config, name: config.name.toLowerCase(), status: config.status.toLowerCase() }))
 }
 
 export async function getIntegration(name: string) {
@@ -2550,6 +2550,14 @@ export async function validateBankAccount(account: string, branch: string, type:
 export async function getBankList() {
   const res = await request<Bank[]>('/integrations/bank/list')
   return res.data!
+}
+
+export async function validateNetcashBankAccount(account: string, branch: string, type: string) {
+  const res = await request<{ valid: boolean; responseMessage: string }>(
+    '/integrations/netcash/validate-bank',
+    { method: 'POST', body: JSON.stringify({ accountNumber: account, branchCode: branch, accountType: type }) }
+  )
+  return { valid: res.data!.valid, message: res.data!.responseMessage }
 }
 
 // SMS Portal

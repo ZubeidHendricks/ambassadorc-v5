@@ -29,6 +29,7 @@ import { StatusBadge } from '@/components/ui/status-badge'
 import { Modal } from '@/components/ui/modal'
 import {
   getIntegrations,
+  validateNetcashBankAccount,
   updateIntegration,
   testIntegration,
   triggerQLinkExport,
@@ -332,14 +333,16 @@ function ConfigModal({ open, onClose, config, onSave }: ConfigModalProps) {
       setCredentials(
         config.settings?.credentials
           ? JSON.stringify(config.settings.credentials, null, 2)
-          : '{}'
+          : config.name === 'netcash'
+            ? JSON.stringify({ accountNumber: '', accountServiceKey: '', debitOrderServiceKey: '', riskReportsServiceKey: '' }, null, 2)
+            : '{}'
       )
       setSettings(
         config.settings
           ? JSON.stringify(
               Object.fromEntries(
                 Object.entries(config.settings as Record<string, unknown>).filter(
-                  ([k]) => k !== 'credentials'
+                  ([k]) => k !== 'credentials' && k !== 'netcashValidation'
                 )
               ),
               null,
@@ -405,6 +408,14 @@ function ConfigModal({ open, onClose, config, onSave }: ConfigModalProps) {
 
         {/* Credentials */}
         <div>
+          {config?.name === 'netcash' && (
+            <p className="mb-3 text-sm text-gray-600">
+              Read-only SOAP setup. Enter your 11-digit merchant account and Account service key.
+              Debit Order and Risk Reports keys are optional and separate. Blank fields retain saved values.
+              Saving changed keys or enabling Netcash makes a real key-validation request; only validated keys are saved.
+              Failed or uncertain requests pause further attempts for eleven minutes. Collections remain disabled.
+            </p>
+          )}
           <label className="mb-1.5 block text-sm font-medium text-gray-700">
             Credentials (JSON)
           </label>
@@ -638,7 +649,7 @@ export default function Integrations() {
     setNetcashValidating(true)
     setNetcashResult(null)
     try {
-      const result = await validateBankAccount(
+      const result = await validateNetcashBankAccount(
         netcashAccount.account,
         netcashAccount.branch,
         netcashAccount.type

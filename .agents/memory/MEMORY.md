@@ -10,3 +10,4 @@
 - [Register month headers](register-month-headers.md) — real workbooks use Excel date-typed month headings; text-only test fixtures miss display/parser differences.
 - [Historical reporting meaning](historical-reporting-meaning.md) — Global Book should reflect imported registers without inventing provider codes, collected payments or live policy states.
 - [Team documentation](team-documentation.md) — provide a clickable app page, not only an HTML download; keep internal security procedures behind sign-in.
+- [Netcash validation safety](netcash-validation-boundaries.md) — WSDL governs SOAP; read-only rollout, persistent cooldowns, and no automatic live credential probes.

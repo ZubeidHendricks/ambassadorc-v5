@@ -151,11 +151,38 @@ router.put("/:name", async (req: Request, res: Response) => {
 
   try {
     const name = req.params.name.toUpperCase();
-    const { baseUrl, credentials, settings, status } = req.body;
+    let { baseUrl, credentials, settings, status } = req.body;
 
     const existing = await prisma.integrationConfig.findUnique({ where: { name } });
     if (!existing) {
       return res.status(404).json({ success: false, error: "Integration not found" });
+    }
+
+    if (name === "NETCASH") {
+      // The existing configuration modal nests credentials inside settings.
+      const nested = settings?.credentials;
+      const submitted = credentials ?? nested;
+      if (submitted !== undefined && (!submitted || typeof submitted !== "object" || Array.isArray(submitted)))
+        return res.status(400).json({ success: false, error: "Credentials must be an object." });
+      // Blank fields mean retain stored values. Credentials are never read back
+      // into the setup form, and clearing a field must not erase a working key.
+      const supplied = submitted === undefined ? undefined : Object.fromEntries(
+        Object.entries(submitted).filter(([, value]) => value !== "")
+      );
+      const current = existing.credentials as Record<string, unknown>;
+      const merged = { ...current, ...(supplied ?? {}) };
+      credentials = undefined;
+      if ((supplied && Object.keys(supplied).length) || String(status).toUpperCase() === "ACTIVE") {
+        await netcashService.validateKeys(merged, true);
+        credentials = merged; // Only save after every supplied key returns 001.
+      }
+      const latest = await prisma.integrationConfig.findUniqueOrThrow({ where: { name } });
+      const { credentials: ignoredCredentials, netcashValidation: ignoredGuard, ...safeSettings } = settings ?? {};
+      settings = { ...(latest.settings as Record<string, unknown> ?? {}), ...safeSettings };
+      status = status === undefined ? undefined : String(status).toUpperCase();
+      if (status !== undefined && !["ACTIVE", "INACTIVE"].includes(status))
+        return res.status(400).json({ success: false, error: "Choose ACTIVE or INACTIVE." });
+      baseUrl = "https://ws.netcash.co.za/NIWS";
     }
 
     const updated = await prisma.integrationConfig.update({
@@ -187,6 +214,7 @@ router.put("/:name", async (req: Request, res: Response) => {
 // ── POST /api/integrations/:name/test — Test connectivity ──────────────────
 
 router.post("/:name/test", async (req: Request, res: Response) => {
+  if (req.params.name.toUpperCase() === "NETCASH" && !requireAdmin(req, res)) return;
   try {
     const result = await testIntegrationConnection(req.params.name);
     res.json({ success: true, data: result });
@@ -331,6 +359,7 @@ router.post("/sms/bulk", async (req: Request, res: Response) => {
 // ─── Netcash Routes ────────────────────────────────────────────────────────
 
 router.post("/netcash/validate-bank", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
   try {
     const { accountNumber, branchCode, accountType } = req.body;
     if (!accountNumber || !branchCode || !accountType) {
@@ -346,6 +375,7 @@ router.post("/netcash/validate-bank", async (req: Request, res: Response) => {
 });
 
 router.post("/netcash/validate-id", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
   try {
     const { idNumber } = req.body;
     if (!idNumber) {
@@ -359,6 +389,7 @@ router.post("/netcash/validate-id", async (req: Request, res: Response) => {
 });
 
 router.get("/netcash/banks", async (_req: Request, res: Response) => {
+  if (!requireAdmin(_req, res)) return;
   try {
     const banks = await netcashService.getBankList();
     res.json({ success: true, data: banks });

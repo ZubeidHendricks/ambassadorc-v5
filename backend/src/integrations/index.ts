@@ -6,6 +6,7 @@
  */
 
 import prisma from "../lib/prisma.js";
+import { netcashService } from "./netcash.js";
 
 // ── Re-export singletons ───────────────────────────────────────────────────
 
@@ -63,7 +64,9 @@ const DEFAULT_CONFIGS: DefaultConfig[] = [
     displayName: "Netcash Bank Validation",
     baseUrl: "https://ws.netcash.co.za/NIWS",
     credentials: {
-      serviceKey: "",
+      accountServiceKey: "",
+      debitOrderServiceKey: "",
+      riskReportsServiceKey: "",
       accountNumber: "",
     },
   },
@@ -173,6 +176,7 @@ export async function testIntegrationConnection(
     }
 
     case "NETCASH":
+      return netcashService.testConnection();
     case "VICIDIALER":
     case "GUARDRISK": {
       try {
