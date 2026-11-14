@@ -108,14 +108,14 @@ export default function Login() {
             Unified platform for South African insurance sales, billing, CRM, and AI-powered automation.
           </p>
 
-          {/* Stats */}
+          {/* Platform capabilities — not private CRM totals */}
           <div className="mt-12 grid grid-cols-2 gap-px"
             style={{ border: '1px solid rgba(255,255,255,0.07)', borderRadius: '16px', overflow: 'hidden', background: 'rgba(255,255,255,0.07)' }}>
             {[
-              { v: '85K+', l: 'Clients' },
-              { v: '1.1M+', l: 'Records' },
-              { v: '29', l: 'Data Tables' },
-              { v: '7', l: 'AI Agents' },
+              { v: 'CRM', l: 'Client Management' },
+              { v: 'Sales', l: 'Lead & Sales Tracking' },
+              { v: 'Policies', l: 'Policy Management' },
+              { v: 'Reports', l: 'Register Reporting' },
             ].map(({ v, l }) => (
               <div key={l} className="flex flex-col items-center justify-center py-6 gap-1"
                 style={{ background: '#080C14' }}>
