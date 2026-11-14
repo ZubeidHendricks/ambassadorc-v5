@@ -1,6 +1,4 @@
 import { Prisma, PrismaClient } from "@prisma/client";
-import { startPdfBuffer, finishPdf } from "../lib/pdf";
-import { renderPremiumIncreasePdf } from "../lib/premium-notice-pdf";
 import { sendPremiumNoticeDocument } from "./premium-notice-transport";
 
 export class PremiumPolicyError extends Error {
@@ -83,48 +81,13 @@ export async function decidePolicyPremiumChange(db: Database, input: {
 type NoticeDb = Pick<PrismaClient, "premiumChange">;
 // Injecting transport allows a no-network unit test. Never infer delivery from acceptance.
 export async function dispatchPremiumNotice(
-  db: NoticeDb, id: number, send: typeof sendPremiumNoticeDocument = sendPremiumNoticeDocument,
+  db: NoticeDb, id: number, _send?: typeof sendPremiumNoticeDocument,
 ) {
-  const claim = await db.premiumChange.updateMany({
-    where: { id, status: "APPROVED", noticeStatus: { in: ["NOT_SENT", "FAILED"] } },
-    data: { noticeStatus: "SENDING", noticeAttemptedAt: new Date(), noticeError: null },
-  });
-  if (claim.count !== 1)
-    throw new PremiumPolicyError(409, "Notice is already accepted, in progress, or has an uncertain outcome. Do not resend without reconciling the provider.");
-  let status = "FAILED";
-  let error: string | null = null;
-  let providerId: string | null = null;
-  try {
-    const change = await db.premiumChange.findUniqueOrThrow({
-      where: { id }, include: { policy: { include: { client: true, product: true } } },
-    });
-    const client = change.policy.client;
-    if (!client.cellphone) error = "Client has no cellphone number. Add a valid number, then retry.";
-    else {
-      const { doc, done } = startPdfBuffer({ title: "Premium Adjustment Notice", reference: change.policy.policyNumber });
-      renderPremiumIncreasePdf(doc, change);
-      finishPdf(doc);
-      const pdf = await done;
-      const result = await send(client.cellphone,
-        `PremiumIncrease_${change.policy.policyNumber.replace(/[^a-zA-Z0-9_-]/g, "_")}.pdf`, pdf,
-        `Hi ${client.firstName}, please find an important notice about the premium on your policy ${change.policy.policyNumber} attached.`);
-      if (result.sent) { status = "ACCEPTED"; providerId = result.providerId ?? null; }
-      else if (!result.configured) error = "WhatsApp gateway is not configured. Notice not sent; retry after configuration.";
-      else if (!result.uncertain) error = result.error ?? "Gateway declined the notice request. Review configuration and retry.";
-      else {
-        // A transport error may mean the provider received the request: never automatically retry it.
-        status = "UNKNOWN";
-        error = "Gateway did not confirm acceptance. Reconcile with provider before any new attempt.";
-      }
-    }
-  } catch {
-    // Rendering/DB failure may happen before sending, but conservatively treat the result as uncertain.
-    status = "UNKNOWN";
-    error = "Notice outcome uncertain. Reconcile before attempting to resend.";
-  }
+  // Approval must never deliver an unprotected or unarchived generic PDF.
+  // Campaigns and manual sends now share deliverDocument in personalised-documents.
   await db.premiumChange.updateMany({
-    where: { id, noticeStatus: "SENDING" },
-    data: { noticeStatus: status, noticeError: error, noticeProviderId: providerId },
+    where: { id, status: "APPROVED", noticeStatus: { in: ["NOT_SENT", "FAILED"] } },
+    data: { noticeError: "Use Personalised Documents: preview the merged letter, then confirm its separate-channel PDF password before sending." },
   });
   return db.premiumChange.findUniqueOrThrow({ where: { id } });
 }

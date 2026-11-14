@@ -3,6 +3,7 @@ import { FileText, Download, Mail, MessageCircle } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { DataTable, type Column } from '@/components/ui/data-table'
+import PersonalisedDocuments from './PersonalisedDocuments'
 import {
   getClients,
   downloadWelcomePackPdf,
@@ -38,7 +39,6 @@ export default function Documents() {
   const [showSyncedHistory, setShowSyncedHistory] = useState(false)
   const [downloadingId, setDownloadingId] = useState<number | null>(null)
   const [downloadError, setDownloadError] = useState('')
-  const [sendingId, setSendingId] = useState<number | null>(null)
   const [sendStatus, setSendStatus] = useState('')
   // Interim comms form state
   const [commsClient, setCommsClient] = useState('')
@@ -78,43 +78,10 @@ export default function Documents() {
     setPacks(result.documents)
   }
 
-  const handleSendWhatsApp = async (r: ListedPack) => {
-    if (!window.confirm(`Send welcome pack to ${r.clientName} via WhatsApp? This contacts the client now. Provider acceptance does not confirm delivery.`)) return
-    setDownloadError('')
-    setSendStatus('')
-    setSendingId(r.id)
-    try {
-      const result = await documentsRequest<{ phone: string }>(`/welcome-pack/${r.id}/send-whatsapp`, 'POST', { confirm: true })
-      setSendStatus(`Provider accepted the welcome pack for ${r.clientName} (${result.phone}); delivery is not confirmed.`)
-      await refreshPacks()
-    } catch (e) {
-      setDownloadError(e instanceof Error ? e.message : 'Failed to send via WhatsApp.')
-    } finally {
-      setSendingId(null)
-    }
-  }
-
-  const handleInterimCommsWhatsApp = async () => {
-    if (!commsClient || !commsSubject.trim() || !commsBody.trim()) return
-    if (!window.confirm(`Send "${commsSubject.trim()}" via WhatsApp now? This contacts the selected client. Provider acceptance does not confirm delivery.`)) return
-    setCommsBusy(true)
-    setCommsError('')
-    setCommsDone('')
-    try {
-      const result = await documentsRequest<{ phone: string }>('/interim-comms/send-whatsapp', 'POST', {
-        clientId: Number(commsClient),
-        subject: commsSubject.trim(),
-        body: commsBody.trim(),
-        confirm: true,
-      })
-      setCommsDone(`Provider accepted the letter for ${result.phone}; delivery is not confirmed.`)
-      setCommsSubject('')
-      setCommsBody('')
-    } catch (e) {
-      setCommsError(e instanceof Error ? e.message : 'Failed to send via WhatsApp.')
-    } finally {
-      setCommsBusy(false)
-    }
+  const goToPersonalisedDocuments = () => {
+    const section = document.getElementById('personalised-documents')
+    section?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    section?.focus({ preventScroll: true })
   }
 
   const handleInterimComms = async () => {
@@ -249,11 +216,10 @@ export default function Documents() {
           <button
             onClick={(e) => {
               e.stopPropagation()
-              handleSendWhatsApp(r)
+              goToPersonalisedDocuments()
             }}
-            disabled={sendingId !== null || !gatewayReady || r.source === 'sync' || r.status.toLowerCase() !== 'generated'}
             className="rounded-lg p-1.5 text-emerald-600 hover:bg-emerald-50 disabled:opacity-40"
-            title={!gatewayReady ? 'WhatsApp gateway not configured' : 'Send via WhatsApp (requires confirmation)'}
+            title="Send through Personalised documents with policy validation and encryption"
           >
             <MessageCircle className="h-4 w-4" />
           </button>
@@ -265,10 +231,17 @@ export default function Documents() {
   return (
     <div className="mx-auto max-w-7xl space-y-6 px-4 py-8 sm:px-6 lg:px-8">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900">Welcome Packs</h1>
+        <h1 className="text-2xl font-bold text-gray-900">Documents</h1>
         <p className="mt-1 text-sm text-gray-500">
-          Generating a PDF does not contact the client. Sending is a separate, confirmed action.
+          Client sends now use Personalised documents below. Legacy send actions direct you here for source validation, password protection and explicit confirmation.
         </p>
+      </div>
+
+      <PersonalisedDocuments />
+
+      <div className="border-t border-gray-200 pt-6">
+        <h2 className="text-lg font-semibold text-gray-900">Legacy welcome packs and manual downloads</h2>
+        <p className="mt-1 text-sm text-gray-500">Retained for reference and manual handling. These generation tools do not send to clients. All send actions open Personalised documents above.</p>
       </div>
 
       <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
@@ -296,7 +269,7 @@ export default function Documents() {
               <option value="">Select client...</option>
               {clients.map((c) => (
                 <option key={c.id} value={String(c.id)}>
-                  {c.firstName} {c.lastName} ({c.idNumber})
+                  {c.firstName} {c.lastName}
                 </option>
               ))}
             </select>
@@ -339,7 +312,7 @@ export default function Documents() {
           <h2 className="text-base font-semibold">Interim Communication (PDF Letter)</h2>
         </div>
         <p className="mt-1 text-sm text-gray-500">
-          Generate a branded PDF for manual handling, or separately send it through the gateway after confirmation. A PDF download does not contact the client.
+          Generate a branded PDF for manual handling. Client sends must use a supported source template in Personalised documents above; free-text letters cannot be sent here.
         </p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           <div>
@@ -352,7 +325,7 @@ export default function Documents() {
               <option value="">Select client...</option>
               {clients.map((c) => (
                 <option key={c.id} value={String(c.id)}>
-                  {c.firstName} {c.lastName} ({c.idNumber})
+                  {c.firstName} {c.lastName}
                 </option>
               ))}
             </select>
@@ -389,11 +362,10 @@ export default function Documents() {
           </Button>
           <Button
             variant="outline"
-            onClick={handleInterimCommsWhatsApp}
-            disabled={!gatewayReady || !commsClient || !commsSubject.trim() || !commsBody.trim() || commsBusy}
+            onClick={goToPersonalisedDocuments}
           >
             <MessageCircle className="h-4 w-4" />
-            {commsBusy ? 'Working...' : 'Send via WhatsApp'}
+            Open personalised send
           </Button>
           {commsError && <span className="text-sm text-red-600">{commsError}</span>}
           {commsDone && <span className="text-sm text-emerald-600">{commsDone}</span>}

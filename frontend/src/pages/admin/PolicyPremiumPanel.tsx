@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { PremiumChange } from '@/lib/api'
 import {
   type NativePolicy, searchNativeActivePolicies, requestNativePremiumChange,
-  decideNativePremiumChange, retryNativePremiumNotice,
+  decideNativePremiumChange,
 } from '@/lib/policyPremium'
 
 const rand = (amount: number) => `R ${amount.toFixed(2)}`
@@ -103,19 +103,16 @@ export default function PolicyPremiumPanel({ changes, refresh }: {
             {change.status === 'pending' && <>
               <button type="button" disabled={busy || future} className="rounded bg-[#185ca8] px-3 py-1 text-white disabled:opacity-50"
                 onClick={() => {
-                  if (window.confirm(`Approve policy ${change.policyNumber}: ${rand(Number(change.currentAmount))} to ${rand(Number(change.newAmount))} effective ${change.effectiveDate?.slice(0, 10)}? This applies the premium now and automatically generates and attempts to send the statutory PDF notice via WhatsApp.`))
+                  if (window.confirm(`Approve policy ${change.policyNumber}: ${rand(Number(change.currentAmount))} to ${rand(Number(change.newAmount))} effective ${change.effectiveDate?.slice(0, 10)}? This applies the premium now. Send the required personalised notice separately from Document Delivery after preview and password confirmation.`))
                     void execute(() => decideNativePremiumChange(change.id, 'APPROVED'), 'Policy approved. Review the persisted notice status below; gateway acceptance is not delivery.')
-                }}>Confirm approval + send notice</button>
+                }}>Confirm premium approval</button>
               {future && <span className="text-amber-800">Not due yet; return on the effective date to confirm.</span>}
               <button type="button" disabled={busy} className="rounded border px-3 py-1" onClick={() => {
                 if (window.confirm('Reject this policy premium request?')) void execute(() => decideNativePremiumChange(change.id, 'REJECTED'), 'Request rejected.')
               }}>Reject</button>
             </>}
             {change.status === 'approved' && ['FAILED', 'NOT_SENT'].includes(change.noticeStatus ?? '') &&
-              <button type="button" disabled={busy} className="rounded border px-3 py-1" onClick={() => {
-                if (window.confirm('Retry the notice? Only do this if no gateway acceptance was recorded.'))
-                  void execute(() => retryNativePremiumNotice(change.id), 'Notice attempt completed. Review its status below.')
-              }}>Retry notice</button>}
+              <a className="rounded border px-3 py-1" href="/admin/documents">Preview and send personalised notice</a>}
           </div>
         </div>
       })}

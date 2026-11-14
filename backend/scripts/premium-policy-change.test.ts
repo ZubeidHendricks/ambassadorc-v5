@@ -71,7 +71,7 @@ test("future requests remain pending; due approval updates once; stale approvals
     now: new Date("2099-01-01") }), (err: any) => err.statusCode === 409);
 });
 
-test("missing gateway is explicitly unsent and permits retry; claimed/accepted notices cannot duplicate", async () => {
+test("legacy automatic dispatch stays unsent and directs staff to personalised delivery", async () => {
   const { db, changes } = fixture();
   await requestPolicyPremiumChange(db, request);
   changes[0].status = "APPROVED";
@@ -79,14 +79,14 @@ test("missing gateway is explicitly unsent and permits retry; claimed/accepted n
   let sends = 0;
   const unconfigured: any = async () => { sends++; return { sent: false, configured: false }; };
   const first = await dispatchPremiumNotice(db, 1, unconfigured);
-  assert.equal(first.noticeStatus, "FAILED");
-  assert.match(first.noticeError, /not configured/);
+  assert.equal(first.noticeStatus, "NOT_SENT");
+  assert.match(first.noticeError, /Personalised Documents/);
   // No live transport: mocked provider acceptance only.
   const accepted: any = async () => { sends++; return { sent: true, configured: true }; };
   const second = await dispatchPremiumNotice(db, 1, accepted);
-  assert.equal(second.noticeStatus, "ACCEPTED");
-  await assert.rejects(dispatchPremiumNotice(db, 1, accepted), PremiumPolicyError);
-  assert.equal(sends, 2);
+  assert.equal(second.noticeStatus, "NOT_SENT");
+  await dispatchPremiumNotice(db, 1, accepted);
+  assert.equal(sends, 0);
 });
 
 test("document path cannot dispatch a pending native notice or resend an accepted notice", async () => {
@@ -94,14 +94,16 @@ test("document path cannot dispatch a pending native notice or resend an accepte
   await requestPolicyPremiumChange(db, request);
   let sends = 0;
   const transport: any = async () => { sends++; return { sent: true, configured: true, providerId: "provider-1" }; };
-  await assert.rejects(dispatchPremiumNotice(db, 1, transport), (err: any) => err.statusCode === 409);
+  await dispatchPremiumNotice(db, 1, transport);
   assert.equal(sends, 0);
   changes[0].status = "APPROVED";
   changes[0].policy = { policyNumber: "POL-4", client: { cellphone: "0710000000", firstName: "Test" }, product: {} };
   const accepted = await dispatchPremiumNotice(db, 1, transport);
-  assert.equal(accepted.noticeProviderId, "provider-1");
-  await assert.rejects(dispatchPremiumNotice(db, 1, transport), (err: any) => err.statusCode === 409);
-  assert.equal(sends, 1);
+  assert.equal(accepted.noticeProviderId, undefined);
+  changes[0].noticeStatus = "ACCEPTED";
+  await dispatchPremiumNotice(db, 1, transport);
+  assert.equal(changes[0].noticeStatus, "ACCEPTED");
+  assert.equal(sends, 0);
 });
 
 test("transport captures provider request ID and never treats timeout as safe retry", async () => {

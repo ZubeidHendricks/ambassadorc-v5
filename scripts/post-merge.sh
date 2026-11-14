@@ -19,6 +19,7 @@ if [ "${NODE_ENV:-}" = "production" ] || [ "${REPLIT_DEPLOYMENT:-}" = "1" ]; the
   exit 1
 fi
 npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261113_provider_infrastructure/migration.sql
+npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261114000000_personalised_document_archive/migration.sql
 cd ..
 
 echo "=== Post-merge setup complete ==="

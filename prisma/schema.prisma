@@ -489,6 +489,7 @@ model Policy {
   payments       Payment[]
   welcomePacks   WelcomePack[]
   premiumChanges PremiumChange[]
+  documentArchives ClientDocumentArchive[]
 
   @@index([clientId])
   @@index([productId])
@@ -678,6 +679,28 @@ model Payment {
 }
 
 // ─── New Models: Documents & Welcome Packs ──────────────────────────────────
+
+model ClientDocumentArchive {
+  id              String   @id
+  policyId        Int
+  templateId      String
+  templateVersion String
+  requestKey      String   @unique
+  deliveryKey     String   @unique
+  actorId         String
+  createdAt       DateTime @default(now()) @db.Timestamptz
+  attemptedAt     DateTime? @db.Timestamptz
+  sentAt          DateTime? @db.Timestamptz
+  status          String
+  filename        String?
+  sha256          String?
+  providerId      String?
+  pdf             Bytes?
+  policy          Policy   @relation(fields: [policyId], references: [id], onDelete: Restrict)
+
+  @@index([policyId, createdAt])
+  @@map("client_document_archives")
+}
 
 model WelcomePack {
   id           Int               @id @default(autoincrement())

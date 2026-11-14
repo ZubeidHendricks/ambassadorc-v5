@@ -16,6 +16,7 @@
     "db:studio": "prisma studio",
     "test:whatsapp": "node scripts/test-whatsapp-sends.js",
     "test:premium-letters": "node scripts/test-premium-letters.js",
+    "test:personalised-documents": "tsx scripts/personalised-documents.test.ts",
     "test:letter-branding": "node scripts/test-letter-branding.js",
     "test:setup-admin": "tsx scripts/setup-admin.integration.test.ts",
     "test:referral-remuneration": "tsx scripts/referral-remuneration.test.ts && tsx scripts/referral-pivot-routes.test.ts",

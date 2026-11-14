@@ -324,6 +324,15 @@ const router = Router();
 
 // All routes require authentication
 router.use(authenticate);
+// No historical or generic renderer may bypass personalised validation/archive.
+router.use((req, res, next) => {
+  if (req.method === "POST" && req.path.endsWith("/send-whatsapp")) {
+    res.status(409).json({ success: false,
+      error: "Use Personalised Documents to preview and send a validated, password-protected PDF. Legacy document delivery is disabled." });
+    return;
+  }
+  next();
+});
 
 // ─── GET /api/documents/welcome-pack ──────────────────────────────────────
 

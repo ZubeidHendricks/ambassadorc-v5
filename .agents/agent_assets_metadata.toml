@@ -484,3 +484,31 @@ mtime_ms = 1793273336559
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:26919ee1-38c8-46a6-81f4-60f156efec59/a761c653-a06f-46b2-a1e2-96b5e6e61476/2e1d20c4-63ea-426c-8ac6-88dbb7827fef"
 storage_version_token = "1793273351421719"
 content_type = "application/pdf"
+
+[[outputs]]
+id = "kar10Sv4xv4PbDoypWsZ8"
+uri = "file://generated-artifacts/personalised-documents/welcome-psa-sample.pdf"
+type = "pdf"
+title = "Merged PSA Legal welcome letter — fictional client"
+description = "Nicole’s supplied wording and letterhead, merged with a fictional test client and a complete policy-details page. Preview copy only; actual deliveries are password-protected."
+logical_id = "1f354368-da9b-4305-8a26-84b79331c9db"
+content_hash = "sha256:34790b3c4d878f16608391d283d53cb3d7a6daaa9cf43c0b083c89d13c80eb4a"
+size = 250285
+mtime_ms = 1794658837757
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:26919ee1-38c8-46a6-81f4-60f156efec59/1f354368-da9b-4305-8a26-84b79331c9db/816ffd15-082b-4ad2-856d-09593d4d7bcd"
+storage_version_token = "1794659217615708"
+content_type = "application/pdf"
+
+[[outputs]]
+id = "7IPNCMFODp-8Zro2bo-ws"
+uri = "file://generated-artifacts/personalised-documents/increase-legal-sample.pdf"
+type = "pdf"
+title = "Merged premium-increase letter — fictional client"
+description = "Personalised example showing R149.00 to R159.00 effective 1 December 2026, with live-record merge fields demonstrated using fictional data. Not sent to any client."
+logical_id = "e66a8f9f-7acf-4ca8-8762-12e47d2741b1"
+content_hash = "sha256:265664afa793c0991a2175ed44a3d10d39fd93470896bfb45c9c1e64052dedd4"
+size = 692384
+mtime_ms = 1794658845746
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:26919ee1-38c8-46a6-81f4-60f156efec59/e66a8f9f-7acf-4ca8-8762-12e47d2741b1/5de92bd8-0834-44d5-9dcd-71e33dc052be"
+storage_version_token = "1794659218663457"
+content_type = "application/pdf"
