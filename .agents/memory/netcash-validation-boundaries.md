@@ -13,4 +13,10 @@ Keep this rollout read-only. Key validation is explicit or on demand before vali
 
 **Why:** The user authorised the connection and validation layer with collection submissions disabled. Netcash locks accounts after repeated invalid attempts; a transport timeout does not establish whether the provider processed a request.
 
-**How to apply:** Do not introduce automatic retries or live credential probes as verification. Login-wide/background validation, collection submission, AVS and mandates require separately scoped work. CDV and ID-format checks must not be described as ownership or identity verification.
+**How to apply:** Do not introduce automatic retries or live credential probes as verification. Login-wide/background validation, collection submission and mandates require separately scoped work. CDV and ID-format checks must not be described as ownership or identity verification.
+
+AVS is separately authorised per enquiry, not enabled by a CDV pass or a collection flag. Merchant service enablement and tariffs require operator confirmation from Netcash; public documentation cannot establish merchant-specific entitlements or prices.
+
+**Why:** Netcash warns that unsupported-bank enquiries may still incur charges. Its WSDL returns typed AVS results, whereas the documentation illustrates a different XML wrapper; use the WSDL for transport and treat successful enquiry codes separately from individual bank findings.
+
+**How to apply:** Keep AVS independent of legacy provider locks and collection commissioning. Require the Risk Reports key and explicit per-enquiry consent/charge confirmation. Preserve unavailable outcomes and avoid live probes during automated tests.

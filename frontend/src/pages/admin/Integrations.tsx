@@ -50,6 +50,7 @@ import {
 } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import ProviderConsole from '@/components/providers/ProviderConsole'
+import NetcashAvs from '@/components/providers/NetcashAvs'
 
 // ─── Integration Metadata ─────────────────────────────────────────
 
@@ -916,7 +917,7 @@ export default function Integrations() {
           testResult={testResults['netcash'] || null}
         >
           <div className="space-y-2">
-            <p className="text-xs font-medium text-gray-600">Validate Account</p>
+            <p className="text-xs font-medium text-gray-600">Bank-format check (CDV only — not ownership verification)</p>
             <div className="grid grid-cols-3 gap-1.5">
               <input
                 placeholder="Account #"
@@ -964,6 +965,7 @@ export default function Integrations() {
             <Landmark className="h-3 w-3" />
             Get Bank List
           </Button>
+          <NetcashAvs />
         </IntegrationCard>
 
         {/* ──── SMS Portal ──── */}

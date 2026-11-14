@@ -1,5 +1,30 @@
 const API_BASE = '/api'
 
+export interface AvsPreflight {
+  configured: boolean
+  credentialConfigured: boolean
+  supportedBanks: string[]
+  source: string
+  blockedUntil: number
+  serviceEnablement: string
+  charges: string
+}
+export interface AvsResult {
+  verificationType: 'AVS'
+  responseCode: string
+  ownershipVerified: boolean
+  message: string
+  checks: Record<string, 'confirmed' | 'not_confirmed' | 'unavailable'>
+}
+export async function getAvsPreflight() {
+  return (await request<AvsPreflight>('/integrations/netcash/avs/preflight')).data!
+}
+export async function verifyAvs(input: Record<string, unknown>) {
+  return (await request<AvsResult>('/integrations/netcash/avs', {
+    method: 'POST', body: JSON.stringify(input),
+  })).data!
+}
+
 interface ApiResponse<T = unknown> {
   success: boolean
   data?: T

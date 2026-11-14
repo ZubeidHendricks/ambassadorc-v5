@@ -12,6 +12,7 @@ import { Router, Request, Response } from "express";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import prisma from "../lib/prisma.js";
+import { avsInput, netcashAvsService } from "../integrations/netcash-avs";
 import { assessProviderSale, providerPreflightInput } from "../services/provider-preflight";
 import { authenticate } from "../middleware/auth.js";
 import {
@@ -152,6 +153,7 @@ router.put("/:name", async (req: Request, res: Response) => {
   try {
     const name = req.params.name.toUpperCase();
     let { baseUrl, credentials, settings, status } = req.body;
+    let netcashSettingsVersion: any;
 
     const existing = await prisma.integrationConfig.findUnique({ where: { name } });
     if (!existing) {
@@ -181,22 +183,34 @@ router.put("/:name", async (req: Request, res: Response) => {
         credentials = merged; // Only save after every supplied key returns 001.
       }
       const latest = await prisma.integrationConfig.findUniqueOrThrow({ where: { name } });
-      const { credentials: ignoredCredentials, netcashValidation: ignoredGuard, ...safeSettings } = settings ?? {};
+      netcashSettingsVersion = latest.settings;
+      const { credentials: ignoredCredentials, netcashValidation: ignoredGuard, netcashAvsGuard: ignoredAvsGuard, ...safeSettings } = settings ?? {};
       settings = { ...(latest.settings as Record<string, unknown> ?? {}), ...safeSettings };
       status = status === undefined ? undefined : String(status).toUpperCase();
       if (status !== undefined && !["ACTIVE", "INACTIVE"].includes(status))
         return res.status(400).json({ success: false, error: "Choose ACTIVE or INACTIVE." });
       baseUrl = "https://ws.netcash.co.za/NIWS";
     }
-    const updated = await prisma.integrationConfig.update({
-      where: { name },
-      data: {
+    const updateData = {
         ...(baseUrl !== undefined ? { baseUrl } : {}),
         ...(credentials !== undefined ? { credentials } : {}),
         ...(settings !== undefined ? { settings } : {}),
         ...(status !== undefined ? { status } : {}),
-      },
-    });
+    };
+    // A concurrent config save must not erase an AVS request's persistent guard.
+    let updated;
+    if (name === "NETCASH") {
+      const { Prisma } = await import("@prisma/client");
+      const claimed = await prisma.integrationConfig.updateMany({
+        where: { name, settings: { equals: netcashSettingsVersion ?? Prisma.DbNull } },
+        data: updateData,
+      });
+      if (claimed.count !== 1)
+        return res.status(409).json({ success: false, error: "Netcash configuration changed. Refresh before saving." });
+      updated = await prisma.integrationConfig.findUniqueOrThrow({ where: { name } });
+    } else {
+      updated = await prisma.integrationConfig.update({ where: { name }, data: updateData });
+    }
 
     await prisma.auditLog.create({
       data: {
@@ -360,6 +374,30 @@ router.post("/sms/bulk", async (req: Request, res: Response) => {
 });
 
 // ─── Netcash Routes ────────────────────────────────────────────────────────
+
+router.get("/netcash/avs/preflight", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    res.json({ success: true, data: await netcashAvsService.preflight() });
+  } catch {
+    res.status(500).json({ success: false, error: "Unable to load AVS readiness." });
+  }
+});
+
+router.post("/netcash/avs", async (req: Request, res: Response) => {
+  if (!requireAdmin(req, res)) return;
+  const parsed = avsInput.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ success: false, error: "Complete valid AVS details and every authorisation confirmation.",
+      details: parsed.error.issues.map(i => `${i.path.join(".")}: ${i.message}`) });
+  }
+  try {
+    const result = await netcashAvsService.verify(parsed.data, String((req as any).ambassador.id));
+    res.json({ success: true, data: result });
+  } catch (err: any) {
+    res.status(409).json({ success: false, error: err.message });
+  }
+});
 
 router.post("/netcash/validate-bank", async (req: Request, res: Response) => {
   if (!requireAdmin(req, res)) return;
