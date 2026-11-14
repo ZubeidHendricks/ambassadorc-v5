@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import prisma from "../lib/prisma.js";
 import { accountTypeCode, CONTRACT, element, parseXml, soapCall } from "./netcash-soap.js";
+import { blockLegacyProvider } from "../providers/config";
 
 type Credentials = {
   accountNumber: string;
@@ -14,6 +15,12 @@ type Credentials = {
   riskReportsServiceKey?: string;
   softwareVendorKey: string;
 };
+export interface Bank { code: string; name: string; universalBranchCode: string }
+
+export interface Bank { code: string; name: string; universalBranchCode: string }
+
+export interface Bank { code: string; name: string; universalBranchCode: string }
+
 export interface Bank { code: string; name: string; universalBranchCode: string }
 const KEY_FIELDS = ["accountServiceKey", "debitOrderServiceKey", "riskReportsServiceKey"] as const;
 const SERVICE_IDS = ["5", "1", "3"];
@@ -46,6 +53,7 @@ export function keysAccepted(result: any, c: Credentials): boolean {
 
 export class NetcashService {
   async getConfig() {
+    blockLegacyProvider();
     const row = await prisma.integrationConfig.findUnique({ where: { name: "NETCASH" } });
     if (!row) throw new Error("Netcash is not configured.");
     return row;

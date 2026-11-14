@@ -84,7 +84,6 @@ timeoutMs = 180000
 
 [userenv.shared]
 JWT_EXPIRES_IN = "7d"
-JWT_SECRET = "amb5-dev-replit-xK9mPqR3vLs7wZn2"
 NODE_ENV = "development"
 PORT = "3001"
 SMOKE_ADMIN_MOBILE = "0800000000"

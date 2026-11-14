@@ -9,6 +9,7 @@
  */
 
 import prisma from "../lib/prisma.js";
+import { blockLegacyProvider } from "../providers/config";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -76,6 +77,7 @@ export class QLinkService {
   // ── Config ──
 
   async getConfig(): Promise<QLinkConfig> {
+    blockLegacyProvider();
     const row = await prisma.integrationConfig.findUnique({
       where: { name: "QLINK" },
     });

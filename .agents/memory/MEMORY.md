@@ -11,3 +11,5 @@
 - [Historical reporting meaning](historical-reporting-meaning.md) — Global Book should reflect imported registers without inventing provider codes, collected payments or live policy states.
 - [Team documentation](team-documentation.md) — provide a clickable app page, not only an HTML download; keep internal security procedures behind sign-in.
 - [Netcash validation safety](netcash-validation-boundaries.md) — WSDL governs SOAP; read-only rollout, persistent cooldowns, and no automatic live credential probes.
+- [Official customer documents](official-customer-documents.md) — use Nicole's supplied documents for welcome packs and premium-increase letters.
+- [Q-Link identifiers](qlink-identifiers.md) — confirmed PERSAL and institution identifiers; preserve institution's leading zero.

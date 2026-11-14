@@ -2,6 +2,43 @@ generator client {
   provider = "prisma-client-js"
 }
 
+// Provider simulations are isolated from operational payment/collection tables.
+model ProviderSubmission {
+  id           String   @id
+  key          String   @unique
+  fingerprint  String
+  provider     String
+  mode         String   @default("dry_run")
+  status       String   @default("dry_run")
+  reference    String
+  amountCents  Int
+  salaryMonth  String
+  saleId       Int?
+  policyId     Int?
+  approvedBy   Int?
+  approvedAt   DateTime?
+  fileToken    String?
+  errorCode    String?
+  request      Json
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  events       ProviderEvent[]
+  @@unique([provider, reference, salaryMonth])
+  @@map("provider_submissions")
+}
+
+model ProviderEvent {
+  id           String   @id
+  submissionId String
+  submission   ProviderSubmission @relation(fields: [submissionId], references: [id])
+  kind         String
+  payload      Json
+  dedupeKey    String?  @unique
+  createdAt    DateTime @default(now())
+  @@index([submissionId, createdAt])
+  @@map("provider_events")
+}
+
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")

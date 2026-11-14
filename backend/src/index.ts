@@ -1,5 +1,8 @@
 import dotenv from "dotenv";
 dotenv.config();
+import { resolveJwtSecret } from "./lib/jwt-config";
+resolveJwtSecret(); // Fail before listening when production is missing its signing secret.
+if (!process.env.JWT_SECRET?.trim()) console.warn("JWT_SECRET missing: temporary development-only authentication fallback active.");
 
 // Enable BigInt JSON serialization (PostgreSQL raw queries return BigInt)
 (BigInt.prototype as any).toJSON = function () {
@@ -38,6 +41,7 @@ import { orchestrator } from "./agents/index";
 import { workflowEngine } from "./workflows/engine";
 import { seedWorkflowTemplates } from "./workflows/templates";
 import integrationRoutes from "./routes/integrations";
+import providerRoutes from "./routes/providers";
 import queryRoutes from "./routes/query";
 import syncRoutes from "./routes/sync";
 import registerPromotionRoutes from "./routes/register-promotion";
@@ -153,6 +157,7 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/agents", agentRoutes);
 app.use("/api/workflows", workflowRoutes);
 app.use("/api/integrations", integrationRoutes);
+app.use("/api/providers", providerRoutes);
 app.use("/api/query", queryRoutes);
 app.use("/api/sync", syncRoutes);
 app.use("/api/register-promotion", registerPromotionRoutes);

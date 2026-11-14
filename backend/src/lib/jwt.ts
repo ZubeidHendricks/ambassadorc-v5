@@ -1,14 +1,7 @@
 import jwt from "jsonwebtoken";
+import { resolveJwtSecret } from "./jwt-config";
 
-// Tokens must be signed with a real secret — a hardcoded fallback would let
-// anyone forge valid auth tokens. JWT_SECRET takes precedence; SESSION_SECRET
-// (already provisioned as a Replit secret) is an acceptable alternative.
-const JWT_SECRET = process.env.JWT_SECRET || process.env.SESSION_SECRET;
-if (!JWT_SECRET) {
-  throw new Error(
-    "JWT_SECRET (or SESSION_SECRET) must be set — refusing to start with no token-signing secret."
-  );
-}
+const JWT_SECRET = resolveJwtSecret();
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "7d";
 
 export interface JwtPayload {

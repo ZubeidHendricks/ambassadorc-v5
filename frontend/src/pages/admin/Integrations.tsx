@@ -49,6 +49,7 @@ import {
   type FileExport,
 } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import ProviderConsole from '@/components/providers/ProviderConsole'
 
 // ─── Integration Metadata ─────────────────────────────────────────
 
@@ -765,6 +766,8 @@ export default function Integrations() {
           Refresh All
         </Button>
       </div>
+
+      <ProviderConsole />
 
       {/* Summary stats */}
       <ProviderPreflight />

@@ -158,6 +158,10 @@ router.put("/:name", async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, error: "Integration not found" });
     }
 
+    if (["NETCASH", "QLINK", "SAGEPAY"].includes(name.toUpperCase()) &&
+        (credentials !== undefined || settings?.credentials !== undefined)) {
+      return res.status(400).json({success:false,error:"Provider credentials must be stored in Replit Secrets, not integration settings."});
+    }
     if (name === "NETCASH") {
       // The existing configuration modal nests credentials inside settings.
       const nested = settings?.credentials;
@@ -184,7 +188,6 @@ router.put("/:name", async (req: Request, res: Response) => {
         return res.status(400).json({ success: false, error: "Choose ACTIVE or INACTIVE." });
       baseUrl = "https://ws.netcash.co.za/NIWS";
     }
-
     const updated = await prisma.integrationConfig.update({
       where: { name },
       data: {

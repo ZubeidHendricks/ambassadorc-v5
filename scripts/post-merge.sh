@@ -3,12 +3,22 @@ set -e
 
 echo "=== Post-merge setup ==="
 
+echo "Installing shared dependencies..."
+npm install
+
 echo "Installing frontend dependencies..."
 cd frontend && npm install --legacy-peer-deps
 cd ..
 
 echo "Installing backend dependencies..."
 cd backend && npm install
+npx prisma generate
+# This hook runs only in the development workspace. Never run schema DDL at app startup.
+if [ "${NODE_ENV:-}" = "production" ] || [ "${REPLIT_DEPLOYMENT:-}" = "1" ]; then
+  echo "Refusing development provider migration in production" >&2
+  exit 1
+fi
+npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261113_provider_infrastructure/migration.sql
 cd ..
 
 echo "=== Post-merge setup complete ==="

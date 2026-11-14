@@ -13,6 +13,7 @@
  */
 
 import prisma from "../lib/prisma.js";
+import { blockLegacyProvider } from "../providers/config";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
@@ -68,6 +69,7 @@ export class SagePayService {
   // ── Config ──
 
   async getConfig(): Promise<SagePayConfig> {
+    blockLegacyProvider();
     const row = await prisma.integrationConfig.findUnique({
       where: { name: "SAGEPAY" },
     });
@@ -142,6 +144,7 @@ export class SagePayService {
   // ── Batch Debit Order Upload ──
 
   async uploadBatchFile(records: DebitOrderRecord[]): Promise<{ batchRef: string }> {
+    blockLegacyProvider();
     const cfg = await this.getConfig();
     const batchRef = `SPBATCH-${Date.now()}`;
 
