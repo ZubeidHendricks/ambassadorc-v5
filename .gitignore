@@ -14,3 +14,6 @@ playwright/.auth/
 # Local database backups (never commit)
 .local/backups/
 *.dump
+
+# Retrieved source documents and generated outputs
+/generated-artifacts/
