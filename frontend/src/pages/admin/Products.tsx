@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { Plus, ChevronDown, ChevronUp, Edit2, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/status-badge'
@@ -39,6 +39,10 @@ export default function Products({ embedded = false, onSaved }: { embedded?: boo
   const [page, setPage] = useState(1)
   const [pagination, setPagination] = useState<PaginationInfo>({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 1 })
   const [expanded, setExpanded] = useState<number | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const loadSequence = useRef(0)
+  const premiumInFlight = useRef(false)
 
   // Add Product modal
   const [productModal, setProductModal] = useState(false)
@@ -74,17 +78,25 @@ export default function Products({ embedded = false, onSaved }: { embedded?: boo
   const [error, setError] = useState<string | null>(null)
 
   const loadProducts = useCallback(async () => {
+    const sequence = ++loadSequence.current
+    setLoading(true)
+    setLoadError(null)
     try {
       const result = await getProducts(page, PAGE_SIZE)
+      if (sequence !== loadSequence.current) return
       setProducts(result.data)
       setPagination(result.pagination)
-    } catch {
-      // handle silently
+    } catch (err) {
+      if (sequence !== loadSequence.current) return
+      setLoadError(err instanceof Error ? err.message : 'The product list could not be retrieved.')
+    } finally {
+      if (sequence === loadSequence.current) setLoading(false)
     }
   }, [page])
 
   useEffect(() => {
     loadProducts()
+    return () => { loadSequence.current++ }
   }, [loadProducts])
 
   const openEdit = (product: Product) => {
@@ -154,11 +166,12 @@ export default function Products({ embedded = false, onSaved }: { embedded?: boo
 
   const handlePremiumSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!selectedTier) return
+    if (!selectedTier || premiumInFlight.current) return
     if (!Number.isFinite(newPremium) || newPremium <= 0) {
       setError('Enter a premium greater than zero.')
       return
     }
+    premiumInFlight.current = true
     setSaving(true)
     setError(null)
     try {
@@ -167,8 +180,10 @@ export default function Products({ embedded = false, onSaved }: { embedded?: boo
       setPremiumModal(false)
       onSaved?.()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save the catalogue tier rate.')
+      const detail = err instanceof Error ? err.message : 'The server could not confirm the update.'
+      setError(`Could not confirm the catalogue rate was saved. ${detail} Your entered amount has been kept. Check your connection and try again, or cancel and refresh the product list to check the current rate.`)
     } finally {
+      premiumInFlight.current = false
       setSaving(false)
     }
   }
@@ -195,6 +210,22 @@ export default function Products({ embedded = false, onSaved }: { embedded?: boo
         </Button>
       </div>
 
+      {loading ? (
+        <p role="status" className="rounded-xl border border-gray-200 bg-white p-6 text-sm text-gray-600">
+          Loading products…
+        </p>
+      ) : loadError ? (
+        <div role="alert" className="space-y-3 rounded-xl border border-red-200 bg-red-50 p-6">
+          <p className="font-medium text-red-800">Could not load products</p>
+          <p className="text-sm text-red-700">{loadError} Check your connection and retry. If this continues, contact your administrator.</p>
+          <Button variant="outline" onClick={() => void loadProducts()}>Retry loading products</Button>
+        </div>
+      ) : products.length === 0 ? (
+        <div role="status" className="rounded-xl border border-gray-200 bg-white p-6 text-sm text-gray-600">
+          {page === 1 ? 'No products found. Add a product to start configuring your catalogue.' : 'No products found on this page.'}
+          <Button variant="ghost" onClick={() => void loadProducts()}>Refresh products</Button>
+        </div>
+      ) : (
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {products.map((product) => {
           const lowestPremium = minPremium(product.premiumTiers)
@@ -291,8 +322,9 @@ export default function Products({ embedded = false, onSaved }: { embedded?: boo
           )
         })}
       </div>
+      )}
 
-      {pagination.totalPages > 1 && (
+      {!loading && !loadError && pagination.totalPages > 1 && (
         <div className="flex items-center justify-between text-sm">
           <p className="text-gray-500">
             Showing {(pagination.page - 1) * PAGE_SIZE + 1}–
@@ -457,7 +489,7 @@ export default function Products({ embedded = false, onSaved }: { embedded?: boo
       {/* ── Premium Change Modal ───────────────────────────────────── */}
       <Modal
         open={premiumModal}
-        onOpenChange={setPremiumModal}
+        onOpenChange={(open) => { if (!premiumInFlight.current) setPremiumModal(open) }}
         title="Update Catalogue Tier Rate"
         description={selectedTier ? `Update the catalogue rate for ${selectedTier.tierName}. Existing client premiums will not change.` : ''}
       >
@@ -469,6 +501,8 @@ export default function Products({ embedded = false, onSaved }: { embedded?: boo
               </label>
               <input
                 type="range"
+                disabled={saving}
+                aria-label="Premium amount slider"
                 min={Math.round(selectedTier.currentAmount * 0.5)}
                 max={Math.round(selectedTier.currentAmount * 2)}
                 step={5}
@@ -479,6 +513,8 @@ export default function Products({ embedded = false, onSaved }: { embedded?: boo
               <div className="mt-2 flex items-center gap-3">
                 <input
                   type="number"
+                  disabled={saving}
+                  aria-label="New Premium Amount (R)"
                   min={0.01}
                   step={0.01}
                   required
@@ -501,7 +537,7 @@ export default function Products({ embedded = false, onSaved }: { embedded?: boo
             </div>
             {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
             <div className="flex justify-end gap-3 pt-2">
-              <Button type="button" variant="ghost" onClick={() => setPremiumModal(false)}>Cancel</Button>
+              <Button type="button" variant="ghost" disabled={saving} onClick={() => setPremiumModal(false)}>Cancel</Button>
               <Button type="submit" disabled={saving || newPremium === selectedTier.currentAmount}>
                 {saving ? 'Saving...' : 'Save Catalogue Rate'}
               </Button>

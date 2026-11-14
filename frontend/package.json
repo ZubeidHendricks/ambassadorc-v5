@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build && mkdir -p ../backend/public && cp -R dist/. ../backend/public/",
     "preview": "vite preview",
     "smoke:admin-pages": "node scripts/admin-page-smoke.mjs && node scripts/admin-ui-smoke.mjs",
-    "test:e2e": "tsx e2e-test.ts"
+    "test:e2e": "tsx e2e-test.ts",
+    "test:products-errors": "node scripts/products-errors-smoke.mjs"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.5",
