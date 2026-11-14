@@ -433,13 +433,13 @@ router.get("/pipeline", async (req: FeedbackRequest, res: Response) => {
           SELECT m."saleId",m."provider",m."outcome"
             FROM "sale_export_masters" m
             JOIN "sales" s ON s."id"=m."saleId"
-           WHERE m."lastExportedAt" IS NOT NULL
+           WHERE m."lastExportedAt" IS NOT NULL AND EXISTS (SELECT 1 FROM clients c WHERE c.id=s."clientId" AND c.is_test=false)
              AND m."provider" IN ('NETCASH','QLINK')
         )
         SELECT
-          (SELECT COUNT(*)::int FROM "sales") AS "captured",
-          (SELECT COUNT(*)::int FROM "sales" s WHERE s."status"='QA_PENDING') AS "qaPending",
-          (SELECT COUNT(*)::int FROM "sales" s WHERE s."status"='QA_APPROVED'
+          (SELECT COUNT(*)::int FROM "sales" s WHERE EXISTS (SELECT 1 FROM clients c WHERE c.id=s."clientId" AND c.is_test=false)) AS "captured",
+          (SELECT COUNT(*)::int FROM "sales" s WHERE s."status"='QA_PENDING' AND EXISTS (SELECT 1 FROM clients c WHERE c.id=s."clientId" AND c.is_test=false)) AS "qaPending",
+          (SELECT COUNT(*)::int FROM "sales" s WHERE s."status"='QA_APPROVED' AND EXISTS (SELECT 1 FROM clients c WHERE c.id=s."clientId" AND c.is_test=false)
              AND EXISTS (SELECT 1 FROM "quality_checks" q WHERE q."saleId"=s."id" AND q."status"='PASSED')) AS "qaApproved",
           (SELECT COUNT(*)::int FROM eligible) AS "readyForExport",
           (SELECT COUNT(*)::int FROM "file_exports"
@@ -458,7 +458,7 @@ router.get("/pipeline", async (req: FeedbackRequest, res: Response) => {
           SELECT m."saleId",m."provider",m."outcome"
             FROM "sale_export_masters" m
             JOIN "sales" s ON s."id"=m."saleId"
-           WHERE m."lastExportedAt" IS NOT NULL
+           WHERE m."lastExportedAt" IS NOT NULL AND EXISTS (SELECT 1 FROM clients c WHERE c.id=s."clientId" AND c.is_test=false)
              AND m."provider" IN ('NETCASH','QLINK')
         )
         SELECT p."provider",
@@ -521,7 +521,7 @@ router.get("/master", async (req: FeedbackRequest, res: Response) => {
   }
   const sortBy = ["updatedAt", "lastFeedbackAt", "clientName", "outcome"].includes(text(req.query.sortBy, 30)) ? text(req.query.sortBy, 30) : "updatedAt";
   const direction = text(req.query.direction, 4).toUpperCase() === "ASC" ? "ASC" : "DESC";
-  const values: any[] = []; const conditions: string[] = [];
+  const values: any[] = []; const conditions: string[] = ['c.is_test=false'];
   const add = (sql: string, value: any) => { values.push(value); conditions.push(sql.replace("?", `$${values.length}`)); };
   if (search) {
     values.push(`%${search}%`, `%${search}%`, search, `%${search}%`);

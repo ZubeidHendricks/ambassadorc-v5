@@ -68,10 +68,12 @@ export function validateCampaignDraft(input: CampaignDraft, now = new Date()): C
 }
 
 export type CandidatePolicy = {
+  isTest?: boolean;
   id: number; status: string; productId: number; premiumAmountCents: number;
   tierName: string | null; variant: "PSA" | "STANDARD" | "UNMAPPED";
 };
 export function campaignEligibility(policy: CandidatePolicy, draft: CampaignDraft): string | null {
+  if (policy.isTest) return "Test records are excluded";
   if (draft.historical) return "Historical reference only";
   if (policy.status !== "ACTIVE") return "Policy is not active";
   if (draft.excludedPolicyIds.includes(policy.id)) return "Explicitly excluded";

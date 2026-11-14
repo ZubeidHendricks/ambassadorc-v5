@@ -41,4 +41,12 @@ Deliver client PDFs with an independently communicated password, not an ID-deriv
 
 **Why:** Outgoing documents contain full personal details and the source schedules contain plan-specific insurance terms. A merged identity alone does not make a mismatched insurance document safe to send.
 
+Email delivery must use the official Resend Node SDK with explicit application Secrets, not a fallback through a personal mailbox or the workspace connector. Preserve WhatsApp as a separately selected channel.
+
+**Why:** The user specifically chose Resend and required missing configuration to block sending.
+
+Internal delivery tests must use flagged test records excluded from reports, exports, Netcash/Q-Link and premium campaigns. Use fake identity, contact and collection values except the explicitly approved internal names and email addresses; never contact fake phone numbers.
+
+**Why:** The user authorised a narrowly scoped internal welcome-pack test, not sends to real clients or provider submissions.
+
 **How to apply:** Premium campaigns must use the same live-record merge, validation, encryption and exact-copy archive path as single delivery. Source-pending products remain blocked.

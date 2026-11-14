@@ -5,12 +5,18 @@ import { existsSync } from "node:fs";
 import prisma from "../lib/prisma";
 import { sendPremiumNoticeDocument } from "./premium-notice-transport";
 import { getUltraMsgStatus } from "../integrations/ultramsg";
+import { domainStatus, emailConfiguration, sendDocumentEmail } from "./resend-delivery";
+import { reconcileEmailEvents } from "../routes/resend-webhook";
+import { deliverWelcomePack } from "./document-email-pack";
 
 export const templates = [
   { id: "welcome-legal", label: "LifeSaver Legal welcome", available: false, reason: "Nicole's standard Legal welcome letter is pending." },
   { id: "welcome-psa", label: "LifeSaver Legal PSA welcome", available: true },
   { id: "welcome-24", label: "LifeSaver24 welcome", available: true },
   { id: "schedule-24", label: "LifeSaver24 benefits / advice / statutory notice", available: true },
+  { id: "wording-24", label: "LifeSaver24 policy wording", available: true },
+  { id: "vas-24", label: "Vitallegal VAS for LifeSaver24", available: true },
+  { id: "welcome-pack-24", label: "Full LifeSaver24 welcome pack (email only)", available: true },
   { id: "disclosure-psa", label: "LifeSaver Legal PSA disclosure / advice", available: true },
   { id: "increase-legal", label: "LifeSaver Legal increase — historical source, sends blocked", available: true },
 ];
@@ -87,7 +93,8 @@ export function mergeFields(policy: any, templateId: string, change?: any, now =
     startDate: "Commencement date", address1: "Postal address", postalCode: "Postal code",
     cellphone: "Cellphone", collection: "Collection method and debit date or PERSAL number" };
   for (const [key, label] of Object.entries(labels)) if (!fields[key]) problems.push(label);
-  if (fields.idNumber && !validId(fields.idNumber)) problems.push("Valid South African ID number");
+  const internalFakeId = c.isTest === true && /^0{12}[1-4]$/.test(fields.idNumber);
+  if (fields.idNumber && !validId(fields.idNumber) && !internalFakeId) problems.push("Valid South African ID number");
   if (fields.cellphone && !/^(?:0|\+?27)\d{9}$/.test(fields.cellphone)) problems.push("Valid South African cellphone");
   if (fields.postalCode && !/^\d{4}$/.test(fields.postalCode)) problems.push("Four-digit postal code");
   if (fields.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email)) problems.push("Valid email address");
@@ -166,39 +173,60 @@ export async function loadDocument(request: DocumentRequest, db = prisma) {
   return { policy, change, fields: mergeFields(policy, request.templateId, change) };
 }
 export async function previewDocument(request: DocumentRequest) {
+  if (request.templateId === "welcome-pack-24") {
+    const parts = await Promise.all(["welcome-24", "wording-24", "schedule-24", "vas-24"]
+      .map(templateId => previewDocument({ ...request, templateId })));
+    return runDocumentRenderer({ merge: parts.map(p => p.toString("base64")) });
+  }
   const data = await loadDocument(request);
   return runDocumentRenderer({ templateId: request.templateId, version: TEMPLATE_VERSION, fields: data.fields });
 }
 
 export async function deliverDocument(request: DocumentRequest & {
+  channel?: "email" | "whatsapp";
   password: string; confirm: boolean; passwordSharedSeparately: boolean; idempotencyKey: string;
 }, actorId: string, db = prisma, transport = sendPremiumNoticeDocument) {
   validateChangeScope(request);
+  const channel = request.channel ?? "whatsapp";
+  if (!["email", "whatsapp"].includes(channel)) throw new DocumentValidationError(["Choose email or WhatsApp"]);
   if (request.confirm !== true || request.passwordSharedSeparately !== true)
     throw new DocumentValidationError(["Confirm delivery and sharing the PDF password through a separate agreed channel"]);
   if (typeof request.password !== "string" || !/^[\x21-\x7e]{12,40}$/.test(request.password))
     throw new DocumentValidationError(["A 12–40 character PDF password without spaces"]);
   if (!/^[a-zA-Z0-9-]{16,80}$/.test(request.idempotencyKey))
     throw new DocumentValidationError(["Valid send request identifier"]);
+  if (request.templateId === "welcome-pack-24") {
+    if (channel !== "email") throw new DocumentValidationError(["The full welcome pack currently requires email"]);
+    return deliverWelcomePack(request, actorId, db);
+  }
   const id = randomUUID();
   // A durable, unique claim precedes generation and transport; failed/uncertain attempts require review.
+  const deliveryKey = `${request.policyId}:${request.templateId}:${request.changeId ?? TEMPLATE_VERSION}${channel === "email" ? ":email" : ""}`;
   const prior: any[] = await db.$queryRaw`SELECT id, status, "policyId", "templateId", "deliveryKey", "templateVersion", sha256
     FROM client_document_archives WHERE "requestKey" = ${request.idempotencyKey}`;
   if (prior.length) {
     if (prior[0].policyId !== request.policyId || prior[0].templateId !== request.templateId ||
-        prior[0].deliveryKey !== `${request.policyId}:${request.templateId}:${request.changeId ?? TEMPLATE_VERSION}`)
+        prior[0].deliveryKey !== deliveryKey)
       throw new DocumentValidationError(["Send request identifier belongs to a different document"]);
     return { archiveId: prior[0].id, status: prior[0].status, sha256: prior[0].sha256, templateVersion: prior[0].templateVersion };
   }
   const loaded = await loadDocument(request, db); // No cached preview or caller-supplied client details.
-  if (transport === sendPremiumNoticeDocument && !getUltraMsgStatus().configured)
+  if (channel === "email") {
+    if (!emailConfiguration().configured)
+      throw new DocumentValidationError(["Email is not configured; no send attempted"]);
+    if (!loaded.policy.client.email) throw new DocumentValidationError(["Client email address"]);
+    if ((await domainStatus()).status !== "verified")
+      throw new DocumentValidationError(["Resend sender domain verification could not be confirmed; see Integrations"]);
+  }
+  if (channel === "whatsapp" && loaded.policy.client.isTest)
+    throw new DocumentValidationError(["Internal test records may only use email; fake phone numbers must never be contacted"]);
+  if (channel === "whatsapp" && transport === sendPremiumNoticeDocument && !getUltraMsgStatus().configured)
     throw new DocumentValidationError(["WhatsApp gateway is not configured; no send attempted"]);
   if (request.templateId === "increase-legal" && ["ACCEPTED", "SENDING", "UNKNOWN"].includes(loaded.change?.noticeStatus ?? ""))
     throw new DocumentValidationError(["This premium notice was already accepted or has an uncertain outcome; reconcile before resending"]);
-  const deliveryKey = `${request.policyId}:${request.templateId}:${request.changeId ?? TEMPLATE_VERSION}`;
   const claimed: any[] = await db.$queryRaw`
-    INSERT INTO client_document_archives (id, "policyId", "templateId", "templateVersion", "requestKey", "deliveryKey", "actorId", status)
-    VALUES (${id}, ${request.policyId}, ${request.templateId}, ${TEMPLATE_VERSION}, ${request.idempotencyKey}, ${deliveryKey}, ${actorId}, 'PREPARING')
+    INSERT INTO client_document_archives (id, "policyId", "templateId", "templateVersion", "requestKey", "deliveryKey", "actorId", status,channel)
+    VALUES (${id}, ${request.policyId}, ${request.templateId}, ${TEMPLATE_VERSION}, ${request.idempotencyKey}, ${deliveryKey}, ${actorId}, 'PREPARING',${channel})
     ON CONFLICT DO NOTHING RETURNING id`;
   if (!claimed.length) throw new DocumentValidationError(["A delivery for this policy and template already exists; review its archive before retrying"]);
   let attempted = false;
@@ -211,11 +239,17 @@ export async function deliverDocument(request: DocumentRequest & {
     await db.$executeRaw`UPDATE client_document_archives SET pdf=${pdf}, sha256=${sha256}, filename=${filename},
       status='SENDING', "attemptedAt"=NOW() WHERE id=${id}`;
     attempted = true;
-    const result = await transport(loaded.policy.client.cellphone, filename, pdf,
-      "Your personalised LifeSaver document is attached. Use the password provided through the separately agreed channel.");
+    const text = "Your personalised LifeSaver document is attached. Use the password provided through the separately agreed channel.";
+    const result = channel === "email" ? await sendDocumentEmail({
+      to: loaded.policy.client.email!,
+      subject: `${loaded.policy.client.isTest ? "[TEST] " : ""}LifeSaver personalised document`,
+      text: `${loaded.policy.client.isTest ? "This is an internal test of Cortex document delivery. No action is needed.\n\n" : ""}${text}`,
+      attachments: [{ filename, content: pdf }], key: id,
+    }) : await transport(loaded.policy.client.cellphone, filename, pdf, text);
     const status = result.sent ? "ACCEPTED" : result.uncertain ? "UNKNOWN" : "FAILED";
     await db.$executeRaw`UPDATE client_document_archives SET status=${status}, "providerId"=${result.providerId},
       "sentAt"=${result.sent ? new Date() : null} WHERE id=${id}`;
+    if (channel === "email" && result.providerId) await reconcileEmailEvents(result.providerId, db);
     if (request.changeId && request.templateId === "increase-legal") {
       await db.premiumChange.updateMany({ where: { id: request.changeId, policyId: request.policyId },
         data: { noticeStatus: status, noticeAttemptedAt: new Date(), noticeProviderId: result.providerId,

@@ -1,4 +1,5 @@
 import ProviderPreflight from './ProviderPreflight'
+import { personalisedJson, type DocumentEmailStatus } from './personalised-documents-api'
 import { useState, useEffect, useCallback } from 'react'
 import {
   Building2,
@@ -493,6 +494,42 @@ function ConfigModal({ open, onClose, config, onSave }: ConfigModalProps) {
   )
 }
 
+function DocumentEmailVerification() {
+  const [data, setData] = useState<DocumentEmailStatus | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(false)
+  const [reload, setReload] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    setLoading(true)
+    setError(false)
+    setData(null)
+    personalisedJson<DocumentEmailStatus>('/email-status', undefined, controller.signal)
+      .then(value => { if (!controller.signal.aborted) setData(value) })
+      .catch(() => { if (!controller.signal.aborted) setError(true) })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false) })
+    return () => controller.abort()
+  }, [reload])
+  const description = data?.status === 'verified' ? 'The provider reports this sender domain as verified. This does not confirm delivery of any document.'
+    : data?.status === 'unavailable' ? 'Verification unavailable: provider API access or permissions are unavailable. Domain verification cannot be confirmed.'
+    : data?.status === 'not_configured' ? 'Email is not configured. Configure the server-side secrets before sending.'
+    : data?.status === 'invalid_sender' ? 'The configured sender address is invalid. Ask an administrator to correct the server-side sender configuration.'
+    : data?.status === 'not_registered' ? 'The sender domain is not registered with the provider. Register it and complete DNS verification.'
+    : 'Domain verification is not confirmed. Review the provider status and DNS records before sending.'
+  return <Card>
+    <CardHeader className="pb-3"><div className="flex flex-wrap items-start justify-between gap-3"><div><CardTitle className="text-base">Document email domain verification</CardTitle><p className="mt-1 text-sm text-gray-500">Read-only provider check. Refreshing never sends an email.</p></div><Button variant="outline" disabled={loading} onClick={() => setReload(value => value + 1)}><RefreshCw className="h-4 w-4" />Refresh email status</Button></div></CardHeader>
+    <CardContent className="space-y-4">
+      {loading ? <div role="status" className="h-20 animate-pulse rounded-lg bg-primary/5"><span className="sr-only">Loading email verification</span></div>
+        : error ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800"><p>Email verification could not be loaded. No verification status is confirmed.</p><button type="button" className="mt-2 underline" onClick={() => setReload(value => value + 1)}>Retry status check</button></div>
+        : data && <><div role="status" className={`rounded-lg border p-3 text-sm ${data.status === 'verified' ? 'border-primary/20 bg-primary/5 text-primary' : 'border-amber-200 bg-amber-50 text-amber-900'}`}><p className="font-semibold">Domain status: {data.status}</p><p className="mt-1">{description}</p><p className="mt-2">Email configuration: {data.configured ? 'configured' : 'not configured'} · Delivery webhook: {data.webhookConfigured ? 'configured' : 'not configured'}</p>{!data.webhookConfigured && <p className="mt-1">Delivery, bounce and complaint updates may be unavailable without the webhook. Provider acceptance is not delivery.</p>}</div>
+        <div><h3 className="text-sm font-semibold text-gray-900">Provider DNS records</h3><p className="mt-1 text-xs text-gray-500">Use the exact names and values returned below; do not shorten or modify them.</p>
+          {data.records.length ? <div className="mt-3 overflow-x-auto rounded-lg border border-gray-200"><table className="w-full text-left text-xs"><thead className="bg-gray-50 text-gray-600"><tr>{['Record', 'Type', 'Name', 'Value', 'TTL', 'Priority', 'Status'].map(label => <th key={label} className="px-3 py-2 font-medium">{label}</th>)}</tr></thead><tbody className="divide-y divide-gray-100">{data.records.map((record, index) => <tr key={index}><td className="px-3 py-3">{record.record ?? 'Not provided'}</td><td className="px-3 py-3">{record.type}</td><td className="px-3 py-3"><code className="whitespace-pre-wrap break-all">{record.name}</code></td><td className="min-w-64 px-3 py-3"><code className="whitespace-pre-wrap break-all">{record.value}</code></td><td className="px-3 py-3">{record.ttl ?? 'Not provided'}</td><td className="px-3 py-3">{record.priority ?? 'Not provided'}</td><td className="px-3 py-3">{record.status ?? 'Not provided'}</td></tr>)}</tbody></table></div> : <p className="mt-3 rounded-lg bg-gray-50 p-3 text-sm text-gray-600">No DNS records returned. An empty record list does not establish verification.</p>}
+        </div></>}
+      <div className="rounded-lg border border-gray-200 p-3 text-xs text-gray-600"><p className="font-semibold text-gray-700">Server-side settings — names only</p><p className="mt-1">Required: <code>RESEND_API_KEY</code>, <code>RESEND_FROM_EMAIL</code>. Delivery events: <code>RESEND_WEBHOOK_SECRET</code>. Optional reply address: <code>RESEND_REPLY_TO</code>.</p><p className="mt-1">Manage these in the server secret store. This screen does not accept or display secret values.</p></div>
+    </CardContent>
+  </Card>
+}
+
 // ─── Main Integrations Page ─────────────────────────────────────────
 
 export default function Integrations() {
@@ -769,6 +806,7 @@ export default function Integrations() {
       </div>
 
       <ProviderConsole />
+      <DocumentEmailVerification />
 
       {/* Summary stats */}
       <ProviderPreflight />

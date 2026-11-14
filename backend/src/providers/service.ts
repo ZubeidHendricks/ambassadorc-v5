@@ -74,6 +74,10 @@ export class ProviderService {
   async submit(id: string, mode: "mock"|"live", outcome = "accepted") {
     if (!["mock","live"].includes(mode) || !["accepted","rejected","timeout"].includes(outcome)) throw new Error("Invalid submission mode or mock outcome");
     const {submission: row} = await this.get(id);
+    if (row.saleId && !await this.db.sale.findFirst({ where: { id: row.saleId, client: { isTest: false } } }))
+      throw new Error("Linked sale is unavailable or is a test record");
+    if (row.policyId && !await this.db.policy.findFirst({ where: { id: row.policyId, client: { isTest: false } } }))
+      throw new Error("Linked policy is unavailable or is a test record");
     if (mode === "live") assertLiveAllowed(!!row.approvedBy);
     // Atomic claim, committed BEFORE the transport boundary. Only one caller can claim.
     const claimed = await this.db.$transaction(async tx => {

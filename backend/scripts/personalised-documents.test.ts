@@ -22,7 +22,7 @@ async function main() {
   await mkdir(out, { recursive: true });
   assert(validId(fixture("welcome-24").client.idNumber));
   const samples: Buffer[] = [];
-  for (const t of templates.filter(t => t.available)) {
+  for (const t of templates.filter(t => t.available && t.id !== "welcome-pack-24")) {
     const p = fixture(t.id);
     const fields = mergeFields(p, t.id, change, new Date("2026-11-14T10:00:00Z"));
     const pdf = await runDocumentRenderer({ templateId: t.id, version: TEMPLATE_VERSION, fields, sample: true });

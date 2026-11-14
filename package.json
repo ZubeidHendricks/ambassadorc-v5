@@ -27,6 +27,7 @@
   "dependencies": {
     "@replit/connectors-sdk": "^0.4.3",
     "docx": "^9.6.1",
-    "fast-xml-parser": "^5.12.1"
+    "fast-xml-parser": "^5.12.1",
+    "resend": "^6.38.1"
   }
 }

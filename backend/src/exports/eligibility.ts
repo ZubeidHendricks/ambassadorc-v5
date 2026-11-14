@@ -7,6 +7,7 @@ export function nativeSaleExportEligibilityWhere(saleAlias = "s"): string {
   const s = saleAlias;
   return `
     ${s}."status"='QA_APPROVED'
+    AND EXISTS (SELECT 1 FROM clients c WHERE c.id=${s}."clientId" AND c.is_test=false)
     AND EXISTS (
       SELECT 1 FROM "quality_checks" q
        WHERE q."saleId"=${s}."id" AND q."status"='PASSED'

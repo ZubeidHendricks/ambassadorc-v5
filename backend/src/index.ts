@@ -32,6 +32,7 @@ import paymentRoutes from "./routes/payments";
 import salesRoutes from "./routes/sales";
 import documentRoutes from "./routes/documents";
 import personalisedDocumentRoutes from "./routes/personalised-documents";
+import resendWebhookRoutes from "./routes/resend-webhook";
 import smsRoutes from "./routes/sms";
 import qaRoutes from "./routes/qa";
 import commissionRoutes from "./routes/commissions";
@@ -122,6 +123,7 @@ app.use("/api/auth", authLimiter);
 // Feedback CSVs are carried inside JSON; allow escaping overhead without
 // raising the limit on every API. The router caps decoded CSV content at 1 MB.
 app.use("/api/export-feedback", express.json({ limit: "2mb" }));
+app.use("/api/webhooks/resend", resendWebhookRoutes);
 app.use(express.json({ limit: "10kb" }));
 app.use(express.urlencoded({ extended: true, limit: "10kb" }));
 

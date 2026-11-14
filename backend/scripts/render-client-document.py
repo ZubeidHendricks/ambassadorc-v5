@@ -66,10 +66,21 @@ def render(data):
             raise ValueError("Merged Word letter changed the original page count")
     else:
         filename = {"welcome-24": "welcome-24.pdf", "schedule-24": "schedule.pdf",
+                    "wording-24": "wording-24.pdf", "vas-24": "vas-24.pdf",
                     "disclosure-psa": "disclosure.pdf", "increase-legal": "increase.pdf"}[kind]
         doc = fitz.open(ROOT / filename)
         page = doc[0]
-        if kind == "welcome-24":
+        if kind in ("wording-24", "vas-24"):
+            # Add identity only in the existing first-page gap; never replace terms,
+            # remove artwork, append pages, or reflow the original.
+            label = fullname + " | Policy " + fields["policyNumber"]
+            x, y, width = (29, 241, 537) if kind == "wording-24" else (242, 650, 310)
+            font = fitz.Font("helv")
+            if font.text_length(label, fontsize=9) > width:
+                raise ValueError("Client label does not fit original document")
+            page.insert_text((x, y), label, fontname="helv", fontsize=9,
+                             color=(1, 1, 1) if kind == "wording-24" else (0.08, .25, .3))
+        elif kind == "welcome-24":
             # Whole-line mapping preserves line origins without overlapping names.
             # The bare name also occurs in the salutation; merge all those
             # occurrences once without adding a second salutation overlay.

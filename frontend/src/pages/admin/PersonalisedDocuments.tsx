@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import {
   PersonalisedDocumentError, personalisedJson, personalisedPdf,
   type DocumentTemplate, type DocumentPolicy, type ApprovedDocumentChange,
-  type DocumentRequest, type ArchivedDocument, type DocumentSendResult,
+  type DocumentRequest, type ArchivedDocument, type DocumentSendResult, type DocumentChannel, type DocumentChannels,
 } from './personalised-documents-api'
 
 const control = 'mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:bg-gray-100 disabled:opacity-70'
@@ -42,6 +42,11 @@ export default function PersonalisedDocuments() {
   const [sendState, setSendState] = useState<Attempt['state']>('ready')
   const [result, setResult] = useState<DocumentSendResult | null>(null)
   const [downloadId, setDownloadId] = useState<string | null>(null)
+  const [channel, setChannel] = useState<DocumentChannel>('whatsapp')
+  const [channels, setChannels] = useState<DocumentChannels | null>(null)
+  const [channelLoading, setChannelLoading] = useState(true)
+  const [channelError, setChannelError] = useState<PersonalisedDocumentError | null>(null)
+  const [channelReload, setChannelReload] = useState(0)
   const attempt = useRef<Attempt | null>(null)
   const previewSequence = useRef(0)
   const template = templates.find(item => item.id === templateId)
@@ -49,13 +54,26 @@ export default function PersonalisedDocuments() {
   const selectedChange = changes.find(item => String(item.id) === changeId)
   const request: DocumentRequest | null = policy && template?.available && (!needsChange || selectedChange) && !detailLoading && !detailError
     ? { policyId: policy.id, templateId, ...(needsChange && selectedChange ? { changeId: selectedChange.id } : {}) } : null
-  const signature = JSON.stringify({ policy: policy?.id, templateId, changeId: needsChange ? changeId : undefined })
+  const signature = JSON.stringify({ policy: policy?.id, templateId, changeId: needsChange ? changeId : undefined, channel, recipientEmail: channel === 'email' ? policy?.email : undefined })
   const currentSignature = useRef(signature)
   currentSignature.current = signature
   const sending = sendState === 'sending'
   const locked = sending || sendState === 'recorded' || sendState === 'unknown'
   const validPassword = /^[\x21-\x7e]{12,40}$/.test(password)
   const singlePreviewed = !!preview && !preview.bulk && preview.signature === signature
+  const channelReady = !channelLoading && !channelError && channels?.[channel].configured === true && (channel !== 'email' || !!policy?.email?.trim())
+
+  useEffect(() => {
+    const controller = new AbortController()
+    setChannelLoading(true)
+    setChannelError(null)
+    setChannels(null)
+    personalisedJson<DocumentChannels>('/channels', undefined, controller.signal)
+      .then(data => { if (!controller.signal.aborted) setChannels(data) })
+      .catch(e => { if (!controller.signal.aborted) setChannelError(asError(e)) })
+      .finally(() => { if (!controller.signal.aborted) setChannelLoading(false) })
+    return () => controller.abort()
+  }, [channelReload])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -141,9 +159,9 @@ export default function PersonalisedDocuments() {
   }
 
   async function sendDocument(retry = false) {
-    if (!request || !validPassword || !shared || !confirmed || !singlePreviewed || attempt.current?.state === 'sending' || attempt.current?.state === 'recorded') return
+    if (!request || !channelReady || !validPassword || !shared || !confirmed || !singlePreviewed || attempt.current?.state === 'sending' || attempt.current?.state === 'recorded') return
     if (attempt.current?.state === 'unknown' && !retry) return
-    if (!window.confirm(`${retry ? 'Retry the same protected send attempt' : 'Send the encrypted personalised document'} for policy ${policy?.policyNumber}? The PDF password must already have been provided through a separate agreed channel. Provider acceptance is not delivery.`)) return
+    if (!window.confirm(`${retry ? 'Retry the same protected send attempt' : 'Send the encrypted personalised document'} via ${channel === 'email' ? `email to ${policy?.email}` : 'WhatsApp to the policy recipient'} for policy ${policy?.policyNumber}? The PDF password must already have been provided through a separate agreed channel. Provider acceptance is not delivery.`)) return
     if (!attempt.current || attempt.current.signature !== signature) {
       attempt.current = { signature, key: crypto.randomUUID(), state: 'ready' }
     }
@@ -153,7 +171,7 @@ export default function PersonalisedDocuments() {
     setError(null)
     try {
       const data = await personalisedJson<DocumentSendResult>('/send', {
-        ...request, password, confirm: true, passwordSharedSeparately: true, idempotencyKey: activeAttempt.key,
+        ...request, channel, password, confirm: true, passwordSharedSeparately: true, idempotencyKey: activeAttempt.key,
       })
       activeAttempt.state = 'recorded'
       if (currentSignature.current === activeAttempt.signature) {
@@ -221,7 +239,7 @@ export default function PersonalisedDocuments() {
               </label>}
             {!policyLoading && !policyError && !policies.length && <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-600">No policies found. Try another name or policy number.</p>}
             {policyError && <ErrorPanel error={policyError} retry={() => setReload(value => value + 1)} />}
-            {policy && <p className="rounded-lg bg-primary/5 px-3 py-2 text-sm text-primary">{policy.clientName}<br /><span className="font-medium">{policy.policyNumber}</span> · {policy.productName}</p>}
+            {policy && <div className="rounded-lg bg-primary/5 px-3 py-2 text-sm text-primary"><p>{policy.clientName}<br /><span className="font-medium">{policy.policyNumber}</span> · {policy.productName}{policy.isTest ? ' · Test policy' : ''}</p><p className="mt-1 break-all">Recipient email: {policy.email || 'Not recorded'}</p><p className="mt-1 text-xs">Recipients come from the policy record and cannot be overridden here.</p></div>}
             {loading ? <div role="status" className="h-11 animate-pulse rounded-lg bg-primary/10"><span className="sr-only">Loading templates</span></div> :
               <label className="block text-sm font-medium text-gray-700" htmlFor="pd-template">Source template
                 <select id="pd-template" className={control} value={templateId} disabled={sending} onChange={event => { setTemplateId(event.target.value); setChangeId('') }}>
@@ -248,6 +266,18 @@ export default function PersonalisedDocuments() {
           <div className="rounded-xl border border-gray-200 bg-gray-50 p-4 sm:p-5">
             <h3 className="flex items-center gap-2 font-semibold text-gray-900"><LockKeyhole className="h-4 w-4 text-primary" />2. Protect and authorise</h3>
             <p className="mt-2 text-sm text-gray-600">Preview the selected document first. The preview is an unencrypted, authenticated staff view; never share it with a client.</p>
+            <label htmlFor="pd-channel" className="mt-4 block text-sm font-medium text-gray-700">Delivery channel
+              <select id="pd-channel" className={control} value={channel} disabled={locked} onChange={event => setChannel(event.target.value as DocumentChannel)}>
+                <option value="whatsapp">WhatsApp</option>
+                <option value="email">Email</option>
+              </select>
+            </label>
+            <p className="mt-1 text-xs text-gray-500">Changing the channel clears the preview, password and authorisation. Review again before sending.</p>
+            <Button variant="outline" className="mt-3" disabled={channelLoading || sending} onClick={() => setChannelReload(value => value + 1)}><RefreshCw className="h-4 w-4" />Refresh channel status</Button>
+            {channelLoading ? <div role="status" className="mt-3 h-9 animate-pulse rounded-lg bg-primary/10"><span className="sr-only">Checking channel configuration</span></div> : channelError ? <div className="mt-3"><ErrorPanel error={channelError} retry={() => setChannelReload(value => value + 1)} /></div> : <div role="status" className="mt-3 text-sm">
+              <p className={channels?.[channel].configured ? 'text-gray-600' : 'text-amber-800'}>{channel === 'email' ? 'Email' : 'WhatsApp'}: {channels?.[channel].configured ? 'configured; provider acceptance does not confirm delivery.' : 'not configured. Sending is blocked; ask an administrator to complete the integration.'}</p>
+              {channel === 'email' && <><p className="mt-1 break-all text-gray-700">Recipient: {policy?.email || 'No email recorded — sending blocked.'}</p>{channels?.email.configured && !channels.email.webhookConfigured && <p className="mt-1 text-amber-800">Delivery webhook is not configured. Delivery, bounce and complaint updates may be unavailable.</p>}</>}
+            </div>}
             <label htmlFor="pd-password" className="mt-5 block text-sm font-medium text-gray-700">PDF password
               <input id="pd-password" type="password" autoComplete="new-password" spellCheck={false} minLength={12} maxLength={40} value={password} disabled={locked} onChange={event => { setPassword(event.target.value); setConfirmed(false); attempt.current = null; setError(null) }} className={control} aria-describedby="pd-password-help" />
             </label>
@@ -255,9 +285,9 @@ export default function PersonalisedDocuments() {
             {password && !validPassword && <p className="mt-1 text-xs text-red-700">Use 12–40 ASCII characters, without spaces.</p>}
             <label className="mt-5 flex items-start gap-2 text-sm text-gray-700"><input type="checkbox" className="mt-1 accent-primary" checked={shared} disabled={locked} onChange={event => setShared(event.target.checked)} /><span>I have provided this password through a separate agreed channel, not alongside the PDF.</span></label>
             <label className="mt-3 flex items-start gap-2 text-sm text-gray-700"><input type="checkbox" className="mt-1 accent-primary" checked={confirmed} disabled={locked || !singlePreviewed} onChange={event => setConfirmed(event.target.checked)} /><span>I have reviewed the policy, document and approved change (if applicable), and authorise sending this personalised document now.</span></label>
-            <Button className="mt-5 w-full" disabled={!request || !singlePreviewed || !validPassword || !shared || !confirmed || locked || previewBusy} onClick={() => void sendDocument()}><LockKeyhole className="h-4 w-4" />{sending ? 'Submitting protected send…' : sendState === 'recorded' ? `${result?.status ?? 'Recorded'} — repeat disabled` : 'Confirm encrypted send'}</Button>
+            <Button className="mt-5 w-full" disabled={!request || !channelReady || !singlePreviewed || !validPassword || !shared || !confirmed || locked || previewBusy} onClick={() => void sendDocument()}><LockKeyhole className="h-4 w-4" />{sending ? 'Submitting protected send…' : sendState === 'recorded' ? `${result?.status ?? 'Recorded'} — repeat disabled` : 'Confirm encrypted send'}</Button>
             <p className="mt-2 text-xs text-gray-500">Provider acceptance is not proof of delivery. Repeated clicks are blocked and the server deduplicates each attempt.</p>
-            {sendState === 'unknown' && <div role="status" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><p>The outcome is unknown. Do not start a new send. Refresh the archive and reconcile first. The only permitted retry reuses the exact same attempt key and password.</p><Button variant="outline" className="mt-3" onClick={() => void sendDocument(true)} disabled={sending || !singlePreviewed || !validPassword}>Retry same attempt safely</Button></div>}
+            {sendState === 'unknown' && <div role="status" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><p>The outcome is unknown. Do not start a new send. Refresh the archive and reconcile first. The only permitted retry reuses the exact same attempt key, channel and password.</p><Button variant="outline" className="mt-3" onClick={() => void sendDocument(true)} disabled={sending || !channelReady || !singlePreviewed || !validPassword}>Retry same attempt safely</Button></div>}
             {result && <div role="status" className={`mt-4 space-y-1 rounded-lg border p-3 text-sm ${result.status === 'FAILED' ? 'border-red-200 bg-red-50 text-red-800' : result.status === 'ACCEPTED' ? 'border-primary/20 bg-primary/5 text-primary' : 'border-amber-200 bg-amber-50 text-amber-900'}`}><p className="font-semibold">Send request status: {result.status}</p><p>{result.status === 'ACCEPTED' ? 'Provider accepted the request. Delivery is not confirmed.' : result.status === 'FAILED' ? 'The attempt failed and remains blocked pending review. Do not start another send.' : result.status === 'UNKNOWN' ? 'The outcome is unknown. Sending is blocked; reconcile the archive before further action.' : 'The existing attempt is still in progress. Sending is blocked; refresh the archive to review its outcome.'}</p><p>Template version: {result.templateVersion}.</p><p className="break-all font-mono text-xs">SHA-256: {result.sha256 || 'Not available — document preparation may be incomplete.'}</p><p className="text-xs">Refresh the archive below to review this attempt. Existing delivery attempts cannot be bypassed with a new key.</p></div>}
           </div>
         </div>
@@ -272,11 +302,25 @@ export default function PersonalisedDocuments() {
           <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold text-gray-900">Encrypted document archive</h3><p className="mt-1 text-sm text-gray-500">Exact archived encrypted PDFs for the selected policy. The separately agreed password is required to open each file.</p></div><Button variant="outline" disabled={!policy || archiveLoading} onClick={() => setArchiveReload(value => value + 1)}><RefreshCw className="h-4 w-4" />Refresh archive</Button></div>
           {archiveError && <div className="mt-3"><ErrorPanel error={archiveError} retry={() => setArchiveReload(value => value + 1)} /></div>}
           {archiveLoading ? <div role="status" className="mt-4 h-24 animate-pulse rounded-lg bg-primary/5"><span className="sr-only">Loading archive</span></div> : !archive.length ? <p className="mt-4 rounded-lg bg-gray-50 p-4 text-sm text-gray-500">{policy ? 'No archived documents found for this policy.' : 'Select a policy to inspect its encrypted document history.'}</p> :
-            <ul className="mt-4 divide-y divide-gray-200">{archive.map(item => <li key={item.id} className="flex flex-col justify-between gap-3 py-4 sm:flex-row"><div className="min-w-0 text-sm"><p className="break-words font-medium text-gray-900">{item.filename || 'Document file not available'}</p><p className="mt-1 text-gray-600">{templates.find(entry => entry.id === item.templateId)?.label || item.templateId} · version {item.templateVersion} · {item.status}</p><p className="mt-1 text-xs text-gray-500">Created {displayDate(item.createdAt)} · {item.sentAt ? `Provider submission ${displayDate(item.sentAt)}; delivery unconfirmed` : 'No sent timestamp recorded'}</p><p className="mt-1 break-all font-mono text-xs text-gray-500">SHA-256: {item.sha256 || 'Not available — document preparation may be incomplete.'}</p></div><Button variant="outline" disabled={downloadId !== null || !item.filename || !item.sha256} onClick={() => void download(item)}><Download className="h-4 w-4" />{!item.filename || !item.sha256 ? 'PDF unavailable' : downloadId === String(item.id) ? 'Downloading…' : 'Encrypted PDF'}</Button></li>)}</ul>}
+            <ul className="mt-4 divide-y divide-gray-200">{archive.map(item => <li key={item.id} className="flex flex-col justify-between gap-3 py-4 sm:flex-row"><div className="min-w-0 text-sm"><p className="break-words font-medium text-gray-900">{item.filename || 'Document file not available'}</p><p className="mt-1 text-gray-600">{templates.find(entry => entry.id === item.templateId)?.label || item.templateId} · version {item.templateVersion} · Request: {item.status}</p><p className="mt-1 text-xs text-gray-500">Created {displayDate(item.createdAt)} · {item.sentAt ? `Provider submission ${displayDate(item.sentAt)}` : 'No provider submission timestamp recorded'}</p><ArchiveDelivery item={item} /><p className="mt-1 break-all font-mono text-xs text-gray-500">SHA-256: {item.sha256 || 'Not available — document preparation may be incomplete.'}</p></div><Button variant="outline" disabled={downloadId !== null || !item.filename || !item.sha256} onClick={() => void download(item)}><Download className="h-4 w-4" />{!item.filename || !item.sha256 ? 'PDF unavailable' : downloadId === String(item.id) ? 'Downloading…' : 'Encrypted PDF'}</Button></li>)}</ul>}
         </div>
       </div>
     </section>
   )
+}
+
+function ArchiveDelivery({ item }: { item: ArchivedDocument }) {
+  const status = item.deliveryStatus?.toLowerCase().replace(/^email[._]/, '') || ''
+  const label = status === 'delivered' ? 'Delivered — provider reported delivery.'
+    : ['bounced', 'bounce', 'failed', 'delivery_failed'].includes(status) ? 'Delivery failed / bounced — not delivered.'
+    : ['complained', 'complaint'].includes(status) ? 'Complaint reported — review this document before further contact.'
+    : `Delivery unconfirmed${item.deliveryStatus ? ` — provider status: ${item.deliveryStatus}` : ' — no delivery event recorded'}. Acceptance is not delivery.`
+  return <div className="mt-2 space-y-1 text-xs">
+    <p className="text-gray-600">Channel: {item.channel === 'email' ? 'Email' : item.channel === 'whatsapp' ? 'WhatsApp' : 'Not recorded'}</p>
+    <p className={['bounced', 'bounce', 'failed', 'delivery_failed', 'complained', 'complaint'].includes(status) ? 'font-medium text-red-700' : 'text-gray-700'}>{label}</p>
+    <p className="break-all text-gray-500">Provider ID: {item.providerId || 'Not recorded'}</p>
+    <p className="text-gray-500">Delivery updated: {item.deliveryUpdatedAt ? new Date(item.deliveryUpdatedAt).toLocaleString('en-ZA') : 'No update recorded'}</p>
+  </div>
 }
 
 function ErrorPanel({ error, retry }: { error: PersonalisedDocumentError; retry?: () => void }) {

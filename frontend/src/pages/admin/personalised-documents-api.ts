@@ -1,9 +1,15 @@
 export type DocumentId = number | string
 export type DocumentTemplate = { id: string; label: string; available: boolean; reason?: string }
-export type DocumentPolicy = { id: DocumentId; policyNumber: string; clientName: string; productName: string }
+export type DocumentPolicy = { id: DocumentId; policyNumber: string; clientName: string; productName: string; email: string | null; isTest: boolean }
+export type DocumentChannel = 'email' | 'whatsapp'
+export type DocumentChannels = { email: { configured: boolean; webhookConfigured: boolean }; whatsapp: { configured: boolean } }
+export type DocumentEmailStatus = {
+  configured: boolean; webhookConfigured: boolean; status: string
+  records: Array<{ record?: string; type: string; name: string; value: string; ttl?: string; priority?: number; status?: string }>
+}
 export type ApprovedDocumentChange = { id: DocumentId; oldAmount: number | string; newAmount: number | string; effectiveDate: string }
 export type DocumentRequest = { policyId: DocumentId; templateId: string; changeId?: DocumentId }
-export type ArchivedDocument = { id: DocumentId; templateId: string; templateVersion: string; createdAt: string; sentAt?: string | null; status: string; sha256: string | null; filename: string | null }
+export type ArchivedDocument = { id: DocumentId; templateId: string; templateVersion: string; createdAt: string; sentAt?: string | null; status: string; sha256: string | null; filename: string | null; channel?: DocumentChannel | null; providerId?: string | null; deliveryStatus?: string | null; deliveryUpdatedAt?: string | null }
 export type DocumentSendResult = { archiveId: DocumentId; status: 'ACCEPTED' | 'UNKNOWN' | 'FAILED' | 'PREPARING' | 'SENDING'; sha256: string | null; templateVersion: string }
 
 export class PersonalisedDocumentError extends Error {

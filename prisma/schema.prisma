@@ -399,6 +399,7 @@ model NumberChangeRequest {
 
 model Client {
   id          Int       @id @default(autoincrement())
+  isTest      Boolean   @default(false) @map("is_test")
   title       String?   @db.VarChar(10)
   firstName   String    @db.VarChar(100)
   lastName    String    @db.VarChar(100)
@@ -695,11 +696,35 @@ model ClientDocumentArchive {
   filename        String?
   sha256          String?
   providerId      String?
+  channel         String   @default("whatsapp")
+  deliveryStatus  String?
+  deliveryUpdatedAt DateTime? @db.Timestamptz
   pdf             Bytes?
   policy          Policy   @relation(fields: [policyId], references: [id], onDelete: Restrict)
 
   @@index([policyId, createdAt])
   @@map("client_document_archives")
+}
+
+model DocumentEmailEvent {
+  id String @id
+  providerId String
+  status String
+  occurredAt DateTime @db.Timestamptz
+  receivedAt DateTime @default(now()) @db.Timestamptz
+  @@index([providerId])
+  @@map("document_email_events")
+}
+
+model DocumentEmailPack {
+  id String @id
+  policyId Int
+  deliveryKey String @unique
+  requestKey String @unique
+  status String
+  providerId String?
+  createdAt DateTime @default(now()) @db.Timestamptz
+  @@map("document_email_packs")
 }
 
 model WelcomePack {
