@@ -5,7 +5,7 @@ import { requestPolicyPremiumChange, decidePolicyPremiumChange, dispatchPremiumN
 import { sendPremiumNoticeDocument } from "../src/services/premium-notice-transport";
 
 function fixture() {
-  const policy = { id: 4, status: "ACTIVE", premiumAmount: new Prisma.Decimal("100.00") };
+  const policy = { id: 4, status: "ACTIVE", premiumAmount: new Prisma.Decimal("100.00"), product: { name: "LifeSaver Legal" } };
   const changes: any[] = [];
   let nextId = 1;
   const tx: any = {
@@ -87,6 +87,21 @@ test("legacy automatic dispatch stays unsent and directs staff to personalised d
   assert.equal(second.noticeStatus, "NOT_SENT");
   await dispatchPremiumNotice(db, 1, accepted);
   assert.equal(sends, 0);
+});
+
+test("approval cannot change a product without a supported protected notice", async () => {
+  const { db, changes, policy } = fixture();
+  await requestPolicyPremiumChange(db, request);
+  policy.product.name = "LifeSaver24 Basic";
+  await assert.rejects(decidePolicyPremiumChange(db, { id: 1, status: "APPROVED",
+    confirmed: true, actorId: 1, ipAddress: null }), /notice template/);
+  assert.equal(policy.premiumAmount.toString(), "100");
+  assert.equal(changes[0].status, "PENDING");
+  policy.product.name = "LifeSaver Legal";
+  changes[0].newAmount = new Prisma.Decimal("90");
+  await assert.rejects(decidePolicyPremiumChange(db, { id: 1, status: "APPROVED",
+    confirmed: true, actorId: 1, ipAddress: null }), /increases only/);
+  assert.equal(policy.premiumAmount.toString(), "100");
 });
 
 test("document path cannot dispatch a pending native notice or resend an accepted notice", async () => {

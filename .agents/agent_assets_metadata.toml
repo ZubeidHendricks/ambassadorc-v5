@@ -512,3 +512,87 @@ mtime_ms = 1794658845746
 storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:26919ee1-38c8-46a6-81f4-60f156efec59/e66a8f9f-7acf-4ca8-8762-12e47d2741b1/5de92bd8-0834-44d5-9dcd-71e33dc052be"
 storage_version_token = "1794659218663457"
 content_type = "application/pdf"
+
+[[outputs]]
+id = "D8Nq2zOcOrcihVyyx3_ds"
+uri = "file://generated-artifacts/original-letter-comparisons/compare-originals-and-samples.html"
+type = "html"
+title = "Compare originals and personalised samples"
+description = "Side-by-side review of all three letters, with conversion and field-fitting notes."
+logical_id = "faac6dce-2846-4415-8a66-8eed0afd80be"
+content_hash = "sha256:653039550ba0b44f70d67780b610bec8bd028964836a12435e2468376724ea32"
+size = 2006769
+mtime_ms = 1794660704806
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:26919ee1-38c8-46a6-81f4-60f156efec59/faac6dce-2846-4415-8a66-8eed0afd80be/154e1831-7835-4a0f-b9db-d730d8b3271c"
+storage_version_token = "1794660816283850"
+content_type = "text/html"
+
+[[outputs]]
+id = "5shFBkPvCx1SNik4U3mbB"
+uri = "file://generated-artifacts/original-letter-comparisons/originals-vs-personalised-samples.pdf"
+type = "pdf"
+title = "Side-by-side comparison PDF"
+description = "Three comparison pages for downloading or sharing with your team."
+logical_id = "3fbe18d7-334d-4878-8e73-a757c68cd2ae"
+content_hash = "sha256:b4c02725ffa1bf5208fa4185998fad24abd8c4c95da149af3c7d98386898931b"
+size = 3910867
+mtime_ms = 1794660704850
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:26919ee1-38c8-46a6-81f4-60f156efec59/3fbe18d7-334d-4878-8e73-a757c68cd2ae/c3d8bba7-d1eb-42f1-9ae7-8cb76dc7a1f8"
+storage_version_token = "1794660817267927"
+content_type = "application/pdf"
+
+[[outputs]]
+id = "eE3UwjKPAebJULnebC7Hc"
+uri = "file://generated-artifacts/original-letter-comparisons/welcome-24-sample.pdf"
+type = "pdf"
+title = "Corrected LifeSaver24 welcome sample"
+description = "Original PDF, filled client fields, one page."
+logical_id = "119eec8a-02c7-4fdd-ac8b-27bc815d5b99"
+content_hash = "sha256:a1380dce7bc5e37de2ecea1f566fbf309ccf2b9deeb46ce1e9527f32717e3311"
+size = 1348062
+mtime_ms = 1794660695490
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:26919ee1-38c8-46a6-81f4-60f156efec59/119eec8a-02c7-4fdd-ac8b-27bc815d5b99/4ce2d5e4-8195-496a-8156-e12746300864"
+storage_version_token = "1794660818177496"
+content_type = "application/pdf"
+
+[[outputs]]
+id = "lfbQBoZ969NHoNj8E3T0W"
+uri = "file://generated-artifacts/original-letter-comparisons/welcome-psa-sample.pdf"
+type = "pdf"
+title = "Corrected PSA Legal welcome sample"
+description = "Original DOCX mail-merged and converted to PDF, one page."
+logical_id = "d46b5385-44ad-443e-812d-cfa6fb7a5b52"
+content_hash = "sha256:5e85de4d941d7f2be420f7c4ef47fd2d7e7c3fef2476764ab35b028fcf9f8acf"
+size = 347997
+mtime_ms = 1794660702820
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:26919ee1-38c8-46a6-81f4-60f156efec59/d46b5385-44ad-443e-812d-cfa6fb7a5b52/26f66b04-0bbe-4614-ba1f-8fac2eec74c2"
+storage_version_token = "1794660818887317"
+content_type = "application/pdf"
+
+[[outputs]]
+id = "TYcuYdl_RtFEcJfEe-7rt"
+uri = "file://generated-artifacts/original-letter-comparisons/increase-legal-sample.pdf"
+type = "pdf"
+title = "Corrected historical increase sample"
+description = "Original 31 October 2025 letter, R149 to R159 from 1 December 2025, one page."
+logical_id = "987a9861-519f-45ad-9b75-3cca112651cb"
+content_hash = "sha256:2f8d09a1b59c144e370c5fb934dce332c4ae992cbac481c48e4495d212b80377"
+size = 1040537
+mtime_ms = 1794660704460
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:26919ee1-38c8-46a6-81f4-60f156efec59/987a9861-519f-45ad-9b75-3cca112651cb/551085dc-80dd-42a4-a2bb-91946474e5a1"
+storage_version_token = "1794660819736170"
+content_type = "application/pdf"
+
+[[outputs]]
+id = "sH5zBTuHJq_lD3UnBcE43"
+uri = "file://generated-artifacts/premium-campaign-development-audit.html"
+type = "html"
+title = "Development premium campaign readiness report"
+description = "Read-only counts, historical source facts and remaining implementation work. Not production data."
+logical_id = "140969cf-a299-4fb1-9486-f09cef32bbfe"
+content_hash = "sha256:b0159f7f4321ff5caea68768175516ddeaa572c44ae6c193fff77c32d8306294"
+size = 2691
+mtime_ms = 1794665139862
+storage_uri = "gcs://replit-rams-assets-spock/rams/assets/repl:26919ee1-38c8-46a6-81f4-60f156efec59/140969cf-a299-4fb1-9486-f09cef32bbfe/05769991-03d2-4e0e-a4a9-f03396dccd57"
+storage_version_token = "1794665160341662"
+content_type = "text/html"

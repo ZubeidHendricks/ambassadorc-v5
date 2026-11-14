@@ -8,6 +8,8 @@ import zipfile
 from pathlib import Path
 import xml.etree.ElementTree as ET
 import pymupdf as fitz
+import tempfile
+from original_letter_merge import merge_docx, convert_docx, original_pdf_replace, apply_original_overlays
 
 ROOT = Path(__file__).resolve().parent.parent / "templates" / "client-documents"
 
@@ -56,28 +58,12 @@ def render(data):
         "Postal_Code": fields["postalCode"],
     }
     if kind == "welcome-psa":
-        # Regenerate DOCX wording as HTML; the PDF original for LifeSaver24 is never regenerated.
-        z = zipfile.ZipFile(ROOT / "welcome-psa.docx")
-        root = ET.fromstring(z.read("word/document.xml"))
-        ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
-        paragraphs = ["".join(t.text or "" for t in p.findall(".//w:t", ns))
-                      for p in root.findall(".//w:body/w:p", ns)]
-        content = []
-        for paragraph in paragraphs:
-            if not paragraph.strip() or paragraph.strip() == "WELCOME LETTER":
-                continue
-            paragraph = paragraph.replace("13 August 2026", fields["letterDate"])
-            paragraph = re.sub(r"«([^»]+)»", lambda m: mapping[m[1]], paragraph)
-            content.append("<p>" + html.escape(paragraph) + "</p>")
-        doc = fitz.open()
-        page = doc.new_page(width=595, height=842)
-        page.insert_image(page.rect, stream=z.read("word/media/image4.png"))
-        body = "<h3 style='text-align:center'>WELCOME LETTER</h3>" + "".join(content)
-        spare, scale = page.insert_htmlbox(fitz.Rect(28, 108, 567, 765), body,
-            css="body{font-family:sans-serif;font-size:9pt}p{margin:0 0 6pt}h3{font-size:10pt;margin:0 0 10pt}",
-            scale_low=.85)
-        if spare < 0:
-            raise ValueError("PSA letter exceeds its source layout.")
+        with tempfile.TemporaryDirectory(prefix="letter-merge-") as temp:
+            merged = Path(temp) / "merged.docx"
+            merge_docx(ROOT / "welcome-psa.docx", merged, mapping)
+            doc = fitz.open(stream=convert_docx(merged, ROOT / "welcome-24.pdf"), filetype="pdf")
+        if len(doc) != 1:
+            raise ValueError("Merged Word letter changed the original page count")
     else:
         filename = {"welcome-24": "welcome-24.pdf", "schedule-24": "schedule.pdf",
                     "disclosure-psa": "disclosure.pdf", "increase-legal": "increase.pdf"}[kind]
@@ -85,57 +71,40 @@ def render(data):
         page = doc[0]
         if kind == "welcome-24":
             # Whole-line mapping preserves line origins without overlapping names.
-            replace_text(page, "Dear «Title». «Initial» «Surname»", "Dear " + fullname, 530)
-            replace_text(page, "«Title». «Initial» «Surname»", fullname, 530)
+            # The bare name also occurs in the salutation; merge all those
+            # occurrences once without adding a second salutation overlay.
+            page._client_merges = []
+            original_pdf_replace(page, "«Title». «Initial» «Surname»",
+                                 fields["title"] + ". " + fields["initials"] + " " + fields["surname"], 530)
             for name, value in mapping.items():
                 if name in ["Title", "Initial", "Intial", "Surname"]:
                     continue
-                replace_text(page, "«" + name + "»", value,
+                original_pdf_replace(page, "«" + name + "»", value,
                              None if name == "ID_Number" else 400)
-            replace_text(page, "12 November 2026", fields["letterDate"], 100)
+            apply_original_overlays(page)
         elif kind == "schedule-24":
-            replace_text(page, "Dear LifeSaver24 Member", "Dear " + fullname, 500)
-            replace_text(page, "Date", fields["letterDate"], 160)
+            original_pdf_replace(page, "Dear LifeSaver24 Member", "Dear " + fullname, 500)
+            original_pdf_replace(page, "Date", fields["letterDate"], 160)
+            apply_original_overlays(page)
         elif kind == "disclosure-psa":
             values = {"Text1": fullname, "Text3": fields["idNumber"], "Text4": fields["letterDate"]}
             seen = set()
             for widget in page.widgets():
                 if widget.field_name in values:
                     widget.field_value = values[widget.field_name]
-                    widget.field_fontsize = 9
                     widget.update()
                     seen.add(widget.field_name)
             if seen != set(values):
                 raise ValueError("Disclosure form fields changed.")
             doc.bake()
         elif kind == "increase-legal":
-            replace_text(page, "Dear LifeSaver Legal Member", "Dear " + fullname, 330)
-            replace_text(page, "31 October 2025", fields["letterDate"], 105)
-            replace_text(page,
-                "THEREFORE, your LifeSaver Legal Premium will increase from R149pm, to R159pm as from 01 DECEMBER 2025.",
-                "THEREFORE, your LifeSaver Legal Premium will increase from " + fields["oldPremium"] +
-                "pm, to " + fields["newPremium"] + "pm as from " + fields["effectiveDate"] + ".", 530)
-    # All documents carry a complete client-specific schedule without moving the source's body.
-    pairs = [
-        ("Letter date", fields["letterDate"]), ("Client", fullname),
-        ("First name", fields["firstName"]), ("ID number", fields["idNumber"]),
-        ("Policy number", fields["policyNumber"]), ("Product / plan", fields["product"]),
-        ("Monthly premium", fields["premium"]), ("Commencement date", fields["startDate"]),
-        ("Collection", fields["collection"]), ("Postal address", fields["postalAddress"]),
-        ("Cellphone", fields["cellphone"]),
-    ]
-    if fields.get("email"):
-        pairs.append(("Email", fields["email"]))
-    if kind == "increase-legal":
-        pairs += [("Old premium", fields["oldPremium"]), ("New premium", fields["newPremium"]),
-                  ("Effective date", fields["effectiveDate"])]
-    rows = "".join("<tr><td><b>" + html.escape(k) + "</b></td><td>" + html.escape(v) + "</td></tr>"
-                   for k, v in pairs)
-    html_page(doc, "<table>" + rows + "</table><p>Template version: " +
-              html.escape(data["version"]) + "</p>", "Personalised policy details")
+            if not data.get("sample"):
+                raise ValueError("Historical increase is preview-only; new increases require an approved campaign")
+            original_pdf_replace(page, "Dear LifeSaver Legal Member", "Dear " + fullname, 330)
+            apply_original_overlays(page)
     if data.get("sample"):
         for p in doc:
-            p.insert_text((36, 825), "FICTIONAL TEST CLIENT — SAMPLE ONLY — NOT FOR DELIVERY", fontsize=8, color=(.7, 0, 0))
+            p.insert_text((36, p.rect.height - 85), "FICTIONAL TEST CLIENT — SAMPLE ONLY — NOT FOR DELIVERY", fontsize=8, color=(.7, 0, 0))
     text = "".join(p.get_text() for p in doc)
     if re.search(r"«|»|\{\{|\}\}", text):
         raise ValueError("Unresolved placeholders remain in the document.")

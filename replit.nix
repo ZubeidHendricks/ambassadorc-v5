@@ -1,5 +1,6 @@
 {pkgs}: {
   deps = [
+    pkgs.libreoffice-fresh
     pkgs.codex
     pkgs.cups
     pkgs.alsa-lib

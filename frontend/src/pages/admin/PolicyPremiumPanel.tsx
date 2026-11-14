@@ -52,6 +52,7 @@ export default function PolicyPremiumPanel({ changes, refresh }: {
           This changes one ACTIVE native policy, not the product catalogue price. Search and select the exact policy.
           Future-dated requests remain pending: an admin must return to approve them on or after the effective date.
           No automatic scheduler is configured.
+          {' '}Approval is currently limited to LifeSaver Legal increases with Nicole’s supplied notice; other products and decreases remain blocked.
         </p>
       </div>
       <label className="block text-sm font-medium">Search active native policies (number or client name)

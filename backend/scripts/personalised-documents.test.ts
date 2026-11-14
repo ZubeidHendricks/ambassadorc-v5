@@ -98,8 +98,7 @@ async function main() {
       adapter.policy.findUnique = async () => currentPolicy;
       assert.equal((await applicablePremiumChange(currentPolicy, adapter))?.id, currentChange.id);
       await assert.rejects(loadDocument({ policyId: policy.id, templateId: "increase-legal", changeId: oldChange.id }, adapter), /latest approved/);
-      const current = await loadDocument({ policyId: policy.id, templateId: "increase-legal", changeId: currentChange.id }, adapter);
-      assert.equal(current.fields.newPremium, current.fields.premium);
+      await assert.rejects(loadDocument({ policyId: policy.id, templateId: "increase-legal", changeId: currentChange.id }, adapter), /historical/);
       // Even equal historic premiums cannot select an older approval.
       await tx.premiumChange.update({ where: { id: oldChange.id }, data: { newAmount: 179 } });
       await assert.rejects(loadDocument({ policyId: policy.id, templateId: "increase-legal", changeId: oldChange.id }, adapter), /latest approved/);

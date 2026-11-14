@@ -10,7 +10,7 @@ type Database = Pick<PrismaClient, "$transaction">;
 async function lockPolicy(tx: Prisma.TransactionClient, policyId: number) {
   // The policy row serializes requests and approvals for the same policy.
   await tx.$queryRaw`SELECT id FROM policies WHERE id = ${policyId} FOR UPDATE`;
-  const policy = await tx.policy.findUnique({ where: { id: policyId } });
+  const policy = await tx.policy.findUnique({ where: { id: policyId }, include: { product: true } });
   if (!policy) throw new PremiumPolicyError(404, "Native policy not found.");
   if (policy.status !== "ACTIVE") throw new PremiumPolicyError(409, "Only ACTIVE native policies can have their premium changed.");
   return policy;
@@ -56,6 +56,10 @@ export async function decidePolicyPremiumChange(db: Database, input: {
     if (!existing || existing.status !== "PENDING")
       throw new PremiumPolicyError(409, "This premium change request has already been processed.");
     if (input.status === "APPROVED") {
+      if (!policy.product?.name.toLowerCase().replace(/[^a-z0-9]/g, "").includes("lifesaverlegal"))
+        throw new PremiumPolicyError(409, "Approval is unavailable for this product until an approved personalised premium notice template is supplied.");
+      if (Number(existing.newAmount) <= Number(existing.oldAmount))
+        throw new PremiumPolicyError(409, "The supplied notice covers increases only. A decrease requires an approved notice template.");
       const today = (input.now ?? new Date()).toISOString().slice(0, 10);
       if (existing.effectiveDate.toISOString().slice(0, 10) > today)
         throw new PremiumPolicyError(409, "Effective date is in the future. Leave pending and approve manually on or after that date; no scheduler is configured.");

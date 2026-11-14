@@ -12,10 +12,10 @@ export const templates = [
   { id: "welcome-24", label: "LifeSaver24 welcome", available: true },
   { id: "schedule-24", label: "LifeSaver24 benefits / advice / statutory notice", available: true },
   { id: "disclosure-psa", label: "LifeSaver Legal PSA disclosure / advice", available: true },
-  { id: "increase-legal", label: "LifeSaver Legal premium increase", available: true },
+  { id: "increase-legal", label: "LifeSaver Legal increase — historical source, sends blocked", available: true },
 ];
 // Bump whenever mappings, wording or original sources change.
-export const TEMPLATE_VERSION = "nicole-personalised-2026-11-14.1";
+export const TEMPLATE_VERSION = "nicole-original-layout-2026-11-14.2";
 export class DocumentValidationError extends Error {
   constructor(public fields: string[]) {
     super(`Document blocked. Missing or invalid: ${fields.join("; ")}.`);
@@ -161,6 +161,7 @@ export async function loadDocument(request: DocumentRequest, db = prisma) {
     const applicable = await applicablePremiumChange(policy, db);
     if (!applicable || applicable.id !== request.changeId)
       throw new DocumentValidationError(["Select the latest approved increase that matches the current policy premium"]);
+    throw new DocumentValidationError(["Nicole's 2025 increase letter is historical and cannot be sent for a new increase. An approved campaign is required"]);
   }
   return { policy, change, fields: mergeFields(policy, request.templateId, change) };
 }
