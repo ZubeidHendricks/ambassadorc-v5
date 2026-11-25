@@ -3,6 +3,7 @@ import { buildQlink, parseQlink, QLINK_QA_URL } from "./qlink-xml";
 import { escapeXml, xmlLeaves } from "./xml";
 import { parseBankValidation, parseUploadToken, parseLoadReport, buildNetcashFile, DebitRecord } from "./netcash-file";
 import { parseNetcashStatement } from "./netcash-statement";
+import { buildNetcashMandateFile, parseBatchStatus, MandateRecord } from "./netcash-mandate";
 import { redact } from "./redact";
 
 type Audit = (kind: string, payload: unknown) => Promise<unknown>;
@@ -52,6 +53,17 @@ export class NetcashNiwsClient {
   buildBatch(records: DebitRecord[], name: string, actionDate: string) {
     return buildNetcashFile(records,name,actionDate,requiredSecret("NETCASH_DEBIT_ORDER_KEY"),
       process.env.NETCASH_SOFTWARE_VENDOR_KEY?.trim() || undefined);
+  }
+  // eMandate request file (instruction "Mandates"). Building sends nothing; upload it with the
+  // existing gated BatchFileUpload method, which still requires live approval.
+  buildMandates(records: MandateRecord[], name: string, date: string) {
+    return buildNetcashMandateFile(records,name,date,requiredSecret("NETCASH_DEBIT_ORDER_KEY"),
+      process.env.NETCASH_SOFTWARE_VENDOR_KEY?.trim() || undefined);
+  }
+  // Read-only: last 10 debit order batches and their authorisation status.
+  async retrieveBatchStatus() {
+    return parseBatchStatus(await this.call("niws_nif","RetrieveBatchStatus",{
+      ServiceKey:requiredSecret("NETCASH_DEBIT_ORDER_KEY") }));
   }
   private async call(service: "niws_nif"|"niws_validation", method: string, args: Record<string,string>) {
     const interfaceName = service === "niws_nif" ? "INIWS_NIF" : "INIWS_Validation";
