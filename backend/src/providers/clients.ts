@@ -5,6 +5,7 @@ import { parseBankValidation, parseUploadToken, parseLoadReport, buildNetcashFil
 import { parseNetcashStatement } from "./netcash-statement";
 import { buildNetcashMandateFile, parseBatchStatus, MandateRecord } from "./netcash-mandate";
 import { redact } from "./redact";
+import { qlinkTransport } from "./qlink-transport";
 
 type Audit = (kind: string, payload: unknown) => Promise<unknown>;
 export type Transport = typeof fetch;
@@ -24,7 +25,7 @@ async function post(url: string, body: string, headers: Record<string,string>, a
   }
 }
 export class QlinkXmlClient {
-  constructor(private audit: Audit, private transport: Transport = fetch) {}
+  constructor(private audit: Audit, private transport: Transport = qlinkTransport()) {}
   async communicationTest(key: string, month: string) {
     const xml = buildQlink({trx:6,user:requiredSecret("QLINK_XML_USER"),password:requiredSecret("QLINK_XML_PASSWORD"),key,month});
     const response = parseQlink(await post(QLINK_QA_URL,xml,{"Content-Type":"text/xml; charset=us-ascii"},this.audit,this.transport));
