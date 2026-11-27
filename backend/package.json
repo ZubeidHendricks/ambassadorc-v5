@@ -25,7 +25,8 @@
     "test:export-feedback": "tsx scripts/export-feedback.test.ts",
     "test:master-registers": "tsx scripts/master-registers.test.ts && tsx scripts/master-registers.integration.test.ts",
     "test:register-ai": "tsx scripts/register-ai.test.ts && tsx scripts/register-ai-analysis.test.ts && tsx scripts/register-ai-presentation.test.ts && tsx scripts/register-ai-routes.test.ts",
-    "test:historical-global-book": "tsx scripts/historical-global-book.test.ts"
+    "test:historical-global-book": "tsx scripts/historical-global-book.test.ts",
+    "netcash:r1-test": "tsx scripts/netcash-r1-test.ts"
   },
   "prisma": {
     "seed": "tsx src/seed.ts"

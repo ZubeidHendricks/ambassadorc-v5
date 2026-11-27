@@ -1,6 +1,6 @@
 import { SaxesParser } from "saxes";
 export function escapeXml(value: string): string {
-  if (/[^\x20-\x7e\r\n]/.test(value)) throw new Error("XML values must contain printable ASCII");
+  if (/[^\x20-\x7e\t\r\n]/.test(value)) throw new Error("XML values must contain printable ASCII");
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }

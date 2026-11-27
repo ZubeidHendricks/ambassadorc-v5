@@ -36,7 +36,7 @@ export function parseUploadToken(value: string) {
 }
 export function parseLoadReport(report: string) {
   if (report === "FILE NOT READY") return { status: "submitted", errors: [] };
-  const lines = report.trim().split(/\r?\n/).map(l => l.split("\t"));
+  const lines = report.trim().split(/\r?\n/).filter(l => l.trim() !== "").map(l => l.split("\t"));
   if (lines[0][0] !== "###BEGIN" || lines.at(-1)?.[0] !== "###END") throw new Error("Incomplete Netcash load report");
   const result = lines[0][2];
   if (!["SUCCESSFUL", "UNSUCCESSFUL", "SUCCESSFUL WITH ERRORS"].includes(result)) throw new Error("Unknown Netcash load result");
