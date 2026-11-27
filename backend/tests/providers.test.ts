@@ -14,12 +14,13 @@ import { parseQlinkSftp, SftpLayout } from "../src/providers/sftp-layout";
 const clock=new Date("2026-11-13T12:00:00Z");
 const header={user:"MyUserName",password:"MyPassword",key:"XX123YY",month:"202611"};
 
-test("manual p18 communication request has no DATA, preserves 0290",()=>{
+test("manual p18 communication request has no DATA, uses institution 3396",()=>{
   const xml=buildQlink({...header,trx:6},clock);
-  assert.equal(xml,"<QLINK><HDR><TRX>6</TRX><INST>0290</INST><PAY>1</PAY><USER>MyUserName</USER><PSWD>MyPassword</PSWD><KEY>XX123YY</KEY><SALMON>202611</SALMON></HDR></QLINK>");
+  assert.equal(xml,"<QLINK><HDR><TRX>6</TRX><INST>3396</INST><PAY>1</PAY><USER>MyUserName</USER><PSWD>MyPassword</PSWD><KEY>XX123YY</KEY><SALMON>202611</SALMON></HDR></QLINK>");
   assert.throws(()=>buildQlink({...header,trx:6,data:{IDNO:"0000000000000"}},clock));
 });
 test("manual p18 communication reply source IP gates further calls",()=>{
+  assert.equal(parseQlink("<QLINK><HDR><TRX>6</TRX><INST>3396</INST><SRC_IP>54.195.3.54</SRC_IP><MSG>WELCOME TO THE QLINK XML TRANSACTION SERVER</MSG></HDR><DATA/></QLINK>").status,"accepted");
   assert.equal(parseQlink("<QLINK><SRC_IP>164.147.0.25</SRC_IP><MSG>WELCOME TO THE QLINK XML TRANSACTION SERVER</MSG></QLINK>").errorCode,"IP_NOT_WHITELISTED");
   for(const ip of ["54.195.3.54","54.217.142.99"])
     assert.equal(parseQlink(`<QLINK><SRC_IP>${ip}</SRC_IP><MSG>WELCOME TO THE QLINK XML TRANSACTION SERVER</MSG></QLINK>`).status,"accepted");

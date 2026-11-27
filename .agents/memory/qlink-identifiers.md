@@ -3,11 +3,11 @@ name: Q-Link identifiers
 description: User-confirmed identifiers for the Cortex Q-Link PERSAL integration
 ---
 
-PERSAL code is `3396`, institution code is `0290`, and payroll is `PAY=1` (PERSAL).
+Send `INST=3396` in every Q LINK XML header; `290`/`0290` is the PERSAL code, not the institution. Payroll is `PAY=1` (PERSAL).
 
-**Why:** The user explicitly supplied and confirmed these identifiers.
+**Why:** Kobus (Q LINK) confirmed on 27 Nov 2026. Sending INST 0290 returns ERR 1051 "IP address not registered" even from whitelisted IPs, which looks like an IP problem but isn't. With 3396 the TRX 6 test is accepted.
 
-**How to apply:** Preserve institution code `0290` as text, including its leading zero. These identifiers are not credentials or authorization to submit deductions.
+**How to apply:** Do not diagnose 1051 as IP whitelisting until INST is checked. The QA server returns SRC_IP/MSG inside HDR, not at the root as the manual shows. The XML user (3396TML…) differs from web enquiry users (3396T00x); web users are for the portal, not XML.
 
 ## Specification and retry safety
 
