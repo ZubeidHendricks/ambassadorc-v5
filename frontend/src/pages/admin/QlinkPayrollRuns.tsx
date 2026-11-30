@@ -49,6 +49,7 @@ export default function QlinkPayrollRuns() {
   const [name, setName] = useState('')
   const [month, setMonth] = useState(nextSalaryMonth())
   const [file, setFile] = useState<File | null>(null)
+  const [inflation, setInflation] = useState(false)
   const [live, setLive] = useState<{ enabled: boolean; credentials: boolean } | null>(null)
 
   const loadRuns = useCallback(async () => {
@@ -83,8 +84,8 @@ export default function QlinkPayrollRuns() {
     const isExcel = /\.xlsx$/i.test(file.name)
     if (/\.xls$/i.test(file.name)) throw new Error('Save the workbook as .xlsx and upload it again.')
     const created = await createQlinkRuns(name.trim() || file.name.replace(/\.[^.]+$/, ''), month,
-      isExcel ? { workbookBase64: await fileToBase64(file) } : { content: await file.text() })
-    setSelected(created[0] ?? null); setFile(null); setName(''); await loadRuns()
+      isExcel ? { workbookBase64: await fileToBase64(file) } : { content: await file.text() }, inflation)
+    setSelected(created[0] ?? null); setFile(null); setName(''); setInflation(false); await loadRuns()
   })
 
   const items = selected?.items ?? []
@@ -117,6 +118,10 @@ export default function QlinkPayrollRuns() {
           <label className="text-xs font-medium text-slate-600">Member list (CSV or Excel)
             <input type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={e => setFile(e.target.files?.[0] ?? null)}
               className="mt-1 block text-sm file:mr-2 file:rounded-lg file:border-0 file:bg-[#e8f0fb] file:px-3 file:py-2 file:text-xs file:font-semibold file:text-[#1f5eaa]" />
+          </label>
+          <label className="flex max-w-xs items-start gap-2 text-xs text-slate-600">
+            <input type="checkbox" checked={inflation} onChange={e => setInflation(e.target.checked)} className="mt-0.5" />
+            <span>Annual inflation increases. Applies the inflation flag to every premium change when the file has no inflation column (Q-Link limit: 15% or R10, whichever is higher).</span>
           </label>
           <button type="button" disabled={!!busy || !file} onClick={() => void upload()}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#185ca8] px-4 text-sm font-semibold text-white disabled:opacity-50">
@@ -164,7 +169,7 @@ export default function QlinkPayrollRuns() {
             <div className="mr-auto">
               <h3 className="text-sm font-semibold text-[#1f3b5a]">{selected.run.name} · {payrollLabel(selected.run.payroll)} · salary month {selected.run.salaryMonth}</h3>
               <p className="text-xs text-slate-500">
-                {count('ready')} ready · {count('accepted')} accepted · {count('rejected')} rejected · {count('unknown') + count('sending')} unclear · {count('invalid')} need fixing
+                {count('ready')} ready · {items.filter(i => i.response?.warnings?.length).length} with warnings · {count('accepted')} accepted · {count('rejected')} rejected · {count('unknown') + count('sending')} unclear · {count('invalid')} need fixing
               </p>
             </div>
             <button type="button" onClick={() => void open(selected.run.id)} className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#cdd9e6] px-3 text-xs font-semibold text-slate-600"><RefreshCw className="h-3.5 w-3.5" />Refresh</button>
@@ -220,6 +225,7 @@ export default function QlinkPayrollRuns() {
                     <td className="border border-[#d7e1eb] px-3 py-2 tabular-nums">{i.qlinkLogId ?? ''}</td>
                     <td className="border border-[#d7e1eb] px-3 py-2 text-xs text-slate-600">
                       {i.errorMessage || i.resolvedNote}
+                      {!!i.response?.warnings?.length && <div className="mt-0.5 text-[#8a4b00]">{i.response.warnings.join(' · ')}</div>}
                       {(i.status === 'unknown' || (i.status === 'sending' && selected.run.status !== 'sending')) && (
                         <span className="ml-2 inline-flex gap-1">
                           {(['accepted', 'rejected'] as const).map(o => (

@@ -27,6 +27,8 @@ function validateTrx5(data: Record<string, string>, month: string) {
     /^[A-Z0-9]{1,20}$/.test(data.REFERENCE_NO || "") && /^\d{4}$/.test(data.DEDUCT_TYPE || "") &&
     /^[1-9]\d{0,9}$/.test(data.AMOUNT || "");
   if (!identity) throw new Error("Q-Link TRX 5 needs surname, initials, 13-digit ID, reference, 4-digit deduction type and amount in cents");
+  // Alphabetic fields: letters and embedded blanks only (SEPDI 2.x / procedure manual 5.2.2); field widths from section 7.
+  if (!/^[A-Z ]{1,25}$/.test(data.SURNAME) || !/^[A-Z ]{1,8}$/.test(data.INITIALS)) throw new Error("Surname (max 25) and initials (max 8) may only contain letters");
   if (data.INFL_UPD !== undefined && !["Y", "N"].includes(data.INFL_UPD)) throw new Error("INFL_UPD must be Y or N");
   if (data.INFL_UPD !== undefined && data.TRANTYPE !== "QUPD") throw new Error("INFL_UPD is only valid on QUPD");
   switch (data.TRANTYPE) {

@@ -47,6 +47,14 @@ The user says 3396XML003 is the live Q-Link login. Q-Link's activation email (30
 
 **How to apply:** Payroll runs have a Q-Link-only live lock (env QLINK_LIVE_SENDING_ENABLED), separate from the general provider lock that also covers Netcash. The user said "don't send", so leave it unset until they explicitly ask to switch live on. On 30 Nov 2026, with the user's explicit go-ahead, a single TRX 6 to https://gov.qlink.co.za/cgi-bin/XmlProc via Fixie was answered with "WELCOME TO THE QLINK XML TRANSACTION SERVER" (SRC_IP 54.217.142.99). Live replies echo USER and PSWD in HDR, so always redact them. Never probe live automatically; every live call needs the user's go-ahead.
 
+## Inflation flag on premium increases
+
+Procedure manual V2.8: a PERSAL/DOD/SASSA premium increase without INFL_UPD=Y counts as a product change that needs a new mandate. Inflation increases are capped at 15% of the premium or R10, whichever is higher.
+
+**Why:** Nicole's QUPD files carry no inflation column and no current premium.
+
+**How to apply:** Ask the team whether a batch is annual inflation increases before sending it. Never set the flag silently. The cap can only be checked when the current premium is known.
+
 ## Other payrolls (BMA, payroll 94)
 
 Nicole's January 2027 QUPD workbook has one sheet per payroll (PERSAL_0001, PERSAL_BMA_94). Payroll 94 is BMA on Q-Link's non-government platform. It is not in the manual's payroll list, so Cortex holds payroll-94 runs as drafts until Kobus confirms the header values (PAY, INST, user).

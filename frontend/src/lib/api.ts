@@ -2872,7 +2872,7 @@ export interface QlinkRunItem {
   id: string; lineNo: number; tranType: string; emplNo: string; reference: string; surname: string; initials: string
   idNo: string; deductType: string; currentCents: number | null; newCents: number | null; inflationUpdate: boolean
   status: QlinkItemStatus; errorCode: string | null; errorMessage: string | null; qlinkLogId: string | null
-  resolvedNote: string | null; sentAt: string | null; response: { identitySource?: string } | null
+  resolvedNote: string | null; sentAt: string | null; response: { identitySource?: string; warnings?: string[] } | null
 }
 export async function listQlinkRuns() {
   return (await request<QlinkRun[]>('/providers/qlink-runs')).data!
@@ -2881,9 +2881,9 @@ export async function getQlinkRun(id: string) {
   return (await request<{ run: QlinkRun; items: QlinkRunItem[] }>(`/providers/qlink-runs/${id}`)).data!
 }
 // A CSV creates one run; an Excel workbook creates one run per sheet (payroll taken from the sheet name).
-export async function createQlinkRuns(name: string, salaryMonth: string, file: { content: string } | { workbookBase64: string }) {
+export async function createQlinkRuns(name: string, salaryMonth: string, file: { content: string } | { workbookBase64: string }, inflation = false) {
   return (await request<{ run: QlinkRun; items: QlinkRunItem[] }[]>('/providers/qlink-runs', {
-    method: 'POST', body: JSON.stringify({ name, salaryMonth, ...file }),
+    method: 'POST', body: JSON.stringify({ name, salaryMonth, ...file, inflation }),
   })).data!
 }
 export async function deleteQlinkRun(id: string) {

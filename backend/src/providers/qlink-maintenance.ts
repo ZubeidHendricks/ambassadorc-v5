@@ -38,9 +38,37 @@ function targetConfig(target: string) {
   if (target === "LIVE") return { url: QLINK_LIVE_URL, user: requiredSecret("QLINK_LIVE_XML_USER"), password: requiredSecret("QLINK_LIVE_XML_PASSWORD") };
   return { url: QLINK_QA_URL, user: requiredSecret("QLINK_XML_USER"), password: requiredSecret("QLINK_XML_PASSWORD") };
 }
-// South African ID check digit (Luhn). Placeholder IDs used on the test server fail this.
+// ---- Q-Link rules (SEPDI File Layout V17.1.1, Payroll Client Procedure Manual V2.8) ----
+// Annexure D payroll identifiers.
+export const QLINK_PAYROLLS: Record<string, string> = { "1": "PERSAL", "2": "DOD", "4": "SARS", "5": "TELKOM", "11": "TSHWANE",
+  "15": "ESKOM", "19": "FORD", "20": "MANGAUNG", "41": "SASSA", "42": "ESKOM PENSIONERS", "44": "TRANSNET", "45": "RTMC",
+  "74": "NMBM", "87": "SASSA SOCIAL GRANTS", "88": "PRASA", "89": "SAA", "94": "BMA", "95": "PEP", "96": "ECPL" };
+// Annexure B deduction types for insurance institutions. Vitallegal's legal cover is 0201.
+export const INSURANCE_DEDUCTION_TYPES = ["0010", "0011", "0012", "0055", "0056", "0057", "0058", "0059", "0060", "0061",
+  "0070", "0071", "0116", "0201", "0235", "0260", "0263", "1015"];
+// Q-Link cut-off per salary month (13:00 SAST on the day Q-Link publishes). Lines are never sent after it:
+// late data is moved by Q-Link to the next run, which would not match the start date sent.
+export const QLINK_CUTOFFS: Record<string, string> = { "202701": "2026-12-10T13:00:00+02:00" };
+export function cutoffPassed(month: string, now = new Date()) {
+  const c = QLINK_CUTOFFS[month];
+  return c ? now.getTime() >= new Date(c).getTime() : false;
+}
+function validYymmdd(v: string) {
+  const mm = Number(v.slice(2, 4)), dd = Number(v.slice(4, 6));
+  return mm >= 1 && mm <= 12 && dd >= 1 && dd <= new Date(Date.UTC(2000 + Number(v.slice(0, 2)), mm, 0)).getUTCDate();
+}
+// Inflation increases may be at most 15% of the current premium or R10, whichever is higher.
+export function inflationLimitCents(currentCents: number) {
+  return Math.max(Math.round(currentCents * 0.15), 1000);
+}
+// PERSAL accepts a real ID number, or (when unknown) the birth date YYMMDD followed by seven zeros.
+export function validPersalId(id: string) {
+  if (/^\d{6}0{7}$/.test(id)) return validYymmdd(id);
+  return validSaId(id);
+}
+// South African ID check digit (Luhn) plus a real birth date.
 export function validSaId(id: string) {
-  if (!/^\d{13}$/.test(id)) return false;
+  if (!/^\d{13}$/.test(id) || !validYymmdd(id)) return false;
   let sum = 0;
   for (let i = 0; i < 13; i++) { let d = Number(id[12 - i]); if (i % 2) { d *= 2; if (d > 9) d -= 9; } sum += d; }
   return sum % 10 === 0;
@@ -103,7 +131,9 @@ function parseMaintenanceCsvRows(content: string) {
 
 // Rows from a CSV or a worksheet: first row is the header. Q-Link layout files carry AMOUNT in cents
 // (the new premium for QUPD, the current premium for QDEL) and a START_DATE that must match the salary month.
-export function parseMaintenanceRows(rows: string[][], month?: string): MaintenanceLine[] {
+// inflationDefault: for files without an inflation column (e.g. Q-Link's own layout), mark every premium change as
+// an inflation increase. Only use it when the team confirms these are annual inflation increases.
+export function parseMaintenanceRows(rows: string[][], month?: string, inflationDefault = false): MaintenanceLine[] {
   rows = rows.filter(r => r.some(c => c.trim()));
   if (rows.length < 2) throw new Error("The file needs a header row and at least one member line");
   if (rows.length > 5001) throw new Error("A run can hold at most 5,000 lines; split the file");
@@ -128,11 +158,11 @@ export function parseMaintenanceRows(rows: string[][], month?: string): Maintena
       errors.push(`Start date ${startDate} does not match salary month ${month}`);
     const line: MaintenanceLine = {
       lineNo: i + 1, tranType, emplNo: get("emplNo").replace(/\s/g, ""),
-      reference: qlinkText(get("reference")).replace(/ /g, ""), surname: qlinkText(get("surname")),
+      reference: get("reference").toUpperCase().replace(/^\s+|\s+$/g, ""), surname: qlinkText(get("surname")),
       initials: qlinkText(get("initials")).replace(/ /g, ""), idNo: get("idNo").replace(/\s/g, ""),
       deductType: get("deductType").replace(/\s/g, "") || "0201",
       currentCents: Number.isNaN(current) ? null : current, newCents: Number.isNaN(next) ? null : next,
-      inflationUpdate: /^(y|yes|true|1)$/i.test(get("inflation")),
+      inflationUpdate: header.includes("inflation") ? /^(y|yes|true|1)$/i.test(get("inflation")) : inflationDefault && tranType === "QUPD",
       identitySource: "file", errors,
     };
     if (Number.isNaN(current)) line.errors.push("Current premium is not a valid rand amount");
@@ -197,10 +227,20 @@ export function validateLine(line: MaintenanceLine, month: string, now = new Dat
   const errors = [...line.errors];
   if (!/^\d{8}$/.test(line.emplNo)) errors.push("Employee number must be 8 digits");
   if (!line.surname) errors.push("Surname missing");
+  else if (!/^[A-Z ]{1,25}$/.test(line.surname)) errors.push("Surname may only contain letters (max 25)");
   if (!line.initials) errors.push("Initials missing");
+  else if (!/^[A-Z]{1,8}$/.test(line.initials)) errors.push("Initials may only contain letters (max 8)");
   if (!/^\d{13}$/.test(line.idNo)) errors.push("ID number must be 13 digits");
-  if (!/^[A-Z0-9]{1,20}$/.test(line.reference)) errors.push("Reference must be 1-20 letters or digits");
+  else if (!validPersalId(line.idNo)) errors.push("ID number fails the South African check digit (or birth date + 7 zeros is not a real date)");
+  if (!/^[A-Z0-9]{1,20}$/.test(line.reference))
+    errors.push("Reference must be 1-20 letters or digits, exactly as on Q-Link (no spaces or symbols)");
   if (!/^\d{4}$/.test(line.deductType)) errors.push("Deduction type must be 4 digits");
+  else if (!INSURANCE_DEDUCTION_TYPES.includes(line.deductType)) errors.push(`Deduction type ${line.deductType} is not an insurance type`);
+  if (line.tranType === "QUPD" && line.inflationUpdate && line.currentCents && line.newCents) {
+    if (line.newCents <= line.currentCents) errors.push("Inflation flag only applies to an increase");
+    else if (line.newCents - line.currentCents > inflationLimitCents(line.currentCents))
+      errors.push(`Inflation increase above Q-Link's limit (15% or R10, whichever is higher: max R${((line.currentCents + inflationLimitCents(line.currentCents)) / 100).toFixed(2)})`);
+  }
   if (!errors.length) {
     try {
       // Dummy credentials: this only runs the SEPDI builder rules, nothing is sent.
@@ -208,6 +248,20 @@ export function validateLine(line: MaintenanceLine, month: string, now = new Dat
     } catch (err: any) { errors.push(err.message); }
   }
   return errors;
+}
+
+// Things Q-Link accepts but the team should know before sending.
+export function lineWarnings(line: Pick<MaintenanceLine, "tranType" | "inflationUpdate" | "currentCents" | "newCents" | "idNo">) {
+  const w: string[] = [];
+  if (line.tranType === "QUPD") {
+    const increase = line.currentCents == null || (line.newCents ?? 0) > line.currentCents;
+    if (!line.inflationUpdate && increase)
+      w.push("Not flagged as an inflation increase: Q-Link treats a premium increase without the flag as a product change, which needs a new mandate");
+    if (line.inflationUpdate && line.currentCents == null)
+      w.push("No current premium, so the 15% / R10 inflation limit could not be checked");
+  }
+  if (/^\d{6}0{7}$/.test(line.idNo)) w.push("ID number is a birth date + 7 zeros (allowed by Q-Link only when the ID is unknown)");
+  return w;
 }
 
 type Db = typeof prisma;
@@ -243,11 +297,14 @@ export class QlinkMaintenanceService {
   }
 
   // A CSV becomes one run; a workbook becomes one run per sheet, each keeping its own payroll.
-  async createRuns(input: { name: string; salaryMonth: string; content?: string; workbookBase64?: string; createdBy: number }) {
+  async createRuns(input: { name: string; salaryMonth: string; content?: string; workbookBase64?: string; inflation?: boolean; createdBy: number }) {
     if (!input.workbookBase64) return [await this.createRun({ ...input, rows: parseMaintenanceCsvRows(input.content || ""), payroll: "1" })];
     const sheets = await readMaintenanceWorkbook(Buffer.from(input.workbookBase64, "base64"));
     const month = salaryMonth(input.salaryMonth);
-    for (const s of sheets) parseMaintenanceRows(s.rows, month); // refuse the whole workbook before creating anything
+    for (const s of sheets) {
+      if (!QLINK_PAYROLLS[s.payroll]) throw new Error(`Sheet "${s.sheet}" names payroll ${s.payroll}, which is not a Q-Link payroll`);
+      parseMaintenanceRows(s.rows, month); // refuse the whole workbook before creating anything
+    }
     const out = [];
     for (const s of sheets) {
       const name = sheets.length > 1 ? `${input.name.slice(0, 50)} – ${s.sheet}`.slice(0, 80) : input.name;
@@ -256,9 +313,9 @@ export class QlinkMaintenanceService {
     return out;
   }
 
-  async createRun(input: { name: string; salaryMonth: string; rows: string[][]; payroll: string; createdBy: number }) {
+  async createRun(input: { name: string; salaryMonth: string; rows: string[][]; payroll: string; inflation?: boolean; createdBy: number }) {
     const month = salaryMonth(input.salaryMonth);
-    const lines = parseMaintenanceRows(input.rows, month);
+    const lines = parseMaintenanceRows(input.rows, month, !!input.inflation);
     await this.fillFromRegister(lines);
     const seen = new Set<string>();
     const runId = randomUUID();
@@ -272,7 +329,7 @@ export class QlinkMaintenanceService {
         deductType: line.deductType, salaryMonth: month, currentCents: line.currentCents, newCents: line.newCents,
         inflationUpdate: line.inflationUpdate, key: "CTX" + randomUUID().replace(/-/g, "").slice(0, 20).toUpperCase(),
         status: errors.length ? "invalid" : "ready", errorMessage: errors.join("; ") || null,
-        response: { identitySource: line.identitySource } as any };
+        response: { identitySource: line.identitySource, warnings: lineWarnings(line) } as any };
     });
     // Block lines already sent (or queued) to live payroll for the same deduction and month.
     // Test-server runs never block: the same list is normally tried on the test server first.
@@ -314,6 +371,7 @@ export class QlinkMaintenanceService {
     if (!CONFIRMED_PAYROLLS.includes(run.payroll))
       throw new Error(`Payroll ${run.payroll} is on hold until Q-Link confirms how to send to it. The lines are kept as a draft.`);
     if (run.status !== "draft") throw new Error("Only a draft run can be approved");
+    if (cutoffPassed(run.salaryMonth)) throw new Error(`Q-Link's cut-off for salary month ${run.salaryMonth} has passed`);
     if (target === "LIVE") await this.liveChecks(id, run.salaryMonth);
     const ready = await this.db.qlinkMaintenanceItem.count({ where: { runId: id, status: "ready" } });
     if (!ready) throw new Error("No valid lines to approve");
@@ -341,7 +399,7 @@ export class QlinkMaintenanceService {
       select: { emplNo: true, reference: true, tranType: true } }) : [];
     const already = new Set(sent.map(s => `${s.emplNo}|${s.reference}|${s.tranType}`));
     for (const item of ready) {
-      const problem = !validSaId(item.idNo) ? "ID number fails the South African check digit (placeholder or typo); not allowed on live"
+      const problem = !validPersalId(item.idNo) ? "ID number fails the South African check digit; not allowed on live"
         : already.has(`${item.emplNo}|${item.reference}|${item.tranType}`) ? "Already sent or queued to live payroll for this month" : null;
       if (problem) await this.db.qlinkMaintenanceItem.updateMany({ where: { id: item.id, status: "ready" },
         data: { status: "invalid", errorMessage: problem } });
@@ -366,6 +424,7 @@ export class QlinkMaintenanceService {
     if (!["approved", "sending"].includes(run.status)) throw new Error("Approve the run before sending");
     if (run.target === "LIVE") { assertQlinkLiveAllowed(); if (!run.approvedBy) throw new Error("Live runs need approval"); }
     if (!CONFIRMED_PAYROLLS.includes(run.payroll)) throw new Error(`Payroll ${run.payroll} is not confirmed with Q-Link`);
+    if (cutoffPassed(run.salaryMonth)) throw new Error(`Q-Link's cut-off for salary month ${run.salaryMonth} has passed`);
     targetConfig(run.target);
     if (this.sending.has(id)) return this.get(id);
     await this.db.qlinkMaintenanceRun.update({ where: { id }, data: { status: "sending" } });
@@ -377,6 +436,10 @@ export class QlinkMaintenanceService {
 
   async sendAll(id: string) {
     for (;;) {
+      if (cutoffPassed((await this.db.qlinkMaintenanceRun.findUniqueOrThrow({ where: { id } })).salaryMonth)) {
+        await this.db.qlinkMaintenanceRun.update({ where: { id }, data: { status: "approved" } });
+        return; // remaining lines stay ready and unsent
+      }
       const next = await this.db.qlinkMaintenanceItem.findFirst({ where: { runId: id, status: "ready" }, orderBy: { lineNo: "asc" } });
       if (!next) break;
       await this.sendOne(next.id);
