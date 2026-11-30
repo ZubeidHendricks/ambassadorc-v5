@@ -41,11 +41,28 @@ test("salary month validation including SAST month boundary",()=>{
   assert.throws(()=>salaryMonth("202611",new Date("2026-11-30T23:00:00Z")));
   assert.equal(salaryMonth("202612",clock),"202612");
 });
-test("QADD builder requires PERSAL code and integer cents",()=>{
-  const data={TRANTYPE:"QADD",EMPL_NO:"00000000",SURNAME:"TEST",INITIALS:"T",IDNO:"0000000000000",REFERENCE_NO:"TEST",AMOUNT:"15000",START_DATE:"20261201",DEDUCT_TYPE:"3396"};
+test("QADD builder requires a 4-digit deduction type and integer cents",()=>{
+  const data={TRANTYPE:"QADD",EMPL_NO:"00000000",SURNAME:"TEST",INITIALS:"T",IDNO:"0000000000000",REFERENCE_NO:"TEST",AMOUNT:"15000",START_DATE:"20261101",DEDUCT_TYPE:"0201"};
   assert.match(buildQlink({...header,trx:5,data},clock),/<AMOUNT>15000<\/AMOUNT>/);
   assert.throws(()=>buildQlink({...header,trx:5,data:{...data,AMOUNT:"150.00"}},clock));
-  assert.throws(()=>buildQlink({...header,trx:5,data:{...data,DEDUCT_TYPE:"0010"}},clock));
+  assert.throws(()=>buildQlink({...header,trx:5,data:{...data,DEDUCT_TYPE:"3396X"}},clock));
+});
+const persal={EMPL_NO:"84050039",SURNAME:"TEST",INITIALS:"T",IDNO:"0000000000000",REFERENCE_NO:"LHF0000046",DEDUCT_TYPE:"0201"};
+test("SEPDI QUPD: new amount from the 1st of the salary month, optional inflation flag",()=>{
+  const m={...header,month:"202701"};
+  const xml=buildQlink({...m,trx:5,data:{TRANTYPE:"QUPD",...persal,AMOUNT:"25900",START_DATE:"20270101",INFL_UPD:"Y"}},clock);
+  assert.match(xml,/<TRANTYPE>QUPD<\/TRANTYPE>.*<AMOUNT>25900<\/AMOUNT>.*<START_DATE>20270101<\/START_DATE>/);
+  assert.throws(()=>buildQlink({...m,trx:5,data:{TRANTYPE:"QUPD",...persal,AMOUNT:"25900",START_DATE:"20261201"}},clock));
+  assert.throws(()=>buildQlink({...m,trx:5,data:{TRANTYPE:"QUPD",...persal,AMOUNT:"25900",START_DATE:"20270101",INFL_UPD:"X"}},clock));
+  assert.throws(()=>buildQlink({...m,trx:5,data:{TRANTYPE:"QUPD",...persal,REFERENCE_NO:"LHF-46",AMOUNT:"25900",START_DATE:"20270101"}},clock));
+});
+test("SEPDI QDEL: current premium, balance 0, zero start date, end date before salary month",()=>{
+  const m={...header,month:"202701"};
+  const ok={TRANTYPE:"QDEL",...persal,AMOUNT:"24900",BALANCE:"0",START_DATE:"00000000",END_DATE:"20261231"};
+  assert.match(buildQlink({...m,trx:5,data:ok},clock),/<END_DATE>20261231<\/END_DATE>/);
+  assert.throws(()=>buildQlink({...m,trx:5,data:{...ok,END_DATE:"20270131"}},clock));
+  assert.throws(()=>buildQlink({...m,trx:5,data:{...ok,BALANCE:"100"}},clock));
+  assert.throws(()=>buildQlink({...m,trx:5,data:{...ok,START_DATE:"20270101"}},clock));
 });
 test("strict parser rejects DTD, malformed XML, duplicate fields and missing outcomes",()=>{
   for(const xml of ['<!DOCTYPE QLINK><QLINK/>','<QLINK><DATA></QLINK>','<QLINK><DATA><ERR_CODE>0</ERR_CODE><ERR_CODE>7002</ERR_CODE></DATA></QLINK>'])

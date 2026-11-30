@@ -24,3 +24,11 @@ No real deduction, upload, QADD or maintenance call is authorized until the user
 **Why:** The user explicitly requires no real deductions during infrastructure development, even when credentials are later supplied.
 
 **How to apply:** A true global switch and per-batch admin approval are necessary but not sufficient until commissioning is authorized. Keep mocked outcomes separate from actual policy payment records. Obtain the real SFTP layout instead of assuming the mock CSV is a provider format.
+
+## Amendments (QUPD/QDEL) on QA
+
+Kobus confirmed amendments go as TRX 5 with SEPDI fields (saved under attached_assets/qlink/). PERSAL test deductions use deduction type 0201 (Insurance: Legal), not 3396.
+
+**Why:** Earlier code wrongly used 3396 as the deduction type, from the same 3396/0290 confusion.
+
+**How to apply:** A TRX 1 enquiry by employee number alone returns birthdate and department but not name or ID; surname/initials are compulsory on TRX 5, so get them from Q LINK or the web portal rather than inventing them.

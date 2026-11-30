@@ -9,6 +9,38 @@ export function salaryMonth(value: string, now = new Date()) {
   if (!/^\d{4}(0[1-9]|1[0-2])$/.test(value) || value < min) throw new Error("SALMON must be CCYYMM and never in the past");
   return value;
 }
+// SEPDI V17.1.1 section 7 fields used for PERSAL insurance stop orders, tagged per XML manual Annexure A.
+const TRX5_FIELDS = ["TRANTYPE", "EMPL_NO", "SURNAME", "INITIALS", "IDNO", "REFERENCE_NO", "AMOUNT", "BALANCE",
+  "START_DATE", "END_DATE", "DEDUCT_TYPE", "INFL_UPD", "INTERMEDIARY_ID", "COMMENTS"];
+function lastDayBefore(month: string) {
+  const d = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(4, 6)) - 1, 0));
+  return d.toISOString().slice(0, 10).replace(/-/g, "");
+}
+// Rules from SEPDI V17.1.1: amounts in cents without a point; PERSAL needs an ID number, an 8-digit
+// employee number and a reference of up to 20 characters identical to Q LINK's record.
+// QUPD: new amount, start date = 1st of the effective salary month. QDEL: current premium, balance 0,
+// start date 00000000, end date = last day of the month before the effective salary month.
+function validateTrx5(data: Record<string, string>, month: string) {
+  const identity = !!data.SURNAME && !!data.INITIALS && /^\d{13}$/.test(data.IDNO || "") &&
+    /^[A-Z0-9]{1,20}$/.test(data.REFERENCE_NO || "") && /^\d{4}$/.test(data.DEDUCT_TYPE || "") &&
+    /^[1-9]\d{0,9}$/.test(data.AMOUNT || "");
+  if (!identity) throw new Error("Q-Link TRX 5 needs surname, initials, 13-digit ID, reference, 4-digit deduction type and amount in cents");
+  if (data.INFL_UPD !== undefined && !["Y", "N"].includes(data.INFL_UPD)) throw new Error("INFL_UPD must be Y or N");
+  if (data.INFL_UPD !== undefined && data.TRANTYPE !== "QUPD") throw new Error("INFL_UPD is only valid on QUPD");
+  switch (data.TRANTYPE) {
+    case "QADD":
+    case "QUPD":
+      if (data.START_DATE !== month + "01") throw new Error(`${data.TRANTYPE} start date must be the 1st of salary month ${month}`);
+      if (data.END_DATE || data.BALANCE) throw new Error(`${data.TRANTYPE} must not carry an end date or balance here`);
+      return;
+    case "QDEL":
+      if (data.START_DATE !== "00000000" || data.BALANCE !== "0" || data.END_DATE !== lastDayBefore(month))
+        throw new Error(`QDEL needs start 00000000, balance 0 and end date ${lastDayBefore(month)}`);
+      return;
+    default:
+      throw new Error("Only QADD, QUPD and QDEL are supported");
+  }
+}
 export function buildQlink(input: {
   trx: 1 | 5 | 6; user: string; password: string; key: string; month: string;
   data?: Record<string, string>;
@@ -18,18 +50,12 @@ export function buildQlink(input: {
     PSWD: input.password, KEY: input.key, SALMON: salaryMonth(input.month, now) });
   if (input.trx === 6 && input.data && Object.keys(input.data).length) throw new Error("TRX 6 cannot contain member data");
   const data = input.data || {};
-  const allowed = input.trx === 1 ? ["EMPL_NO", "IDNO", "REFERENCE_NO"] :
-    ["TRANTYPE", "EMPL_NO", "SURNAME", "INITIALS", "IDNO", "REFERENCE_NO", "AMOUNT", "START_DATE", "DEDUCT_TYPE"];
+  const allowed = input.trx === 1 ? ["EMPL_NO", "IDNO", "REFERENCE_NO"] : TRX5_FIELDS;
   for (const [k, v] of Object.entries(data)) {
     if (!allowed.includes(k) || !/^[A-Z0-9 ]*$/.test(v)) throw new Error(`Invalid Q-Link field: ${k}`);
   }
   if (input.trx !== 6 && !/^\d{8}$/.test(data.EMPL_NO || "")) throw new Error("Employee number must be 8 digits");
-  if (input.trx === 5) {
-    if (data.TRANTYPE !== "QADD" || !/^[1-9]\d*$/.test(data.AMOUNT || "") ||
-        data.DEDUCT_TYPE !== "3396" || !/^\d{8}$/.test(data.START_DATE || "") ||
-        !data.REFERENCE_NO || !data.SURNAME || !data.INITIALS || !/^\d{13}$/.test(data.IDNO || ""))
-      throw new Error("Incomplete QADD; PERSAL deduction code must be 3396");
-  }
+  if (input.trx === 5) validateTrx5(data, input.month);
   return `<QLINK><HDR>${header}</HDR>${input.trx === 6 ? "" : `<DATA>${tags(data)}</DATA>`}</QLINK>`;
 }
 export function parseQlink(xml: string, expectedKey?: string) {

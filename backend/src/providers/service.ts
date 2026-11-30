@@ -27,7 +27,7 @@ export class ProviderService {
     const request = input.provider === "QLINK"
       ? buildQlink({ trx: 5, user: "MOCKUSER", password: "MOCKPASSWORD", key, month: input.salaryMonth,
           data: { TRANTYPE:"QADD", EMPL_NO:"00000000", SURNAME:"TEST", INITIALS:"T", IDNO:"0000000000000",
-            REFERENCE_NO:input.reference, AMOUNT:String(input.amountCents), START_DATE:input.salaryMonth+"01", DEDUCT_TYPE:"3396" } })
+            REFERENCE_NO:input.reference, AMOUNT:String(input.amountCents), START_DATE:input.salaryMonth+"01", DEDUCT_TYPE:"0201" } })
       : buildNetcashFile([{ reference:input.reference, name:"MOCK TEST", accountName:"MOCK TEST", accountType:"1",
           branchCode:"000000", accountNumber:"00000000", amountCents:input.amountCents }],
           input.reference, input.salaryMonth+"01", "MOCK-NOT-A-SECRET");
