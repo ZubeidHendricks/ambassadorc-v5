@@ -45,7 +45,7 @@ The user says 3396XML003 is the live Q-Link login. Q-Link's activation email (30
 
 **Why:** Test and live credentials must never be mixed.
 
-**How to apply:** Cortex is not wired to the live secrets yet. On 30 Nov 2026, with the user's explicit go-ahead, a single TRX 6 to https://gov.qlink.co.za/cgi-bin/XmlProc via Fixie was answered with "WELCOME TO THE QLINK XML TRANSACTION SERVER" (SRC_IP 54.217.142.99). Live replies echo USER and PSWD in HDR, so always redact them. Never probe live automatically; every live call needs the user's go-ahead.
+**How to apply:** Payroll runs have a Q-Link-only live lock (env QLINK_LIVE_SENDING_ENABLED), separate from the general provider lock that also covers Netcash. The user said "don't send", so leave it unset until they explicitly ask to switch live on. On 30 Nov 2026, with the user's explicit go-ahead, a single TRX 6 to https://gov.qlink.co.za/cgi-bin/XmlProc via Fixie was answered with "WELCOME TO THE QLINK XML TRANSACTION SERVER" (SRC_IP 54.217.142.99). Live replies echo USER and PSWD in HDR, so always redact them. Never probe live automatically; every live call needs the user's go-ahead.
 
 ## Other payrolls (BMA, payroll 94)
 

@@ -2889,10 +2889,13 @@ export async function createQlinkRuns(name: string, salaryMonth: string, file: {
 export async function deleteQlinkRun(id: string) {
   await request(`/providers/qlink-runs/${id}`, { method: 'DELETE' })
 }
-export async function approveQlinkRun(id: string) {
+export async function approveQlinkRun(id: string, target: 'QA' | 'LIVE') {
   return (await request<{ run: QlinkRun; items: QlinkRunItem[] }>(`/providers/qlink-runs/${id}/approve`, {
-    method: 'POST', body: JSON.stringify({ target: 'QA' }),
+    method: 'POST', body: JSON.stringify({ target }),
   })).data!
+}
+export async function getQlinkLiveStatus() {
+  return (await request<{ enabled: boolean; credentials: boolean }>('/providers/qlink-runs/live-status')).data!
 }
 export async function sendQlinkRun(id: string) {
   return (await request<{ run: QlinkRun; items: QlinkRunItem[] }>(`/providers/qlink-runs/${id}/send`, { method: 'POST', body: '{}' })).data!

@@ -1,5 +1,7 @@
 import { tags, xmlLeaves } from "./xml";
 export const QLINK_QA_URL = "https://govtest.qlink.co.za/cgi-bin/XmlProc";
+// Live server: TRX 6 with the live login accepted here on 30 Nov 2026.
+export const QLINK_LIVE_URL = "https://gov.qlink.co.za/cgi-bin/XmlProc";
 // Q LINK confirmed (27 Nov 2026): always send institution 3396 to Q LINK; 290 is the PERSAL code.
 export const QLINK_INSTITUTION = "3396";
 export const WHITELISTED_IPS = ["54.195.3.54", "54.217.142.99"];

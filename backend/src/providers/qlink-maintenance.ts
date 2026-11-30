@@ -5,8 +5,8 @@
 import { randomUUID } from "node:crypto";
 import ExcelJS from "exceljs";
 import prisma from "../lib/prisma";
-import { assertLiveAllowed, requiredSecret } from "./config";
-import { buildQlink, parseQlink, QLINK_QA_URL, salaryMonth } from "./qlink-xml";
+import { requiredSecret } from "./config";
+import { buildQlink, parseQlink, QLINK_LIVE_URL, QLINK_QA_URL, salaryMonth } from "./qlink-xml";
 import { xmlLeaves } from "./xml";
 import { redact } from "./redact";
 import { qlinkTransport } from "./qlink-transport";
@@ -22,6 +22,30 @@ export interface MaintenanceLine {
 // Payrolls Cortex may send to. Others (e.g. 94, BMA on Q-Link's non-government platform) are held until Q-Link
 // confirms the header values for them.
 export const CONFIRMED_PAYROLLS = ["1"];
+
+// Live sending has its own lock, separate from the other providers. It opens only when
+// QLINK_LIVE_SENDING_ENABLED is "true" AND the live login secrets exist. Every live run still needs approval.
+export function qlinkLiveStatus(env = process.env) {
+  return { enabled: env.QLINK_LIVE_SENDING_ENABLED === "true",
+    credentials: !!env.QLINK_LIVE_XML_USER?.trim() && !!env.QLINK_LIVE_XML_PASSWORD?.trim() };
+}
+export function assertQlinkLiveAllowed(env = process.env) {
+  const st = qlinkLiveStatus(env);
+  if (!st.credentials) throw new Error("Live sending is locked: the live Q-Link login is not saved");
+  if (!st.enabled) throw new Error("Live sending is locked: switch it on (QLINK_LIVE_SENDING_ENABLED) when you are ready to send");
+}
+function targetConfig(target: string) {
+  if (target === "LIVE") return { url: QLINK_LIVE_URL, user: requiredSecret("QLINK_LIVE_XML_USER"), password: requiredSecret("QLINK_LIVE_XML_PASSWORD") };
+  return { url: QLINK_QA_URL, user: requiredSecret("QLINK_XML_USER"), password: requiredSecret("QLINK_XML_PASSWORD") };
+}
+// South African ID check digit (Luhn). Placeholder IDs used on the test server fail this.
+export function validSaId(id: string) {
+  if (!/^\d{13}$/.test(id)) return false;
+  let sum = 0;
+  for (let i = 0; i < 13; i++) { let d = Number(id[12 - i]); if (i % 2) { d *= 2; if (d > 9) d -= 9; } sum += d; }
+  return sum % 10 === 0;
+}
+const ACTIVE = ["sending", "accepted", "unknown"];
 
 const HEADERS: Record<string, keyof MaintenanceLine | "change" | "current" | "new" | "inflation" | "amount" | "start"> = {
   employee_number: "emplNo", persal: "emplNo", persal_number: "emplNo", empl_no: "emplNo",
@@ -250,9 +274,10 @@ export class QlinkMaintenanceService {
         status: errors.length ? "invalid" : "ready", errorMessage: errors.join("; ") || null,
         response: { identitySource: line.identitySource } as any };
     });
-    // Block lines already sent (or in flight) in another run for the same deduction and month.
+    // Block lines already sent (or queued) to live payroll for the same deduction and month.
+    // Test-server runs never block: the same list is normally tried on the test server first.
     const active = await this.db.qlinkMaintenanceItem.findMany({
-      where: { salaryMonth: month, status: { in: ["ready", "sending", "accepted", "unknown"] },
+      where: { salaryMonth: month, status: { in: ["ready", ...ACTIVE] }, run: { target: "LIVE", status: { not: "draft" } },
         OR: items.filter(i => i.status === "ready").map(i => ({ emplNo: i.emplNo, reference: i.reference, tranType: i.tranType })) },
       select: { emplNo: true, reference: true, tranType: true, run: { select: { name: true } } },
     });
@@ -283,17 +308,44 @@ export class QlinkMaintenanceService {
   }
 
   async approve(id: string, actor: number, target: "QA" | "LIVE") {
-    if (target === "LIVE") assertLiveAllowed(true);
+    if (target === "LIVE") assertQlinkLiveAllowed();
     const run = await this.db.qlinkMaintenanceRun.findUnique({ where: { id } });
     if (!run) throw new Error("Run not found");
     if (!CONFIRMED_PAYROLLS.includes(run.payroll))
       throw new Error(`Payroll ${run.payroll} is on hold until Q-Link confirms how to send to it. The lines are kept as a draft.`);
+    if (run.status !== "draft") throw new Error("Only a draft run can be approved");
+    if (target === "LIVE") await this.liveChecks(id, run.salaryMonth);
     const ready = await this.db.qlinkMaintenanceItem.count({ where: { runId: id, status: "ready" } });
     if (!ready) throw new Error("No valid lines to approve");
-    const done = await this.db.qlinkMaintenanceRun.updateMany({ where: { id, status: "draft" },
-      data: { status: "approved", approvedBy: actor, approvedAt: new Date(), target } });
-    if (!done.count) throw new Error("Only a draft run can be approved");
+    try {
+      await this.db.$transaction(async tx => {
+        const done = await tx.qlinkMaintenanceRun.updateMany({ where: { id, status: "draft" },
+          data: { status: "approved", approvedBy: actor, approvedAt: new Date(), target } });
+        if (!done.count) throw new Error("Only a draft run can be approved");
+        // The database refuses a second live instruction for the same deduction and month.
+        await tx.qlinkMaintenanceItem.updateMany({ where: { runId: id }, data: { target } });
+      });
+    } catch (err: any) {
+      if (err?.code === "P2002") throw new Error("Another live run for this month already holds one of these lines. Nothing was approved.");
+      throw err;
+    }
     return this.get(id);
+  }
+
+  // Before a live approval: placeholder or mistyped IDs and lines already sent live this month are set aside.
+  private async liveChecks(id: string, month: string) {
+    const ready = await this.db.qlinkMaintenanceItem.findMany({ where: { runId: id, status: "ready" } });
+    const sent = ready.length ? await this.db.qlinkMaintenanceItem.findMany({
+      where: { salaryMonth: month, runId: { not: id }, run: { target: "LIVE", status: { not: "draft" } },
+        OR: [{ status: { in: ACTIVE } }, { status: "ready" }], },
+      select: { emplNo: true, reference: true, tranType: true } }) : [];
+    const already = new Set(sent.map(s => `${s.emplNo}|${s.reference}|${s.tranType}`));
+    for (const item of ready) {
+      const problem = !validSaId(item.idNo) ? "ID number fails the South African check digit (placeholder or typo); not allowed on live"
+        : already.has(`${item.emplNo}|${item.reference}|${item.tranType}`) ? "Already sent or queued to live payroll for this month" : null;
+      if (problem) await this.db.qlinkMaintenanceItem.updateMany({ where: { id: item.id, status: "ready" },
+        data: { status: "invalid", errorMessage: problem } });
+    }
   }
 
   async remove(id: string) {
@@ -312,9 +364,9 @@ export class QlinkMaintenanceService {
     const run = await this.db.qlinkMaintenanceRun.findUnique({ where: { id } });
     if (!run) throw new Error("Run not found");
     if (!["approved", "sending"].includes(run.status)) throw new Error("Approve the run before sending");
-    if (run.target === "LIVE") assertLiveAllowed(!!run.approvedBy);
+    if (run.target === "LIVE") { assertQlinkLiveAllowed(); if (!run.approvedBy) throw new Error("Live runs need approval"); }
     if (!CONFIRMED_PAYROLLS.includes(run.payroll)) throw new Error(`Payroll ${run.payroll} is not confirmed with Q-Link`);
-    requiredSecret("QLINK_XML_USER"); requiredSecret("QLINK_XML_PASSWORD");
+    targetConfig(run.target);
     if (this.sending.has(id)) return this.get(id);
     await this.db.qlinkMaintenanceRun.update({ where: { id }, data: { status: "sending" } });
     this.sending.add(id);
@@ -335,11 +387,12 @@ export class QlinkMaintenanceService {
 
   async sendOne(itemId: string) {
     const item = await this.db.qlinkMaintenanceItem.findUniqueOrThrow({ where: { id: itemId }, include: { run: true } });
-    if (item.run.target !== "QA") assertLiveAllowed(!!item.run.approvedBy);
+    if (item.run.target !== "QA") { assertQlinkLiveAllowed(); if (!item.run.approvedBy) throw new Error("Live runs need approval"); }
     if (!CONFIRMED_PAYROLLS.includes(item.run.payroll)) throw new Error(`Payroll ${item.run.payroll} is not confirmed with Q-Link`);
+    const cfg = targetConfig(item.run.target);
     let xml: string;
     try {
-      xml = buildQlink({ trx: 5, pay: item.run.payroll, user: requiredSecret("QLINK_XML_USER"), password: requiredSecret("QLINK_XML_PASSWORD"),
+      xml = buildQlink({ trx: 5, pay: item.run.payroll, user: cfg.user, password: cfg.password,
         key: item.key, month: item.salaryMonth, data: trx5Data(item, item.salaryMonth) });
     } catch (err: any) {
       await this.db.qlinkMaintenanceItem.updateMany({ where: { id: itemId, status: "ready" },
@@ -352,7 +405,7 @@ export class QlinkMaintenanceService {
     if (!claim.count) return;
     let text: string;
     try {
-      const res = await this.transport()(QLINK_QA_URL, { method: "POST", headers: { "Content-Type": "text/xml; charset=us-ascii" },
+      const res = await this.transport()(cfg.url, { method: "POST", headers: { "Content-Type": "text/xml; charset=us-ascii" },
         body: xml, signal: AbortSignal.timeout(30_000), redirect: "error" });
       text = await res.text();
       if (!res.ok) throw new Error(`Q-Link HTTP ${res.status}`);

@@ -1424,6 +1424,7 @@ model QlinkMaintenanceItem {
   inflationUpdate Boolean   @default(false)
   key             String    @unique
   status          String
+  target          String    @default("QA")
   errorCode       String?
   errorMessage    String?
   qlinkLogId      String?

@@ -23,6 +23,7 @@ npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/202
 npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261115000000_email_delivery/migration.sql
 npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261130000000_qlink_maintenance_runs/migration.sql
 npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261130010000_qlink_run_payroll/migration.sql
+npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261130020000_qlink_item_target/migration.sql
 cd ..
 
 echo "=== Post-merge setup complete ==="

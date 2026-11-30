@@ -4,7 +4,7 @@ import { authenticate, AuthRequest } from "../middleware/auth";
 import prisma from "../lib/prisma";
 import { providerStatus } from "../providers/config";
 import { providers, DraftInput } from "../providers/service";
-import { qlinkMaintenance } from "../providers/qlink-maintenance";
+import { qlinkMaintenance, qlinkLiveStatus } from "../providers/qlink-maintenance";
 const router = Router();
 router.use(authenticate);
 // Check current DB role, not just the role of an old signed token.
@@ -47,6 +47,7 @@ router.post("/mock-journey",wrap(req=>{
 // Q-Link payroll maintenance runs (premium changes and cancellations). QA target only until live is commissioned.
 const runId = (req: AuthRequest) => z.string().uuid().parse(req.params.id);
 router.get("/qlink-runs",wrap(()=>qlinkMaintenance.list()));
+router.get("/qlink-runs/live-status",wrap(async()=>qlinkLiveStatus()));
 router.post("/qlink-runs",wrap(req=>{
   const body=z.object({name:z.string().trim().min(1).max(80),salaryMonth:z.string().regex(/^\d{6}$/),
     content:z.string().min(1).max(2_000_000).optional(),workbookBase64:z.string().min(1).max(7_000_000).optional()}).strict()

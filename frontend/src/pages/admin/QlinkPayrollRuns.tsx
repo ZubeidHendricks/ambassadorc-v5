@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AlertCircle, CheckCircle2, Download, Loader2, RefreshCw, Send, Trash2, Upload } from 'lucide-react'
 import {
-  approveQlinkRun, createQlinkRuns, deleteQlinkRun, downloadQlinkRunResults, getQlinkRun, listQlinkRuns,
+  approveQlinkRun, createQlinkRuns, deleteQlinkRun, downloadQlinkRunResults, getQlinkLiveStatus, getQlinkRun, listQlinkRuns,
   resolveQlinkItem, sendQlinkRun, type QlinkItemStatus, type QlinkRun, type QlinkRunItem,
 } from '@/lib/api'
 
@@ -49,6 +49,7 @@ export default function QlinkPayrollRuns() {
   const [name, setName] = useState('')
   const [month, setMonth] = useState(nextSalaryMonth())
   const [file, setFile] = useState<File | null>(null)
+  const [live, setLive] = useState<{ enabled: boolean; credentials: boolean } | null>(null)
 
   const loadRuns = useCallback(async () => {
     try { setRuns(await listQlinkRuns()); setError('') }
@@ -60,7 +61,10 @@ export default function QlinkPayrollRuns() {
     catch (e) { setError(e instanceof Error ? e.message : 'Run could not be loaded.') }
   }, [])
 
-  useEffect(() => { void loadRuns() }, [loadRuns])
+  useEffect(() => { void loadRuns(); getQlinkLiveStatus().then(setLive).catch(() => setLive(null)) }, [loadRuns])
+  const liveReady = !!live?.enabled && !!live?.credentials
+  const liveReason = !live?.credentials ? 'The live Q-Link login is not saved.'
+    : !live?.enabled ? 'Live sending is switched off. Ask to switch it on when you are ready to send.' : ''
   // Poll while a run is sending.
   useEffect(() => {
     if (selected?.run.status !== 'sending') return
@@ -90,9 +94,11 @@ export default function QlinkPayrollRuns() {
     <div className="space-y-4">
       <div className="rounded-xl border border-[#cddceb] bg-[#eff6fd] px-4 py-3 text-sm text-[#355879]">
         <strong className="font-semibold text-[#254b70]">PERSAL premium changes and cancellations through Q-Link.</strong>{' '}
-        Upload the member list, fix any flagged lines, approve, then send. Each line goes to Q-Link once; if the reply is unclear it is
-        never resent automatically. Runs currently go to the <strong>Q-Link test server</strong> only — sending to live payroll stays locked
-        until Q-Link grants live access.
+        Upload the member list, fix any flagged lines, approve for the test server or for live payroll, then send. Each line goes to
+        Q-Link once; if the reply is unclear it is never resent automatically. Live approval also sets aside placeholder or mistyped ID
+        numbers and lines already sent live for the same month.{' '}
+        {liveReady ? <strong className="text-[#8a3434]">Live sending is switched on.</strong>
+          : <strong>Live sending is locked. {liveReason}</strong>}
       </div>
 
       {error && <div role="alert" className="flex items-start gap-2 rounded-xl border border-[#edc8c8] bg-[#fff8f8] px-4 py-3 text-sm text-[#8a3434]"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
@@ -142,7 +148,7 @@ export default function QlinkPayrollRuns() {
                   <td className="border border-[#d7e1eb] px-3 py-2 font-medium">{r.name}</td>
                   <td className="border border-[#d7e1eb] px-3 py-2 whitespace-nowrap">{payrollLabel(r.payroll)}</td>
                   <td className="border border-[#d7e1eb] px-3 py-2">{r.salaryMonth}</td>
-                  <td className="border border-[#d7e1eb] px-3 py-2">{r.target === 'QA' ? 'Test server' : 'Live'}</td>
+                  <td className="border border-[#d7e1eb] px-3 py-2">{r.status === 'draft' ? '—' : r.target === 'QA' ? 'Test server' : <strong className="text-[#9a3434]">Live payroll</strong>}</td>
                   <td className="border border-[#d7e1eb] px-3 py-2 capitalize">{r.status}</td>
                   {(['ready', 'accepted', 'rejected', 'unknown', 'invalid'] as QlinkItemStatus[]).map(s =>
                     <td key={s} className="border border-[#d7e1eb] px-3 py-2 text-right tabular-nums">{r.counts?.[s] ?? 0}</td>)}
@@ -169,18 +175,27 @@ export default function QlinkPayrollRuns() {
               <button type="button" disabled={!!busy || count('ready') === 0 || !CONFIRMED_PAYROLLS.includes(selected.run.payroll)}
                 onClick={() => void act('approve', async () => {
                   if (!window.confirm(`Approve ${count('ready')} line(s) for the Q-Link test server? Lines that need fixing will be skipped.`)) return
-                  setSelected(await approveQlinkRun(selected.run.id)); await loadRuns()
+                  setSelected(await approveQlinkRun(selected.run.id, 'QA')); await loadRuns()
                 })}
-                className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#1d6b3c] px-3 text-xs font-semibold text-white disabled:opacity-50"><CheckCircle2 className="h-3.5 w-3.5" />Approve {count('ready')} line(s)</button>
+                className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#1d6b3c] px-3 text-xs font-semibold text-white disabled:opacity-50"><CheckCircle2 className="h-3.5 w-3.5" />Approve for test server</button>
+              <button type="button" title={liveReason || undefined}
+                disabled={!!busy || count('ready') === 0 || !CONFIRMED_PAYROLLS.includes(selected.run.payroll) || !liveReady}
+                onClick={() => void act('approve', async () => {
+                  const typed = window.prompt(`Approve ${count('ready')} line(s) for LIVE PERSAL payroll, salary month ${selected.run.salaryMonth}? This changes real member deductions once sent. Type LIVE to approve.`)
+                  if (typed?.trim() !== 'LIVE') return
+                  setSelected(await approveQlinkRun(selected.run.id, 'LIVE')); await loadRuns()
+                })}
+                className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#9a3434] px-3 text-xs font-semibold text-white disabled:opacity-50"><CheckCircle2 className="h-3.5 w-3.5" />Approve for live payroll</button>
             </>}
             {(selected.run.status === 'approved' || (selected.run.status === 'sending' && count('ready') > 0)) &&
               <button type="button" disabled={!!busy}
                 onClick={() => void act('send', async () => {
-                  if (!window.confirm(`Send ${count('ready')} line(s) to the Q-Link test server now?`)) return
+                  const where = selected.run.target === 'LIVE' ? 'LIVE PERSAL payroll' : 'the Q-Link test server'
+                  if (!window.confirm(`Send ${count('ready')} line(s) to ${where} now?`)) return
                   setSelected(await sendQlinkRun(selected.run.id)); await loadRuns()
                 })}
                 className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#185ca8] px-3 text-xs font-semibold text-white disabled:opacity-50">
-                {busy === 'send' || selected.run.status === 'sending' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}Send to Q-Link test server</button>}
+                {busy === 'send' || selected.run.status === 'sending' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}{selected.run.target === 'LIVE' ? 'Send to live payroll' : 'Send to Q-Link test server'}</button>}
             <button type="button" onClick={() => void act('csv', () => downloadQlinkRunResults(selected.run.id, `qlink-${selected.run.name}-${selected.run.salaryMonth}.csv`))}
               className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#cdd9e6] px-3 text-xs font-semibold text-slate-600"><Download className="h-3.5 w-3.5" />Results CSV</button>
           </div>
