@@ -48,8 +48,10 @@ router.post("/mock-journey",wrap(req=>{
 const runId = (req: AuthRequest) => z.string().uuid().parse(req.params.id);
 router.get("/qlink-runs",wrap(()=>qlinkMaintenance.list()));
 router.post("/qlink-runs",wrap(req=>{
-  const body=z.object({name:z.string().trim().min(1).max(80),salaryMonth:z.string().regex(/^\d{6}$/),content:z.string().min(1).max(2_000_000)}).strict().parse(req.body);
-  return qlinkMaintenance.createRun({...(body as {name:string;salaryMonth:string;content:string}),createdBy:req.ambassador!.id});
+  const body=z.object({name:z.string().trim().min(1).max(80),salaryMonth:z.string().regex(/^\d{6}$/),
+    content:z.string().min(1).max(2_000_000).optional(),workbookBase64:z.string().min(1).max(7_000_000).optional()}).strict()
+    .refine(b=>!!b.content!==!!b.workbookBase64,"Send either a CSV or an Excel workbook").parse(req.body);
+  return qlinkMaintenance.createRuns({...(body as {name:string;salaryMonth:string;content?:string;workbookBase64?:string}),createdBy:req.ambassador!.id});
 }));
 router.get("/qlink-runs/:id",wrap(req=>qlinkMaintenance.get(runId(req))));
 router.delete("/qlink-runs/:id",wrap(req=>qlinkMaintenance.remove(runId(req))));

@@ -2865,7 +2865,7 @@ export async function setAgentQuota(agentId: number, quota: number) {
 export type QlinkRunStatus = 'draft' | 'approved' | 'sending' | 'completed'
 export type QlinkItemStatus = 'invalid' | 'ready' | 'sending' | 'accepted' | 'rejected' | 'unknown'
 export interface QlinkRun {
-  id: string; name: string; salaryMonth: string; target: 'QA' | 'LIVE'; status: QlinkRunStatus
+  id: string; name: string; salaryMonth: string; payroll: string; target: 'QA' | 'LIVE'; status: QlinkRunStatus
   createdAt: string; approvedAt: string | null; counts?: Partial<Record<QlinkItemStatus, number>>
 }
 export interface QlinkRunItem {
@@ -2880,9 +2880,10 @@ export async function listQlinkRuns() {
 export async function getQlinkRun(id: string) {
   return (await request<{ run: QlinkRun; items: QlinkRunItem[] }>(`/providers/qlink-runs/${id}`)).data!
 }
-export async function createQlinkRun(name: string, salaryMonth: string, content: string) {
-  return (await request<{ run: QlinkRun; items: QlinkRunItem[] }>('/providers/qlink-runs', {
-    method: 'POST', body: JSON.stringify({ name, salaryMonth, content }),
+// A CSV creates one run; an Excel workbook creates one run per sheet (payroll taken from the sheet name).
+export async function createQlinkRuns(name: string, salaryMonth: string, file: { content: string } | { workbookBase64: string }) {
+  return (await request<{ run: QlinkRun; items: QlinkRunItem[] }[]>('/providers/qlink-runs', {
+    method: 'POST', body: JSON.stringify({ name, salaryMonth, ...file }),
   })).data!
 }
 export async function deleteQlinkRun(id: string) {

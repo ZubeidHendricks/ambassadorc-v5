@@ -36,3 +36,25 @@ test("TRX 5 data matches the QA-accepted messages of 30 Nov 2026", () => {
 test("header without a change column is refused", () => {
   assert.throws(() => parseMaintenanceCsv("Employee Number,Reference\n84050039,LHF1"), /change/);
 });
+
+test("Q-Link layout workbook: one list per sheet, cents amounts, leading zeros restored, payroll from sheet name", async () => {
+  const ExcelJS = (await import("exceljs")).default;
+  const { readMaintenanceWorkbook, parseMaintenanceRows, sheetPayroll } = await import("../src/providers/qlink-maintenance");
+  const wb = new ExcelJS.Workbook();
+  const head = ["Type", "Empl.no.", "Surname", "Initials", "ID no.", "Ref.no.", "Amount", "Balance", "Loan Amnt", "Start Date", "End Date", "Ded.Type"];
+  const a = wb.addWorksheet("PERSAL_0001"); a.addRow(head);
+  a.addRow(["QUPD", "04134567", "Test", "M", 112165004082, "VIT1", 16900, 0, null, 20270101, "00000000", "0201"]);
+  a.addRow(["QUPD", 4134568, "Test", "M", 6612165004082, "VIT2", 16900, 0, null, 20270201, "00000000", 201]);
+  const b = wb.addWorksheet("PERSAL_BMA_94"); b.addRow(head);
+  b.addRow(["QUPD", 21874361, "Test", "PB", 7810010357080, "VIT3", 12900, 0, null, 20270101, "00000000", "0201"]);
+  wb.addWorksheet("Empty");
+  const sheets = await readMaintenanceWorkbook(Buffer.from(await wb.xlsx.writeBuffer()));
+  assert.deepEqual(sheets.map(s => [s.sheet, s.payroll]), [["PERSAL_0001", "1"], ["PERSAL_BMA_94", "94"]]);
+  const [x, y] = parseMaintenanceRows(sheets[0].rows, "202701");
+  assert.equal(x.tranType, "QUPD"); assert.equal(x.newCents, 16900); assert.equal(x.currentCents, null);
+  assert.equal(x.idNo, "0112165004082"); assert.equal(y.emplNo, "04134568"); assert.equal(y.deductType, "0201");
+  assert.deepEqual(validateLine(x, "202701", clock), []);
+  assert.ok(validateLine(y, "202701", clock).some(e => /Start date 20270201/.test(e)));
+  assert.equal(sheetPayroll("Sheet"), "1");
+  await assert.rejects(readMaintenanceWorkbook(Buffer.from("not excel")), /could not be read/);
+});

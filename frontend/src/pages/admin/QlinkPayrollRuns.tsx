@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AlertCircle, CheckCircle2, Download, Loader2, RefreshCw, Send, Trash2, Upload } from 'lucide-react'
 import {
-  approveQlinkRun, createQlinkRun, deleteQlinkRun, downloadQlinkRunResults, getQlinkRun, listQlinkRuns,
+  approveQlinkRun, createQlinkRuns, deleteQlinkRun, downloadQlinkRunResults, getQlinkRun, listQlinkRuns,
   resolveQlinkItem, sendQlinkRun, type QlinkItemStatus, type QlinkRun, type QlinkRunItem,
 } from '@/lib/api'
 
@@ -21,6 +21,17 @@ const statusStyle: Record<QlinkItemStatus, string> = {
 const statusLabel: Record<QlinkItemStatus, string> = {
   invalid: 'Needs fixing', ready: 'Ready', sending: 'Sending', accepted: 'Accepted', rejected: 'Rejected', unknown: 'Unclear — check portal',
 }
+// Payrolls Q-Link has confirmed for Cortex; others stay as drafts (mirrors the server rule).
+const CONFIRMED_PAYROLLS = ['1']
+const payrollLabel = (p: string) => (p === '1' ? 'PERSAL (1)' : `Payroll ${p}`)
+
+async function fileToBase64(file: File) {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(bin)
+}
+
 const rands = (c: number | null) => (c == null ? '—' : `R ${(c / 100).toFixed(2)}`)
 
 function nextSalaryMonth() {
@@ -64,9 +75,12 @@ export default function QlinkPayrollRuns() {
   }
 
   const upload = () => act('upload', async () => {
-    if (!file) throw new Error('Choose a CSV file first.')
-    const created = await createQlinkRun(name.trim() || file.name.replace(/\.[^.]+$/, ''), month, await file.text())
-    setSelected(created); setFile(null); setName(''); await loadRuns()
+    if (!file) throw new Error('Choose a CSV or Excel file first.')
+    const isExcel = /\.xlsx$/i.test(file.name)
+    if (/\.xls$/i.test(file.name)) throw new Error('Save the workbook as .xlsx and upload it again.')
+    const created = await createQlinkRuns(name.trim() || file.name.replace(/\.[^.]+$/, ''), month,
+      isExcel ? { workbookBase64: await fileToBase64(file) } : { content: await file.text() })
+    setSelected(created[0] ?? null); setFile(null); setName(''); await loadRuns()
   })
 
   const items = selected?.items ?? []
@@ -94,8 +108,8 @@ export default function QlinkPayrollRuns() {
             <input value={month} onChange={e => setMonth(e.target.value.replace(/\D/g, '').slice(0, 6))}
               className="mt-1 block h-9 w-32 rounded-lg border border-[#cdd9e6] px-2 text-sm" />
           </label>
-          <label className="text-xs font-medium text-slate-600">Member list (CSV)
-            <input type="file" accept=".csv,text/csv" onChange={e => setFile(e.target.files?.[0] ?? null)}
+          <label className="text-xs font-medium text-slate-600">Member list (CSV or Excel)
+            <input type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={e => setFile(e.target.files?.[0] ?? null)}
               className="mt-1 block text-sm file:mr-2 file:rounded-lg file:border-0 file:bg-[#e8f0fb] file:px-3 file:py-2 file:text-xs file:font-semibold file:text-[#1f5eaa]" />
           </label>
           <button type="button" disabled={!!busy || !file} onClick={() => void upload()}
@@ -108,22 +122,25 @@ export default function QlinkPayrollRuns() {
         <p className="mt-2 text-xs text-slate-500">
           Columns: employee_number, reference, surname, initials, id_number, change (increase / cancel), current_premium, new_premium,
           optional inflation (Y/N) and deduction_type (defaults to 0201). Blank names or ID numbers are filled from the imported
-          registers when the PERSAL number and reference match exactly one person.
+          registers when the PERSAL number and reference match exactly one person. Q-Link's own layout (Type, Empl.no., Surname,
+          Initials, ID no., Ref.no., Amount in cents, Start Date, Ded.Type) is also accepted. In an Excel workbook each sheet becomes
+          its own run, and the payroll is taken from the number at the end of the sheet name (e.g. PERSAL_0001, PERSAL_BMA_94).
         </p>
       </section>
 
       <section className="overflow-x-auto rounded-xl border border-[#cdd9e6] bg-white">
         <table className="w-full border-collapse text-sm">
           <thead><tr className="bg-[#f2f6fb] text-left text-xs uppercase tracking-wide text-slate-600">
-            {['Run', 'Salary month', 'Target', 'Status', 'Ready', 'Accepted', 'Rejected', 'Unclear', 'Needs fixing', ''].map(h =>
+            {['Run', 'Payroll', 'Salary month', 'Target', 'Status', 'Ready', 'Accepted', 'Rejected', 'Unclear', 'Needs fixing', ''].map(h =>
               <th key={h} className="border border-[#d7e1eb] px-3 py-2">{h}</th>)}
           </tr></thead>
           <tbody>
-            {loading ? <tr><td colSpan={10} className="border border-[#d7e1eb] px-3 py-6 text-center text-slate-500"><Loader2 className="mx-auto h-4 w-4 animate-spin" /></td></tr>
-              : runs.length === 0 ? <tr><td colSpan={10} className="border border-[#d7e1eb] px-3 py-6 text-center text-slate-500">No runs yet.</td></tr>
+            {loading ? <tr><td colSpan={11} className="border border-[#d7e1eb] px-3 py-6 text-center text-slate-500"><Loader2 className="mx-auto h-4 w-4 animate-spin" /></td></tr>
+              : runs.length === 0 ? <tr><td colSpan={11} className="border border-[#d7e1eb] px-3 py-6 text-center text-slate-500">No runs yet.</td></tr>
               : runs.map(r => (
                 <tr key={r.id} className={selected?.run.id === r.id ? 'bg-[#f5f9ff]' : ''}>
                   <td className="border border-[#d7e1eb] px-3 py-2 font-medium">{r.name}</td>
+                  <td className="border border-[#d7e1eb] px-3 py-2 whitespace-nowrap">{payrollLabel(r.payroll)}</td>
                   <td className="border border-[#d7e1eb] px-3 py-2">{r.salaryMonth}</td>
                   <td className="border border-[#d7e1eb] px-3 py-2">{r.target === 'QA' ? 'Test server' : 'Live'}</td>
                   <td className="border border-[#d7e1eb] px-3 py-2 capitalize">{r.status}</td>
@@ -139,7 +156,7 @@ export default function QlinkPayrollRuns() {
         <section className="rounded-xl border border-[#cdd9e6] bg-white">
           <div className="flex flex-wrap items-center gap-3 border-b border-[#d7e1eb] px-4 py-3">
             <div className="mr-auto">
-              <h3 className="text-sm font-semibold text-[#1f3b5a]">{selected.run.name} · salary month {selected.run.salaryMonth}</h3>
+              <h3 className="text-sm font-semibold text-[#1f3b5a]">{selected.run.name} · {payrollLabel(selected.run.payroll)} · salary month {selected.run.salaryMonth}</h3>
               <p className="text-xs text-slate-500">
                 {count('ready')} ready · {count('accepted')} accepted · {count('rejected')} rejected · {count('unknown') + count('sending')} unclear · {count('invalid')} need fixing
               </p>
@@ -148,7 +165,8 @@ export default function QlinkPayrollRuns() {
             {selected.run.status === 'draft' && <>
               <button type="button" disabled={!!busy} onClick={() => void act('delete', async () => { await deleteQlinkRun(selected.run.id); setSelected(null); await loadRuns() })}
                 className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#e4bcbc] px-3 text-xs font-semibold text-[#9a3f3f]"><Trash2 className="h-3.5 w-3.5" />Delete draft</button>
-              <button type="button" disabled={!!busy || count('ready') === 0}
+              {!CONFIRMED_PAYROLLS.includes(selected.run.payroll) && <span className="rounded-lg bg-[#fff1d6] px-2 py-1 text-xs font-semibold text-[#8a4b00]">On hold until Q-Link confirms payroll {selected.run.payroll}</span>}
+              <button type="button" disabled={!!busy || count('ready') === 0 || !CONFIRMED_PAYROLLS.includes(selected.run.payroll)}
                 onClick={() => void act('approve', async () => {
                   if (!window.confirm(`Approve ${count('ready')} line(s) for the Q-Link test server? Lines that need fixing will be skipped.`)) return
                   setSelected(await approveQlinkRun(selected.run.id)); await loadRuns()

@@ -1396,6 +1396,7 @@ model QlinkMaintenanceRun {
   id          String    @id
   name        String
   salaryMonth String
+  payroll     String    @default("1")
   target      String    @default("QA")
   status      String    @default("draft")
   createdBy   Int

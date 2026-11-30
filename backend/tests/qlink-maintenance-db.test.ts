@@ -27,7 +27,7 @@ test.after(async () => {
   await prisma.$disconnect();
 });
 test("run lifecycle: approve, send once, unclear lines are never resent", async () => {
-  const { run, items } = await svc.createRun({ name: "TEST RUN", salaryMonth: month, content: file, createdBy: 1 });
+  const [{ run, items }] = await svc.createRuns({ name: "TEST RUN", salaryMonth: month, content: file, createdBy: 1 });
   runs.push(run.id);
   assert.deepEqual(items.map(i => i.status), ["ready", "ready", "ready", "invalid"]);
   assert.ok(items[0].idNo.endsWith("*******"));
@@ -41,10 +41,24 @@ test("run lifecycle: approve, send once, unclear lines are never resent", async 
   await svc.sendAll(run.id);
   assert.equal(calls, 3, "no line may be sent twice");
   // Same deduction in a second run for the same month is blocked while the first is accepted/unknown.
-  const second = await svc.createRun({ name: "DUP", salaryMonth: month, content: file, createdBy: 1 });
+  const [second] = await svc.createRuns({ name: "DUP", salaryMonth: month, content: file, createdBy: 1 });
   runs.push(second.run.id);
   assert.deepEqual(second.items.map(i => i.status), ["invalid", "invalid", "ready", "invalid"]);
   const unknown = (await svc.get(run.id)).items[1];
   await svc.resolve(unknown.id, 1, "rejected", "Not on portal");
   assert.equal((await svc.get(run.id)).run.status, "completed");
+});
+test("payrolls not confirmed with Q-Link stay on hold", async () => {
+  const { run } = await svc.createRun({ name: "BMA", salaryMonth: month, payroll: "94", createdBy: 1,
+    rows: [["employee_number","reference","surname","initials","id_number","change","new_premium"],["99990005","ZZTEST5","TEST","T","8911110000000","increase","259"]] });
+  runs.push(run.id);
+  assert.equal(run.payroll, "94");
+  await assert.rejects(svc.approve(run.id, 1, "QA"), /Payroll 94 is on hold/);
+});
+test("payrolls not confirmed with Q-Link stay on hold", async () => {
+  const { run } = await svc.createRun({ name: "BMA", salaryMonth: month, payroll: "94", createdBy: 1,
+    rows: [["employee_number","reference","surname","initials","id_number","change","new_premium"],["99990005","ZZTEST5","TEST","T","8911110000000","increase","259"]] });
+  runs.push(run.id);
+  assert.equal(run.payroll, "94");
+  await assert.rejects(svc.approve(run.id, 1, "QA"), /Payroll 94 is on hold/);
 });

@@ -39,4 +39,12 @@ On 30 Nov 2026 the Q-Link QA server accepted QUPD and QDEL lines with placeholde
 
 **Why:** Live PERSAL may be stricter.
 
-**How to apply:** Payroll runs require real surname, initials and ID from the file or the register. Never default these to placeholders for live use.
+## Other payrolls (BMA, payroll 94)
+
+Nicole's January 2027 QUPD workbook has one sheet per payroll (PERSAL_0001, PERSAL_BMA_94). Payroll 94 is BMA on Q-Link's non-government platform. It is not in the manual's payroll list, so Cortex holds payroll-94 runs as drafts until Kobus confirms the header values (PAY, INST, user).
+
+**Why:** Sending with an unconfirmed payroll could post deductions to the wrong payroll.
+
+**How to apply:** Add a payroll to the confirmed list only after Q-Link confirms it in writing. Nicole's files use Q-Link's own columns, and their Amount is in cents.
+
+**How to apply (identities):** Payroll runs require real surname, initials and ID from the file or the register. Never default these to placeholders for live use.

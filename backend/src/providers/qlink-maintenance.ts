@@ -3,6 +3,7 @@
 // A line is claimed (ready -> sending) in the database BEFORE it goes to Q-Link and is never resent
 // automatically: an unclear outcome stays "unknown" until an admin checks the Q-Link portal and resolves it.
 import { randomUUID } from "node:crypto";
+import ExcelJS from "exceljs";
 import prisma from "../lib/prisma";
 import { assertLiveAllowed, requiredSecret } from "./config";
 import { buildQlink, parseQlink, QLINK_QA_URL, salaryMonth } from "./qlink-xml";
@@ -18,13 +19,19 @@ export interface MaintenanceLine {
   identitySource: "file" | "register" | "missing"; errors: string[];
 }
 
-const HEADERS: Record<string, keyof MaintenanceLine | "change" | "current" | "new" | "inflation"> = {
+// Payrolls Cortex may send to. Others (e.g. 94, BMA on Q-Link's non-government platform) are held until Q-Link
+// confirms the header values for them.
+export const CONFIRMED_PAYROLLS = ["1"];
+
+const HEADERS: Record<string, keyof MaintenanceLine | "change" | "current" | "new" | "inflation" | "amount" | "start"> = {
   employee_number: "emplNo", persal: "emplNo", persal_number: "emplNo", empl_no: "emplNo",
   reference: "reference", reference_no: "reference", policy_number: "reference",
   surname: "surname", initials: "initials", id_number: "idNo", idno: "idNo",
   deduction_type: "deductType", deduct_type: "deductType",
   change: "change", change_type: "change", action: "change",
   current_premium: "current", new_premium: "new", inflation: "inflation", inflation_increase: "inflation",
+  // Q-Link's own SEPDI column names (e.g. Nicole's QUPD workbook): Type, Empl.no., ID no., Ref.no., Amount (cents), Ded.Type.
+  type: "change", ref_no: "reference", id_no: "idNo", ded_type: "deductType", amount: "amount", start_date: "start",
 };
 
 function splitCsvLine(line: string) {
@@ -62,31 +69,86 @@ function changeType(value: string): string {
 }
 
 export function parseMaintenanceCsv(content: string): MaintenanceLine[] {
-  const rows = content.replace(/^\uFEFF/, "").split(/\r?\n/).filter(l => l.trim());
+  const rows = content.replace(/^\uFEFF/, "").split(/\r?\n/).filter(l => l.trim()).map(splitCsvLine);
+  return parseMaintenanceRows(rows);
+}
+
+function parseMaintenanceCsvRows(content: string) {
+  return content.replace(/^\uFEFF/, "").split(/\r?\n/).filter(l => l.trim()).map(splitCsvLine);
+}
+
+// Rows from a CSV or a worksheet: first row is the header. Q-Link layout files carry AMOUNT in cents
+// (the new premium for QUPD, the current premium for QDEL) and a START_DATE that must match the salary month.
+export function parseMaintenanceRows(rows: string[][], month?: string): MaintenanceLine[] {
+  rows = rows.filter(r => r.some(c => c.trim()));
   if (rows.length < 2) throw new Error("The file needs a header row and at least one member line");
   if (rows.length > 5001) throw new Error("A run can hold at most 5,000 lines; split the file");
-  const header = splitCsvLine(rows[0]).map(h => HEADERS[h.toLowerCase().replace(/[^a-z]+/g, "_").replace(/^_|_$/g, "")]);
+  const header = rows[0].map(h => HEADERS[h.toLowerCase().replace(/[^a-z]+/g, "_").replace(/^_|_$/g, "")]);
   for (const need of ["emplNo", "reference", "change"]) {
     if (!header.includes(need as any)) throw new Error(`Missing column for ${need === "emplNo" ? "employee number" : need}`);
   }
-  return rows.slice(1).map((row, i) => {
-    const cells = splitCsvLine(row);
-    const get = (name: string) => { const idx = header.indexOf(name as any); return idx < 0 ? "" : (cells[idx] ?? ""); };
-    const current = randsToCents(get("current"));
-    const next = randsToCents(get("new"));
+  return rows.slice(1).map((cells, i) => {
+    const get = (name: string) => { const idx = header.indexOf(name as any); return idx < 0 ? "" : (cells[idx] ?? "").trim(); };
+    const tranType = changeType(get("change"));
+    let current = randsToCents(get("current"));
+    let next = randsToCents(get("new"));
+    const errors: string[] = [];
+    const amount = get("amount").replace(/\s/g, "");
+    if (amount) {
+      if (!/^\d+$/.test(amount)) errors.push("Amount must be whole cents");
+      else if (tranType === "QDEL") current ??= Number(amount);
+      else next ??= Number(amount);
+    }
+    const startDate = get("start").replace(/\s/g, "");
+    if (month && tranType === "QUPD" && startDate && startDate !== "00000000" && startDate !== `${month}01`)
+      errors.push(`Start date ${startDate} does not match salary month ${month}`);
     const line: MaintenanceLine = {
-      lineNo: i + 1, tranType: changeType(get("change")), emplNo: get("emplNo").replace(/\s/g, ""),
+      lineNo: i + 1, tranType, emplNo: get("emplNo").replace(/\s/g, ""),
       reference: qlinkText(get("reference")).replace(/ /g, ""), surname: qlinkText(get("surname")),
       initials: qlinkText(get("initials")).replace(/ /g, ""), idNo: get("idNo").replace(/\s/g, ""),
       deductType: get("deductType").replace(/\s/g, "") || "0201",
       currentCents: Number.isNaN(current) ? null : current, newCents: Number.isNaN(next) ? null : next,
       inflationUpdate: /^(y|yes|true|1)$/i.test(get("inflation")),
-      identitySource: "file", errors: [],
+      identitySource: "file", errors,
     };
     if (Number.isNaN(current)) line.errors.push("Current premium is not a valid rand amount");
     if (Number.isNaN(next)) line.errors.push("New premium is not a valid rand amount");
     return line;
   });
+}
+
+// Payroll number from a sheet name such as "PERSAL_0001" or "PERSAL_BMA_94"; PERSAL (1) when none is given.
+export function sheetPayroll(name: string) {
+  const m = name.match(/(\d{1,4})\s*$/);
+  return m ? String(Number(m[1])) : "1";
+}
+
+// Each non-empty worksheet becomes its own list. Excel drops leading zeros from numeric cells, so numbers
+// in fixed-width columns are padded back (PERSAL no. 8, ID no. 13, deduction type 4).
+export async function readMaintenanceWorkbook(data: Buffer) {
+  const wb = new ExcelJS.Workbook();
+  try { await wb.xlsx.load(data as any); } catch { throw new Error("The Excel file could not be read. Save it as .xlsx and try again."); }
+  const widths: Record<string, number> = { emplNo: 8, idNo: 13, deductType: 4 };
+  const sheets: { sheet: string; payroll: string; rows: string[][] }[] = [];
+  for (const ws of wb.worksheets) {
+    const rows: string[][] = [];
+    let fields: (string | undefined)[] = [];
+    ws.eachRow({ includeEmpty: false }, row => {
+      const cells: string[] = [];
+      for (let c = 1; c <= ws.columnCount; c++) {
+        const cell = row.getCell(c); const v = cell.value as any;
+        let text = v == null ? "" : typeof v === "object" ? String(v.result ?? v.text ?? v.richText?.map((t: any) => t.text).join("") ?? "") : String(v);
+        const width = rows.length ? widths[fields[c - 1] ?? ""] : undefined;
+        if (width && typeof (v?.result ?? v) === "number" && /^\d+$/.test(text)) text = text.padStart(width, "0");
+        cells.push(text.trim());
+      }
+      if (!rows.length) fields = cells.map(h => HEADERS[h.toLowerCase().replace(/[^a-z]+/g, "_").replace(/^_|_$/g, "")] as string | undefined);
+      rows.push(cells);
+    });
+    if (rows.length > 1) sheets.push({ sheet: ws.name, payroll: sheetPayroll(ws.name), rows });
+  }
+  if (!sheets.length) throw new Error("The workbook has no sheets with member lines");
+  return sheets;
 }
 
 // Build the exact TRX 5 DATA block for a line. Throws with the SEPDI rule that failed.
@@ -156,9 +218,23 @@ export class QlinkMaintenanceService {
     }
   }
 
-  async createRun(input: { name: string; salaryMonth: string; content: string; createdBy: number }) {
+  // A CSV becomes one run; a workbook becomes one run per sheet, each keeping its own payroll.
+  async createRuns(input: { name: string; salaryMonth: string; content?: string; workbookBase64?: string; createdBy: number }) {
+    if (!input.workbookBase64) return [await this.createRun({ ...input, rows: parseMaintenanceCsvRows(input.content || ""), payroll: "1" })];
+    const sheets = await readMaintenanceWorkbook(Buffer.from(input.workbookBase64, "base64"));
     const month = salaryMonth(input.salaryMonth);
-    const lines = parseMaintenanceCsv(input.content);
+    for (const s of sheets) parseMaintenanceRows(s.rows, month); // refuse the whole workbook before creating anything
+    const out = [];
+    for (const s of sheets) {
+      const name = sheets.length > 1 ? `${input.name.slice(0, 50)} – ${s.sheet}`.slice(0, 80) : input.name;
+      out.push(await this.createRun({ ...input, name, rows: s.rows, payroll: s.payroll }));
+    }
+    return out;
+  }
+
+  async createRun(input: { name: string; salaryMonth: string; rows: string[][]; payroll: string; createdBy: number }) {
+    const month = salaryMonth(input.salaryMonth);
+    const lines = parseMaintenanceRows(input.rows, month);
     await this.fillFromRegister(lines);
     const seen = new Set<string>();
     const runId = randomUUID();
@@ -185,7 +261,7 @@ export class QlinkMaintenanceService {
       if (hit && item.status === "ready") { item.status = "invalid"; item.errorMessage = `Already in run "${hit.run.name}" for this month`; }
     }
     await this.db.$transaction([
-      this.db.qlinkMaintenanceRun.create({ data: { id: runId, name: input.name, salaryMonth: month, target: "QA", createdBy: input.createdBy } }),
+      this.db.qlinkMaintenanceRun.create({ data: { id: runId, name: input.name, salaryMonth: month, payroll: input.payroll, target: "QA", createdBy: input.createdBy } }),
       this.db.qlinkMaintenanceItem.createMany({ data: items }),
     ]);
     return this.get(runId);
@@ -208,6 +284,10 @@ export class QlinkMaintenanceService {
 
   async approve(id: string, actor: number, target: "QA" | "LIVE") {
     if (target === "LIVE") assertLiveAllowed(true);
+    const run = await this.db.qlinkMaintenanceRun.findUnique({ where: { id } });
+    if (!run) throw new Error("Run not found");
+    if (!CONFIRMED_PAYROLLS.includes(run.payroll))
+      throw new Error(`Payroll ${run.payroll} is on hold until Q-Link confirms how to send to it. The lines are kept as a draft.`);
     const ready = await this.db.qlinkMaintenanceItem.count({ where: { runId: id, status: "ready" } });
     if (!ready) throw new Error("No valid lines to approve");
     const done = await this.db.qlinkMaintenanceRun.updateMany({ where: { id, status: "draft" },
@@ -233,6 +313,7 @@ export class QlinkMaintenanceService {
     if (!run) throw new Error("Run not found");
     if (!["approved", "sending"].includes(run.status)) throw new Error("Approve the run before sending");
     if (run.target === "LIVE") assertLiveAllowed(!!run.approvedBy);
+    if (!CONFIRMED_PAYROLLS.includes(run.payroll)) throw new Error(`Payroll ${run.payroll} is not confirmed with Q-Link`);
     requiredSecret("QLINK_XML_USER"); requiredSecret("QLINK_XML_PASSWORD");
     if (this.sending.has(id)) return this.get(id);
     await this.db.qlinkMaintenanceRun.update({ where: { id }, data: { status: "sending" } });
@@ -255,9 +336,10 @@ export class QlinkMaintenanceService {
   async sendOne(itemId: string) {
     const item = await this.db.qlinkMaintenanceItem.findUniqueOrThrow({ where: { id: itemId }, include: { run: true } });
     if (item.run.target !== "QA") assertLiveAllowed(!!item.run.approvedBy);
+    if (!CONFIRMED_PAYROLLS.includes(item.run.payroll)) throw new Error(`Payroll ${item.run.payroll} is not confirmed with Q-Link`);
     let xml: string;
     try {
-      xml = buildQlink({ trx: 5, user: requiredSecret("QLINK_XML_USER"), password: requiredSecret("QLINK_XML_PASSWORD"),
+      xml = buildQlink({ trx: 5, pay: item.run.payroll, user: requiredSecret("QLINK_XML_USER"), password: requiredSecret("QLINK_XML_PASSWORD"),
         key: item.key, month: item.salaryMonth, data: trx5Data(item, item.salaryMonth) });
     } catch (err: any) {
       await this.db.qlinkMaintenanceItem.updateMany({ where: { id: itemId, status: "ready" },

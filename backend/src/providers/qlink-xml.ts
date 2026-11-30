@@ -42,11 +42,13 @@ function validateTrx5(data: Record<string, string>, month: string) {
   }
 }
 export function buildQlink(input: {
-  trx: 1 | 5 | 6; user: string; password: string; key: string; month: string;
+  trx: 1 | 5 | 6; user: string; password: string; key: string; month: string; pay?: string;
   data?: Record<string, string>;
 }, now = new Date()) {
   if (!/^[A-Z0-9]{1,64}$/.test(input.key)) throw new Error("KEY must be uppercase alphanumeric");
-  const header = tags({ TRX: String(input.trx), INST: QLINK_INSTITUTION, PAY: "1", USER: input.user,
+  const pay = input.pay ?? "1";
+  if (!/^[1-9]\d{0,3}$/.test(pay)) throw new Error("Payroll identifier must be a number");
+  const header = tags({ TRX: String(input.trx), INST: QLINK_INSTITUTION, PAY: pay, USER: input.user,
     PSWD: input.password, KEY: input.key, SALMON: salaryMonth(input.month, now) });
   if (input.trx === 6 && input.data && Object.keys(input.data).length) throw new Error("TRX 6 cannot contain member data");
   const data = input.data || {};
