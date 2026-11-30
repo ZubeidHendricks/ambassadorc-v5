@@ -151,3 +151,7 @@ test("SFTP parser requires supplied layout and rejects truncated/unknown/duplica
   assert.throws(()=>parseQlinkSftp(line.slice(0,-1),layout),/length/);
   assert.throws(()=>parseQlinkSftp(line.replace("C","X"),layout),/unmapped/);
 });
+test("QA TRX 5 reply (30 Nov 2026): ERR_CODE 0 with APP_CODE 01 is accepted",()=>{
+  const xml="<QLINK><HDR><KEY>CTXQUPD01</KEY></HDR><DATA><TRANTYPE>QUPD</TRANTYPE><AMOUNT>0000025900</AMOUNT><ERR_CODE>0</ERR_CODE><APP_CODE>01</APP_CODE><WEB_FUNCTION_LOG_ID>112887104</WEB_FUNCTION_LOG_ID></DATA></QLINK>";
+  assert.equal(parseQlink(xml,"CTXQUPD01").status,"accepted");
+});
