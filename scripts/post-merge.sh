@@ -21,6 +21,7 @@ fi
 npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261113_provider_infrastructure/migration.sql
 npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261114000000_personalised_document_archive/migration.sql
 npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261115000000_email_delivery/migration.sql
+npx prisma db execute --schema prisma/schema.prisma --file prisma/migrations/20261130000000_qlink_maintenance_runs/migration.sql
 cd ..
 
 echo "=== Post-merge setup complete ==="

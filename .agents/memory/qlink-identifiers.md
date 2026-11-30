@@ -32,3 +32,11 @@ Kobus confirmed amendments go as TRX 5 with SEPDI fields (saved under attached_a
 **Why:** Earlier code wrongly used 3396 as the deduction type, from the same 3396/0290 confusion.
 
 **How to apply:** A TRX 1 enquiry by employee number alone returns birthdate and department but not name or ID; surname/initials are compulsory on TRX 5, so get them from Q LINK or the web portal rather than inventing them.
+
+## QA test server checks (30 Nov 2026)
+
+On 30 Nov 2026 the Q-Link QA server accepted QUPD and QDEL lines with placeholder names (TEST / T) and birthdate+0000000 IDs. QA therefore does not check names on maintenance lines. Do not treat QA acceptance as proof that real member identities are correct.
+
+**Why:** Live PERSAL may be stricter.
+
+**How to apply:** Payroll runs require real surname, initials and ID from the file or the register. Never default these to placeholders for live use.

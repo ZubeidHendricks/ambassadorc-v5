@@ -12,6 +12,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import Products from './Products'
 import PolicyPremiumPanel from './PolicyPremiumPanel'
+import QlinkPayrollRuns from './QlinkPayrollRuns'
 
 const STORAGE_KEY = 'cortex_product_links'
 
@@ -61,7 +62,7 @@ function productAutoMatch(product: Product, worksheetProduct: WorksheetProduct) 
 export default function PremiumChanges() {
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedTab = searchParams.get('tab')
-  const activeTab = requestedTab === 'products' || requestedTab === 'letters' || requestedTab === 'policies' ? requestedTab : 'rates'
+  const activeTab = requestedTab === 'products' || requestedTab === 'letters' || requestedTab === 'policies' || requestedTab === 'qlink' ? requestedTab : 'rates'
   const [products, setProducts] = useState<Product[]>([])
   const [drafts, setDrafts] = useState<Record<string, PremiumDraft>>(createInitialDrafts)
   const [loadingProducts, setLoadingProducts] = useState(true)
@@ -286,7 +287,7 @@ export default function PremiumChanges() {
         </header>
 
         <Tabs value={activeTab} onValueChange={selectTab} activationMode="manual" className="p-3 sm:p-5">
-          <TabsList aria-label="Premium Rates sections" className="mb-5 w-full max-w-xl border-[#d5e0ed] bg-[#e9eff7]">
+          <TabsList aria-label="Premium Rates sections" className="mb-5 w-full max-w-2xl border-[#d5e0ed] bg-[#e9eff7]">
             <TabsTrigger value="rates" className="data-[state=active]:bg-white data-[state=active]:text-[#185ca8]">
               Product rates
             </TabsTrigger>
@@ -295,6 +296,9 @@ export default function PremiumChanges() {
             </TabsTrigger>
             <TabsTrigger value="policies" className="data-[state=active]:bg-white data-[state=active]:text-[#185ca8]">
               Policy premiums
+            </TabsTrigger>
+            <TabsTrigger value="qlink" className="data-[state=active]:bg-white data-[state=active]:text-[#185ca8]">
+              Q-Link payroll
             </TabsTrigger>
             <TabsTrigger value="letters" className="data-[state=active]:bg-white data-[state=active]:text-[#185ca8]">
               Customer letters
@@ -339,6 +343,10 @@ export default function PremiumChanges() {
 
           <TabsContent value="policies" className="m-0 focus-visible:outline-none">
             <PolicyPremiumPanel changes={changes} refresh={loadChanges} />
+          </TabsContent>
+
+          <TabsContent value="qlink" className="m-0 focus-visible:outline-none">
+            <QlinkPayrollRuns />
           </TabsContent>
 
           <TabsContent value="letters" className="m-0 space-y-4 focus-visible:outline-none">

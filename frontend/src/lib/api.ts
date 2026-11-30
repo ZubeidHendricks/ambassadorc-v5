@@ -2860,3 +2860,51 @@ export async function setAgentQuota(agentId: number, quota: number) {
   )
   return res.data!
 }
+
+// ─── Q-Link payroll maintenance runs (premium changes / cancellations) ─────
+export type QlinkRunStatus = 'draft' | 'approved' | 'sending' | 'completed'
+export type QlinkItemStatus = 'invalid' | 'ready' | 'sending' | 'accepted' | 'rejected' | 'unknown'
+export interface QlinkRun {
+  id: string; name: string; salaryMonth: string; target: 'QA' | 'LIVE'; status: QlinkRunStatus
+  createdAt: string; approvedAt: string | null; counts?: Partial<Record<QlinkItemStatus, number>>
+}
+export interface QlinkRunItem {
+  id: string; lineNo: number; tranType: string; emplNo: string; reference: string; surname: string; initials: string
+  idNo: string; deductType: string; currentCents: number | null; newCents: number | null; inflationUpdate: boolean
+  status: QlinkItemStatus; errorCode: string | null; errorMessage: string | null; qlinkLogId: string | null
+  resolvedNote: string | null; sentAt: string | null; response: { identitySource?: string } | null
+}
+export async function listQlinkRuns() {
+  return (await request<QlinkRun[]>('/providers/qlink-runs')).data!
+}
+export async function getQlinkRun(id: string) {
+  return (await request<{ run: QlinkRun; items: QlinkRunItem[] }>(`/providers/qlink-runs/${id}`)).data!
+}
+export async function createQlinkRun(name: string, salaryMonth: string, content: string) {
+  return (await request<{ run: QlinkRun; items: QlinkRunItem[] }>('/providers/qlink-runs', {
+    method: 'POST', body: JSON.stringify({ name, salaryMonth, content }),
+  })).data!
+}
+export async function deleteQlinkRun(id: string) {
+  await request(`/providers/qlink-runs/${id}`, { method: 'DELETE' })
+}
+export async function approveQlinkRun(id: string) {
+  return (await request<{ run: QlinkRun; items: QlinkRunItem[] }>(`/providers/qlink-runs/${id}/approve`, {
+    method: 'POST', body: JSON.stringify({ target: 'QA' }),
+  })).data!
+}
+export async function sendQlinkRun(id: string) {
+  return (await request<{ run: QlinkRun; items: QlinkRunItem[] }>(`/providers/qlink-runs/${id}/send`, { method: 'POST', body: '{}' })).data!
+}
+export async function resolveQlinkItem(id: string, outcome: 'accepted' | 'rejected', note: string) {
+  await request(`/providers/qlink-runs/items/${id}/resolve`, { method: 'POST', body: JSON.stringify({ outcome, note }) })
+}
+export async function downloadQlinkRunResults(id: string, filename: string) {
+  const res = await fetch(`${API_BASE}/providers/qlink-runs/${id}/results.csv`, {
+    headers: { Authorization: `Bearer ${getToken() ?? ''}` },
+  })
+  if (!res.ok) throw new Error('Results could not be downloaded.')
+  const url = URL.createObjectURL(await res.blob())
+  const a = document.createElement('a'); a.href = url; a.download = filename; a.click()
+  URL.revokeObjectURL(url)
+}

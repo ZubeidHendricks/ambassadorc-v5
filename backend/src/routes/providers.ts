@@ -4,6 +4,7 @@ import { authenticate, AuthRequest } from "../middleware/auth";
 import prisma from "../lib/prisma";
 import { providerStatus } from "../providers/config";
 import { providers, DraftInput } from "../providers/service";
+import { qlinkMaintenance } from "../providers/qlink-maintenance";
 const router = Router();
 router.use(authenticate);
 // Check current DB role, not just the role of an old signed token.
@@ -43,4 +44,28 @@ router.post("/mock-journey",wrap(req=>{
   const body=z.object({provider,outcome:z.enum(["accepted","rejected"])}).strict().parse(req.body);
   return providers.journey(body.provider,body.outcome);
 }));
+// Q-Link payroll maintenance runs (premium changes and cancellations). QA target only until live is commissioned.
+const runId = (req: AuthRequest) => z.string().uuid().parse(req.params.id);
+router.get("/qlink-runs",wrap(()=>qlinkMaintenance.list()));
+router.post("/qlink-runs",wrap(req=>{
+  const body=z.object({name:z.string().trim().min(1).max(80),salaryMonth:z.string().regex(/^\d{6}$/),content:z.string().min(1).max(2_000_000)}).strict().parse(req.body);
+  return qlinkMaintenance.createRun({...(body as {name:string;salaryMonth:string;content:string}),createdBy:req.ambassador!.id});
+}));
+router.get("/qlink-runs/:id",wrap(req=>qlinkMaintenance.get(runId(req))));
+router.delete("/qlink-runs/:id",wrap(req=>qlinkMaintenance.remove(runId(req))));
+router.post("/qlink-runs/:id/approve",wrap(req=>qlinkMaintenance.approve(runId(req),req.ambassador!.id,
+  z.object({target:z.enum(["QA","LIVE"]).default("QA")}).strict().parse(req.body ?? {}).target)));
+router.post("/qlink-runs/:id/send",wrap(req=>qlinkMaintenance.start(runId(req))));
+router.post("/qlink-runs/items/:id/resolve",wrap(req=>{
+  const body=z.object({outcome:z.enum(["accepted","rejected"]),note:z.string().trim().min(3).max(300)}).strict().parse(req.body);
+  return qlinkMaintenance.resolve(runId(req),req.ambassador!.id,body.outcome,body.note);
+}));
+router.get("/qlink-runs/:id/results.csv",async (req: AuthRequest,res)=>{
+  try {
+    const {filename,csv}=await qlinkMaintenance.resultsCsv(runId(req));
+    res.setHeader("Content-Type","text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition",`attachment; filename="${filename}"`);
+    res.send(csv);
+  } catch(err: any) {res.status(400).json({success:false,error:err.message||"Could not build results"});}
+});
 export default router;

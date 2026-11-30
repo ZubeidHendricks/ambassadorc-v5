@@ -1390,3 +1390,50 @@ model HistoricalRegisterCorrection {
   @@index([confirmedStatus])
   @@map("historical_register_corrections")
 }
+
+// Q-Link payroll maintenance runs (QUPD premium changes / QDEL cancellations), one line per deduction.
+model QlinkMaintenanceRun {
+  id          String    @id
+  name        String
+  salaryMonth String
+  target      String    @default("QA")
+  status      String    @default("draft")
+  createdBy   Int
+  approvedBy  Int?
+  approvedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @default(now()) @updatedAt
+  items       QlinkMaintenanceItem[]
+  @@map("qlink_maintenance_runs")
+}
+model QlinkMaintenanceItem {
+  id              String    @id
+  runId           String
+  lineNo          Int
+  tranType        String
+  emplNo          String
+  reference       String
+  surname         String
+  initials        String
+  idNo            String
+  deductType      String
+  salaryMonth     String
+  currentCents    Int?
+  newCents        Int?
+  inflationUpdate Boolean   @default(false)
+  key             String    @unique
+  status          String
+  errorCode       String?
+  errorMessage    String?
+  qlinkLogId      String?
+  response        Json?
+  sentAt          DateTime?
+  resolvedBy      Int?
+  resolvedNote    String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @default(now()) @updatedAt
+  run             QlinkMaintenanceRun @relation(fields: [runId], references: [id])
+  @@unique([runId, lineNo])
+  @@index([runId, status])
+  @@map("qlink_maintenance_items")
+}
