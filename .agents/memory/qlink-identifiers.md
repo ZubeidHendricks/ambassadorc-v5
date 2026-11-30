@@ -39,6 +39,14 @@ On 30 Nov 2026 the Q-Link QA server accepted QUPD and QDEL lines with placeholde
 
 **Why:** Live PERSAL may be stricter.
 
+## Live login
+
+The user says 3396XML003 is the live Q-Link login. Q-Link's activation email (30 Nov 2026) called it a web user on gov.qlink.co.za. It is stored as separate live secrets; the QA user secrets are unchanged.
+
+**Why:** Test and live credentials must never be mixed.
+
+**How to apply:** Cortex is not wired to the live secrets or a live URL yet. Get the live XML URL from Q-Link in writing before wiring it. Never probe live automatically; the first live call needs the user's explicit go-ahead.
+
 ## Other payrolls (BMA, payroll 94)
 
 Nicole's January 2027 QUPD workbook has one sheet per payroll (PERSAL_0001, PERSAL_BMA_94). Payroll 94 is BMA on Q-Link's non-government platform. It is not in the manual's payroll list, so Cortex holds payroll-94 runs as drafts until Kobus confirms the header values (PAY, INST, user).
