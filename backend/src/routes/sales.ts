@@ -135,11 +135,29 @@ router.get("/agents", async (req: AuthRequest, res: Response) => {
       orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
     });
     const canAssign = await canViewOperations(req.ambassador!.id);
+
+    // Sales imported from the historical register are stored against a
+    // placeholder user; the real agent is the name in capturedBy.
+    const registerGroups = await prisma.sale.groupBy({
+      by: ["capturedBy"],
+      where: { source: { startsWith: "HISTORICAL_REGISTER:" } },
+      _count: { _all: true },
+    });
+    const registerMap = new Map<string, { name: string; sales: number }>();
+    for (const g of registerGroups as any[]) {
+      const name = (g.capturedBy ?? "").trim() || "Unassigned";
+      const entry = registerMap.get(name.toLowerCase()) ?? { name, sales: 0 };
+      entry.sales += g._count._all as number;
+      registerMap.set(name.toLowerCase(), entry);
+    }
+    const registerAgents = [...registerMap.values()].sort((a, b) => a.name.localeCompare(b.name));
+
     res.json({
       success: true,
       data: {
         canAssign,
         agents: agents.map((a) => ({ id: a.id, name: `${a.firstName} ${a.lastName}`.trim(), role: a.role })),
+        registerAgents,
       },
     });
   } catch (error) {
@@ -403,9 +421,12 @@ router.get("/", async (req: AuthRequest, res: Response) => {
     const productId = req.query.productId ? parseInt(req.query.productId as string) : undefined;
     // App agent ids (ambassadors) and FoxPro SalesAgentIds are different
     // numbering schemes; agentSource says which one an agentId filter means.
-    const agentSource = req.query.agentSource === "native" || req.query.agentSource === "sync"
-      ? (req.query.agentSource as "native" | "sync")
+    const agentSource = ["native", "sync", "register"].includes(String(req.query.agentSource))
+      ? (req.query.agentSource as "native" | "sync" | "register")
       : undefined;
+    // Register agents are identified by name (capturedBy), not by user id.
+    const agentName = typeof req.query.agentName === "string" ? req.query.agentName.trim() : "";
+    const registerFilter = agentSource === "register" && agentName.length > 0;
 
     // Sales held in the app's own table (captured, or promoted from the register).
     const where: any = {};
@@ -413,7 +434,17 @@ router.get("/", async (req: AuthRequest, res: Response) => {
       const mappedStatuses = foxProGroupToNativeSalesStatus[status] ?? [status.toUpperCase()];
       where.status = { in: mappedStatuses };
     }
-    if (agentId && !isNaN(agentId)) where.agentId = agentId;
+    if (registerFilter) {
+      where.source = { startsWith: "HISTORICAL_REGISTER:" };
+      if (agentName === "Unassigned") where.OR = [{ capturedBy: null }, { capturedBy: "" }];
+      else where.capturedBy = { equals: agentName, mode: "insensitive" };
+    } else if (agentId && !isNaN(agentId)) {
+      where.agentId = agentId;
+      if (agentSource === "native") {
+        // An app agent's own sales, not register imports parked on a placeholder user.
+        where.OR = [{ source: null }, { NOT: { source: { startsWith: "HISTORICAL_REGISTER:" } } }];
+      }
+    }
     if (agentId && agentSource === "sync") where.id = { in: [] };
     if (productId && !isNaN(productId)) where.productId = productId;
 
@@ -509,7 +540,7 @@ router.get("/", async (req: AuthRequest, res: Response) => {
       }
     }
 
-    if (agentId && agentSource === "native") {
+    if (registerFilter || (agentId && agentSource === "native")) {
       whereClauses.push("FALSE");
     } else if (agentId && !isNaN(agentId)) {
       whereClauses.push(`"SalesAgentId" = $${p}`);

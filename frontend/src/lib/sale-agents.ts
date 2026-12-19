@@ -1,8 +1,20 @@
 import type { Sale } from './api'
 
-// App agent ids (ambassadors) and FoxPro SalesAgentIds are separate numbering
-// schemes, so agents are keyed by origin + id, e.g. "native:12" or "sync:340".
-export function saleAgentKey(sale: Pick<Sale, 'origin' | 'agentId'>): string {
+// Sales come from three places, each identifying its agent differently:
+//   native:12      a sale captured in the app (agentId is an app user id)
+//   sync:340       a FoxPro sync row (agentId is a FoxPro SalesAgentId)
+//   register:NAME  a historical register import (stored against a placeholder
+//                  user; the real agent is the name in capturedBy / agentName)
+export function isRegisterSale(sale: Pick<Sale, 'source'>): boolean {
+  return sale.source?.startsWith('HISTORICAL_REGISTER:') === true
+}
+
+export function registerAgentKey(name: string | null | undefined): string {
+  return `register:${(name ?? '').trim() || 'Unassigned'}`
+}
+
+export function saleAgentKey(sale: Pick<Sale, 'origin' | 'agentId' | 'source' | 'agentName'>): string {
+  if (isRegisterSale(sale)) return registerAgentKey(sale.agentName)
   return `${sale.origin ?? 'native'}:${sale.agentId ?? 0}`
 }
 
@@ -10,15 +22,18 @@ export function nativeAgentKey(agentId: number): string {
   return `native:${agentId}`
 }
 
-export function parseSaleAgentKey(key: string): { agentId?: number; agentSource?: 'native' | 'sync' } {
+export function parseSaleAgentKey(key: string): { agentId?: number; agentSource?: 'native' | 'sync' | 'register'; agentName?: string } {
   if (!key) return {}
-  const [origin, id] = key.split(':')
-  const agentId = Number(id)
+  const index = key.indexOf(':')
+  const origin = key.slice(0, index)
+  const rest = key.slice(index + 1)
+  if (origin === 'register') return rest ? { agentSource: 'register', agentName: rest } : {}
+  const agentId = Number(rest)
   if (!agentId) return {}
   return { agentId, agentSource: origin === 'sync' ? 'sync' : 'native' }
 }
 
 /** Only sales captured in the app can be reassigned (not FoxPro rows or register imports). */
 export function canReassignSale(sale: Sale): boolean {
-  return sale.origin !== 'sync' && !sale.rawStatus && !sale.source?.startsWith('HISTORICAL_REGISTER:')
+  return sale.origin !== 'sync' && !sale.rawStatus && !isRegisterSale(sale)
 }

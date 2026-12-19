@@ -1579,7 +1579,9 @@ export async function updatePolicyStatus(id: number, status: string) {
 export async function getSales(filters?: {
   status?: string
   agentId?: number
-  agentSource?: 'native' | 'sync'
+  agentSource?: 'native' | 'sync' | 'register'
+  /** Register agent name, used with agentSource 'register' */
+  agentName?: string
   productId?: number
   campaignId?: number
 }, page = 1, limit = 20): Promise<PaginatedResult<Sale>> {
@@ -1587,6 +1589,10 @@ export async function getSales(filters?: {
   if (filters?.status) params.set('status', filters.status)
   if (filters?.agentId) params.set('agentId', String(filters.agentId))
   if (filters?.agentId && filters?.agentSource) params.set('agentSource', filters.agentSource)
+  if (filters?.agentSource === 'register' && filters.agentName) {
+    params.set('agentSource', 'register')
+    params.set('agentName', filters.agentName)
+  }
   if (filters?.productId) params.set('productId', String(filters.productId))
   if (filters?.campaignId) params.set('campaignId', String(filters.campaignId))
   params.set('page', String(page))
@@ -1656,9 +1662,11 @@ export async function captureSale(payload: CaptureSalePayload): Promise<CaptureS
 
 export interface SaleAgentOption { id: number; name: string; role: string }
 
-export async function getSaleAgents(): Promise<{ canAssign: boolean; agents: SaleAgentOption[] }> {
-  const res = await request<{ canAssign: boolean; agents: SaleAgentOption[] }>('/sales/agents')
-  return res.data!
+export interface RegisterAgentOption { name: string; sales: number }
+
+export async function getSaleAgents(): Promise<{ canAssign: boolean; agents: SaleAgentOption[]; registerAgents: RegisterAgentOption[] }> {
+  const res = await request<{ canAssign: boolean; agents: SaleAgentOption[]; registerAgents?: RegisterAgentOption[] }>('/sales/agents')
+  return { ...res.data!, registerAgents: res.data!.registerAgents ?? [] }
 }
 
 export async function reassignSaleAgent(saleId: number, agentId: number, reason?: string) {

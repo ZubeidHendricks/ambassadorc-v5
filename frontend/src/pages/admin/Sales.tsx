@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Tabs, TabsContent, TabsList, TabsTrigger, tabListClassName, tabTriggerClassName } from '@/components/ui/tabs'
 import { Link, useSearchParams } from 'react-router-dom'
-import { getSales, updateSaleStatus, getProducts, captureSale, getSaleAgents, reassignSaleAgent, type Sale, type Product, type PaginationInfo, type CaptureSalePayload, type SaleAgentOption } from '@/lib/api'
-import { nativeAgentKey, parseSaleAgentKey, saleAgentKey } from '@/lib/sale-agents'
+import { getSales, updateSaleStatus, getProducts, captureSale, getSaleAgents, reassignSaleAgent, type Sale, type Product, type PaginationInfo, type CaptureSalePayload, type SaleAgentOption, type RegisterAgentOption } from '@/lib/api'
+import { nativeAgentKey, parseSaleAgentKey, registerAgentKey, saleAgentKey } from '@/lib/sale-agents'
 import { useAuth } from '@/context/AuthContext'
 import { getSalesTab, salesTabs, salesTabSearch, type SalesTab } from '@/lib/sales-navigation'
 import { SalesDashboard } from './SalesDashboard'
@@ -55,6 +55,7 @@ export default function Sales() {
  }), [user])
  const [form, setForm] = useState<CaptureForm>(freshForm)
  const [saleAgents, setSaleAgents] = useState<SaleAgentOption[]>([])
+ const [registerAgents, setRegisterAgents] = useState<RegisterAgentOption[]>([])
  const [canAssign, setCanAssign] = useState(false)
  const [reassigningId, setReassigningId] = useState<number | null>(null)
  const [reassignMessage, setReassignMessage] = useState('')
@@ -74,7 +75,7 @@ export default function Sales() {
  }, [user])
  useEffect(() => {
    getSaleAgents()
-     .then((result) => { setSaleAgents(result.agents); setCanAssign(result.canAssign) })
+     .then((result) => { setSaleAgents(result.agents); setRegisterAgents(result.registerAgents); setCanAssign(result.canAssign) })
      .catch(() => { setSaleAgents([]); setCanAssign(false) })
  }, [])
  useEffect(() => {
@@ -192,16 +193,21 @@ export default function Sales() {
      setError(caught?.message || 'The sale stage could not be updated.')
    }
  }
- // Filter options: every active app agent, plus FoxPro agents seen in the loaded sales.
- const agents = useMemo(() => {
-   const map = new Map<string, { key: string; name: string }>()
-   saleAgents.forEach((agent) => map.set(nativeAgentKey(agent.id), { key: nativeAgentKey(agent.id), name: agent.name }))
+ // Filter options: app agents (sales captured in Cortex), agents named in the
+ // historical register, and FoxPro agents seen in the loaded sales.
+ const agentGroups = useMemo(() => {
+   const app = saleAgents.map((agent) => ({ key: nativeAgentKey(agent.id), name: agent.name }))
+   const register = registerAgents.map((agent) => ({ key: registerAgentKey(agent.name), name: `${agent.name} (${agent.sales.toLocaleString()})` }))
+   const known = new Set([...app, ...register].map((a) => a.key))
+   const other = new Map<string, { key: string; name: string }>()
    summary.forEach((sale) => {
      const key = saleAgentKey(sale)
-     if (!map.has(key) && sale.agentId) map.set(key, { key, name: sale.origin === 'sync' ? `${sale.agentName || 'Agent'} (FoxPro)` : sale.agentName })
+     if (known.has(key) || other.has(key)) return
+     other.set(key, { key, name: sale.origin === 'sync' ? `${sale.agentName || 'Agent'} (FoxPro)` : sale.agentName || 'Unassigned' })
    })
-   return [...map.values()].sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''))
- }, [saleAgents, summary])
+   const byName = (a: { name: string }, b: { name: string }) => (a.name ?? '').localeCompare(b.name ?? '')
+   return { app: app.sort(byName), register: register.sort(byName), other: [...other.values()].sort(byName) }
+ }, [saleAgents, registerAgents, summary])
  return (
    <div className="sales-workspace mx-auto min-w-0 max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
      <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
@@ -213,9 +219,11 @@ export default function Sales() {
      </div>
      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
        <label className="text-sm font-semibold">Agent
-         <select value={agentFilter} onChange={(event) => setAgentFilter(event.target.value)} className="sales-field ml-2 h-9 max-w-[180px] px-2 text-sm">
+         <select value={agentFilter} onChange={(event) => setAgentFilter(event.target.value)} className="sales-field ml-2 h-9 max-w-[280px] px-2 text-sm">
            <option value="">All agents</option>
-           {agents.map((agent) => <option key={agent.key} value={agent.key}>{agent.name}</option>)}
+           {agentGroups.app.length > 0 && <optgroup label="Captured in Cortex">{agentGroups.app.map((agent) => <option key={agent.key} value={agent.key}>{agent.name}</option>)}</optgroup>}
+           {agentGroups.register.length > 0 && <optgroup label="Historical register">{agentGroups.register.map((agent) => <option key={agent.key} value={agent.key}>{agent.name}</option>)}</optgroup>}
+           {agentGroups.other.length > 0 && <optgroup label="Other sources">{agentGroups.other.map((agent) => <option key={agent.key} value={agent.key}>{agent.name}</option>)}</optgroup>}
          </select>
        </label>
        {productError && <p role="alert" className="text-sm text-error">{productError}</p>}
