@@ -9,8 +9,10 @@ export function isRegisterSale(sale: Pick<Sale, 'source'>): boolean {
   return sale.source?.startsWith('HISTORICAL_REGISTER:') === true
 }
 
+// Register names vary in spacing and case, so the key normalises both.
 export function registerAgentKey(name: string | null | undefined): string {
-  return `register:${(name ?? '').trim() || 'Unassigned'}`
+  const normalised = (name ?? '').replace(/[\s\u00a0]+/g, ' ').trim()
+  return `register:${(normalised || 'Unassigned').toLowerCase()}`
 }
 
 export function saleAgentKey(sale: Pick<Sale, 'origin' | 'agentId' | 'source' | 'agentName'>): string {

@@ -36,6 +36,29 @@ async function canViewOperations(userId: number): Promise<boolean> {
   return ambassador?.role === "ADMIN" || ambassador?.role === "QA_OFFICER";
 }
 
+// Register agent names vary in spacing (double / non-breaking spaces) and case.
+function normaliseAgentName(name: string | null | undefined): string {
+  return (name ?? "").replace(/[\s\u00a0]+/g, " ").trim();
+}
+
+async function registerAgentGroups() {
+  const groups = await prisma.sale.groupBy({
+    by: ["capturedBy"],
+    where: { source: { startsWith: "HISTORICAL_REGISTER:" } },
+    _count: { _all: true },
+  });
+  const map = new Map<string, { name: string; sales: number; variants: (string | null)[] }>();
+  for (const g of groups as any[]) {
+    const name = normaliseAgentName(g.capturedBy) || "Unassigned";
+    const key = name.toLowerCase();
+    const entry = map.get(key) ?? { name, sales: 0, variants: [] };
+    entry.sales += g._count._all as number;
+    entry.variants.push(g.capturedBy ?? null);
+    map.set(key, entry);
+  }
+  return map;
+}
+
 // Roles a sale can be credited to.
 const SALE_AGENT_ROLES = ["AGENT", "ADMIN"];
 
@@ -138,19 +161,9 @@ router.get("/agents", async (req: AuthRequest, res: Response) => {
 
     // Sales imported from the historical register are stored against a
     // placeholder user; the real agent is the name in capturedBy.
-    const registerGroups = await prisma.sale.groupBy({
-      by: ["capturedBy"],
-      where: { source: { startsWith: "HISTORICAL_REGISTER:" } },
-      _count: { _all: true },
-    });
-    const registerMap = new Map<string, { name: string; sales: number }>();
-    for (const g of registerGroups as any[]) {
-      const name = (g.capturedBy ?? "").trim() || "Unassigned";
-      const entry = registerMap.get(name.toLowerCase()) ?? { name, sales: 0 };
-      entry.sales += g._count._all as number;
-      registerMap.set(name.toLowerCase(), entry);
-    }
-    const registerAgents = [...registerMap.values()].sort((a, b) => a.name.localeCompare(b.name));
+    const registerAgents = [...(await registerAgentGroups()).values()]
+      .map(({ name, sales }) => ({ name, sales }))
+      .sort((a, b) => a.name.localeCompare(b.name));
 
     res.json({
       success: true,
@@ -436,8 +449,13 @@ router.get("/", async (req: AuthRequest, res: Response) => {
     }
     if (registerFilter) {
       where.source = { startsWith: "HISTORICAL_REGISTER:" };
-      if (agentName === "Unassigned") where.OR = [{ capturedBy: null }, { capturedBy: "" }];
-      else where.capturedBy = { equals: agentName, mode: "insensitive" };
+      const entry = (await registerAgentGroups()).get(normaliseAgentName(agentName).toLowerCase());
+      const variants = entry?.variants ?? [];
+      const named = variants.filter((v): v is string => v !== null);
+      where.OR = [
+        { capturedBy: { in: named.length ? named : ["__no_register_match__"] } },
+        ...(variants.includes(null) ? [{ capturedBy: null }] : []),
+      ];
     } else if (agentId && !isNaN(agentId)) {
       where.agentId = agentId;
       if (agentSource === "native") {
