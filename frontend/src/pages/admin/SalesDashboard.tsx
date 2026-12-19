@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Sale } from '@/lib/api'
+import { saleAgentKey } from '@/lib/sale-agents'
 import { cn } from '@/lib/utils'
 
 type Props = {
@@ -21,7 +22,7 @@ export function SalesDashboard({
   onAgentFilter,
 }: Props) {
   const products = new Map<string, { name: string; count: number; value: number; knownPremiums: number }>()
-  const agents = new Map<number, { name: string; count: number; value: number; knownPremiums: number }>()
+  const agents = new Map<string, { name: string; count: number; value: number; knownPremiums: number }>()
 
   sales.forEach((sale) => {
     const productName = sale.productName || 'Unspecified product'
@@ -33,7 +34,8 @@ export function SalesDashboard({
     }
     products.set(productName, product)
 
-    const agent = agents.get(sale.agentId) || {
+    const agentKey = saleAgentKey(sale)
+    const agent = agents.get(agentKey) || {
       name: sale.agentName || 'Unassigned agent',
       count: 0,
       value: 0,
@@ -44,7 +46,7 @@ export function SalesDashboard({
       agent.value += sale.premiumAmount
       agent.knownPremiums += 1
     }
-    agents.set(sale.agentId, agent)
+    agents.set(agentKey, agent)
   })
 
   const knownSales = sales.filter((sale) => sale.premiumAmount != null)
@@ -108,8 +110,8 @@ export function SalesDashboard({
             .map(([id, agent]) => [
               <button
                 key={id}
-                onClick={() => onAgentFilter(String(id))}
-                className={cn('text-left font-semibold text-primary hover:underline', agentFilter === String(id) && 'underline')}
+                onClick={() => onAgentFilter(id)}
+                className={cn('text-left font-semibold text-primary hover:underline', agentFilter === id && 'underline')}
               >
                 {agent.name}
               </button>,

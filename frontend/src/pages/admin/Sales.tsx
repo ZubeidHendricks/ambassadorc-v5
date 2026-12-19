@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Tabs, TabsContent, TabsList, TabsTrigger, tabListClassName, tabTriggerClassName } from '@/components/ui/tabs'
 import { Link, useSearchParams } from 'react-router-dom'
-import { getSales, updateSaleStatus, getProducts, captureSale, type Sale, type Product, type PaginationInfo, type CaptureSalePayload } from '@/lib/api'
+import { getSales, updateSaleStatus, getProducts, captureSale, getSaleAgents, reassignSaleAgent, type Sale, type Product, type PaginationInfo, type CaptureSalePayload, type SaleAgentOption } from '@/lib/api'
+import { nativeAgentKey, parseSaleAgentKey, saleAgentKey } from '@/lib/sale-agents'
 import { useAuth } from '@/context/AuthContext'
 import { getSalesTab, salesTabs, salesTabSearch, type SalesTab } from '@/lib/sales-navigation'
 import { SalesDashboard } from './SalesDashboard'
@@ -13,7 +14,7 @@ const PAGE_SIZE = 20
 const initialForm: CaptureForm = {
   clientFirstName: '', clientSurname: '', clientId: '', clientMobile: '', clientAddress: '',
   clientPersal: '', clientDepartment: '', clientFirstDebitDate: '', dependants: '',
-  validationAgentName: '', productId: '', collectionMethod: 'PERSAL',
+  validationAgentName: '', productId: '', collectionMethod: 'PERSAL', assignedAgentId: '',
 }
 const updateMap: Record<string, string> = {
   new: 'NEW', qa_pending: 'QA_PENDING', qa_passed: 'QA_APPROVED',
@@ -47,12 +48,35 @@ export default function Sales() {
  const [view, setView] = useState<'kanban' | 'table'>('kanban')
  const [page, setPage] = useState(1)
  const [pagination, setPagination] = useState<PaginationInfo>({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 1 })
- const [form, setForm] = useState<CaptureForm>({ ...initialForm, validationAgentName: user ? `${user.firstName} ${user.lastName}` : '' })
+ const freshForm = useCallback((): CaptureForm => ({
+   ...initialForm,
+   validationAgentName: user ? `${user.firstName} ${user.lastName}` : '',
+   assignedAgentId: user ? String(user.id) : '',
+ }), [user])
+ const [form, setForm] = useState<CaptureForm>(freshForm)
+ const [saleAgents, setSaleAgents] = useState<SaleAgentOption[]>([])
+ const [canAssign, setCanAssign] = useState(false)
+ const [reassigningId, setReassigningId] = useState<number | null>(null)
+ const [reassignMessage, setReassignMessage] = useState('')
  const [stage, setStage] = useState<'capture' | 'validation' | 'qa-bay'>('capture')
  const [status, setStatus] = useState<'Draft' | 'A' | 'T'>('Draft')
  const [message, setMessage] = useState('Capture the sale details, then submit for validation.')
  const [capturing, setCapturing] = useState(false)
  const validation = validate(form)
+ // The logged-in user loads asynchronously; default the capture to them.
+ useEffect(() => {
+   if (!user) return
+   setForm((previous) => ({
+     ...previous,
+     assignedAgentId: previous.assignedAgentId || String(user.id),
+     validationAgentName: previous.validationAgentName || `${user.firstName} ${user.lastName}`,
+   }))
+ }, [user])
+ useEffect(() => {
+   getSaleAgents()
+     .then((result) => { setSaleAgents(result.agents); setCanAssign(result.canAssign) })
+     .catch(() => { setSaleAgents([]); setCanAssign(false) })
+ }, [])
  useEffect(() => {
    getProducts(1, 100)
      .then((result) => setProducts(result.data))
@@ -61,7 +85,7 @@ export default function Sales() {
  const loadSummary = useCallback(async () => {
    setSummaryLoading(true); setSummaryError('')
    try {
-     const result = await getSales({ agentId: agentFilter ? Number(agentFilter) : undefined }, 1, 200)
+     const result = await getSales(parseSaleAgentKey(agentFilter), 1, 200)
      setSummary(result.data)
      setSummaryTotal(result.pagination.total)
    } catch (caught: any) {
@@ -71,7 +95,7 @@ export default function Sales() {
  const loadPipeline = useCallback(async () => {
    setLoading(true); setError('')
    try {
-     const result = await getSales({ agentId: agentFilter ? Number(agentFilter) : undefined }, view === 'table' ? page : 1, view === 'table' ? PAGE_SIZE : 200)
+     const result = await getSales(parseSaleAgentKey(agentFilter), view === 'table' ? page : 1, view === 'table' ? PAGE_SIZE : 200)
      setSales(result.data); setPagination(result.pagination)
    } catch (caught: any) {
      setError(caught?.message || 'The pipeline could not be loaded.')
@@ -103,7 +127,57 @@ export default function Sales() {
    setStatus('A')
    setMessage('Review all details, capture the Validation Agent Name, then submit validation.')
  }
- const submitValidation=async()=>{if(!validation.id||!validation.mobile||!validation.spelling||!form.validationAgentName.trim()){setMessage('Validation cannot submit until all checks pass and Validation Agent Name is captured.');return}if(!form.clientFirstName.trim()){setMessage('Capture the Client First Name before submitting.');return}if(!form.productId){setMessage('Select a Product before submitting.');return}const payload:CaptureSalePayload={productId:Number(form.productId),collectionMethod:form.collectionMethod,firstName:form.clientFirstName.trim(),lastName:form.clientSurname.trim(),idNumber:form.clientId.replace(/\D/g,''),cellphone:form.clientMobile.replace(/\D/g,''),address1:form.clientAddress.trim()||undefined,firstDebitDate:form.clientFirstDebitDate||undefined,department:form.collectionMethod==='PERSAL'?form.clientDepartment.trim()||undefined:undefined,persalNumber:form.collectionMethod==='PERSAL'?form.clientPersal.trim()||undefined:undefined,validationAgent:form.validationAgentName.trim(),dependants:form.dependants.trim()?form.dependants.split('\n').map(name=>({name:name.trim()})).filter(x=>x.name):undefined,...(leadId?{leadId}:{})};setCapturing(true);try{const r=await captureSale(payload);setStage('qa-bay');setStatus('T');setMessage(r.message);setForm({...initialForm,validationAgentName:user?`${user.firstName} ${user.lastName}`:''});loadSummary();loadPipeline()}catch(e:any){setMessage(e?.message||'Capture failed — the sale was not saved.')}finally{setCapturing(false)}}
+ const submitValidation = async () => {
+   const mobile = form.clientMobile.replace(/\D/g, '')
+   const issue = !validation.id || !validation.mobile || !validation.spelling || !form.validationAgentName.trim()
+     ? 'Validation cannot submit until all checks pass and Validation Agent Name is captured.'
+     : !form.clientFirstName.trim() ? 'Capture the Client First Name before submitting.'
+     : !form.clientSurname.trim() ? 'Capture the Client Surname before submitting.'
+     : !form.productId ? 'Select a Product before submitting.'
+     : !/^0\d{9}$/.test(mobile) ? 'Client Mobile Number must be 10 digits starting with 0.'
+     : form.collectionMethod === 'PERSAL' && (!form.clientPersal.trim() || !form.clientDepartment.trim())
+       ? 'Persal sales need the Client Persal number and Client Department. Capture them, or switch Collection Method to Debit Order.'
+     : canAssign && !form.assignedAgentId ? 'Select the agent this sale is assigned to.'
+     : null
+   if (issue) { setMessage(issue); return }
+   const payload: CaptureSalePayload = {
+     productId: Number(form.productId),
+     collectionMethod: form.collectionMethod,
+     firstName: form.clientFirstName.trim(),
+     lastName: form.clientSurname.trim(),
+     idNumber: form.clientId.replace(/\D/g, ''),
+     cellphone: mobile,
+     address1: form.clientAddress.trim() || undefined,
+     firstDebitDate: form.clientFirstDebitDate || undefined,
+     department: form.collectionMethod === 'PERSAL' ? form.clientDepartment.trim() || undefined : undefined,
+     persalNumber: form.collectionMethod === 'PERSAL' ? form.clientPersal.trim() || undefined : undefined,
+     validationAgent: form.validationAgentName.trim(),
+     agentId: canAssign && form.assignedAgentId ? Number(form.assignedAgentId) : undefined,
+     dependants: form.dependants.trim() ? form.dependants.split('\n').map((name) => ({ name: name.trim() })).filter((x) => x.name) : undefined,
+     ...(leadId ? { leadId } : {}),
+   }
+   setCapturing(true)
+   try {
+     const result = await captureSale(payload)
+     setStage('qa-bay'); setStatus('T'); setMessage(result.message)
+     setForm(freshForm())
+     loadSummary(); loadPipeline()
+   } catch (caught: any) {
+     setMessage(caught?.message || 'Capture failed. The sale was not saved.')
+   } finally { setCapturing(false) }
+ }
+ const reassign = async (sale: Sale, agentId: number) => {
+   setReassigningId(sale.id); setReassignMessage('')
+   try {
+     const result = await reassignSaleAgent(sale.id, agentId)
+     const update = (list: Sale[]) => list.map((item) => item.id === sale.id && item.origin !== 'sync'
+       ? { ...item, agentId: result.agentId, agentName: result.agentName } : item)
+     setSales(update); setSummary(update)
+     setReassignMessage(`Sale for ${sale.clientName} is now assigned to ${result.agentName}.`)
+   } catch (caught: any) {
+     setReassignMessage(caught?.message || 'The sale could not be reassigned.')
+   } finally { setReassigningId(null) }
+ }
  const clearLead = () => {
    const next = new URLSearchParams(params)
    ;['leadId', 'name', 'contact'].forEach((key) => next.delete(key))
@@ -118,7 +192,16 @@ export default function Sales() {
      setError(caught?.message || 'The sale stage could not be updated.')
    }
  }
- const agents = [...new Map(summary.map((sale) => [sale.agentId, { id: sale.agentId, name: sale.agentName }])).values()]
+ // Filter options: every active app agent, plus FoxPro agents seen in the loaded sales.
+ const agents = useMemo(() => {
+   const map = new Map<string, { key: string; name: string }>()
+   saleAgents.forEach((agent) => map.set(nativeAgentKey(agent.id), { key: nativeAgentKey(agent.id), name: agent.name }))
+   summary.forEach((sale) => {
+     const key = saleAgentKey(sale)
+     if (!map.has(key) && sale.agentId) map.set(key, { key, name: sale.origin === 'sync' ? `${sale.agentName || 'Agent'} (FoxPro)` : sale.agentName })
+   })
+   return [...map.values()].sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''))
+ }, [saleAgents, summary])
  return (
    <div className="sales-workspace mx-auto min-w-0 max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
      <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
@@ -132,7 +215,7 @@ export default function Sales() {
        <label className="text-sm font-semibold">Agent
          <select value={agentFilter} onChange={(event) => setAgentFilter(event.target.value)} className="sales-field ml-2 h-9 max-w-[180px] px-2 text-sm">
            <option value="">All agents</option>
-           {agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+           {agents.map((agent) => <option key={agent.key} value={agent.key}>{agent.name}</option>)}
          </select>
        </label>
        {productError && <p role="alert" className="text-sm text-error">{productError}</p>}
@@ -149,12 +232,13 @@ export default function Sales() {
          )}
          <SalesDashboard sales={summary} loading={summaryLoading} error={summaryError} agentFilter={agentFilter} onAgentFilter={setAgentFilter} />
        </TabsContent>
-       <TabsContent value="capture" className="min-w-0"><SalesCapture form={form} products={products} validation={validation} stage={stage} status={status} message={message} capturing={capturing} attribution={leadId ? { id: leadId, name: params.get('name'), contact: params.get('contact') } : null} onChange={change} onSubmitSale={submitSale} onEdit={() => { setStage('capture'); setStatus('Draft'); setMessage('Make corrections, then submit the sale again.') }} onSubmitValidation={submitValidation} onClear={clearLead} /></TabsContent>
+       <TabsContent value="capture" className="min-w-0"><SalesCapture form={form} products={products} validation={validation} stage={stage} status={status} message={message} capturing={capturing} attribution={leadId ? { id: leadId, name: params.get('name'), contact: params.get('contact') } : null} agents={saleAgents} canAssign={canAssign} currentUser={user ? { id: user.id, name: `${user.firstName} ${user.lastName}`.trim() } : null} onChange={change} onSubmitSale={submitSale} onEdit={() => { setStage('capture'); setStatus('Draft'); setMessage('Make corrections, then submit the sale again.') }} onSubmitValidation={submitValidation} onClear={clearLead} /></TabsContent>
        <TabsContent value="pipeline" className="min-w-0">
          {view === 'kanban' && !loading && !error && pagination.total > sales.length && (
            <p className="mb-4 rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">Board shows the latest {sales.length.toLocaleString()} of {pagination.total.toLocaleString()} records. Switch to table view to browse every page.</p>
          )}
-         <SalesPipeline sales={sales} view={view} setView={setView} pagination={pagination} setPage={setPage} loading={loading} error={error} onStatus={changeStatus} />
+         {reassignMessage && <p role="status" className="mb-3 rounded-lg border border-black/10 bg-white px-3 py-2 text-sm">{reassignMessage}</p>}
+         <SalesPipeline sales={sales} view={view} setView={setView} pagination={pagination} setPage={setPage} loading={loading} error={error} onStatus={changeStatus} reassign={{ canAssign, agents: saleAgents, reassigningId, onReassign: reassign }} />
        </TabsContent>
      </Tabs>
    </div>

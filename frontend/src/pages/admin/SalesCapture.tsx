@@ -1,6 +1,6 @@
 import { ClipboardCheck, Edit3, Send, ShieldCheck, UserCheck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import type { Product } from '@/lib/api'
+import type { Product, SaleAgentOption } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import type { ReactNode } from 'react'
 
@@ -17,6 +17,8 @@ export type CaptureForm = {
   validationAgentName: string
   productId: string
   collectionMethod: 'PERSAL' | 'DEBIT_ORDER'
+  /** App user id of the agent the sale is credited to */
+  assignedAgentId: string
 }
 
 export type Validation = { id: boolean; mobile: boolean; spelling: boolean }
@@ -48,6 +50,9 @@ interface SalesCaptureProps {
   message: string
   capturing: boolean
   attribution: { id: number; name: string | null; contact: string | null } | null
+  agents: SaleAgentOption[]
+  canAssign: boolean
+  currentUser: { id: number; name: string } | null
   onChange: (key: keyof CaptureForm, value: string) => void
   onSubmitSale: () => void
   onEdit: () => void
@@ -57,10 +62,13 @@ interface SalesCaptureProps {
 
 export function SalesCapture({
   form, products, validation, stage, status, message, capturing, attribution,
-  onChange, onSubmitSale, onEdit, onSubmitValidation, onClear,
+  agents, canAssign, currentUser, onChange, onSubmitSale, onEdit, onSubmitValidation, onClear,
 }: SalesCaptureProps) {
   const validCount = Object.values(validation).filter(Boolean).length
+  const assignedAgentName = agents.find(agent => String(agent.id) === form.assignedAgentId)?.name
+    ?? (currentUser && String(currentUser.id) === form.assignedAgentId ? currentUser.name : '—')
   const reviewRows = [
+    { label: 'Assigned agent', value: assignedAgentName },
     { label: 'Product', value: products.find(product => String(product.id) === form.productId)?.name || '—' },
     { label: 'Collection method', value: form.collectionMethod === 'PERSAL' ? 'Persal (Q-Link)' : 'Debit Order (Netcash)' },
     ...fields.map(field => ({ label: field.label, value: form[field.key] || '—' })),
@@ -112,6 +120,23 @@ export function SalesCapture({
                 <option value="PERSAL">Persal (Q-Link)</option>
                 <option value="DEBIT_ORDER">Debit Order (Netcash)</option>
               </select>
+            </Field>
+            <Field id="assignedAgentId" label="Assign to agent">
+              {canAssign ? (
+                <select id="assignedAgentId" value={form.assignedAgentId} onChange={event => onChange('assignedAgentId', event.target.value)} className="sales-field h-10 w-full px-3">
+                  <option value="">Select agent</option>
+                  {currentUser && !agents.some(agent => agent.id === currentUser.id) && (
+                    <option value={String(currentUser.id)}>{currentUser.name} (me)</option>
+                  )}
+                  {agents.map(agent => (
+                    <option key={agent.id} value={String(agent.id)}>{agent.name}{currentUser && agent.id === currentUser.id ? ' (me)' : ''}</option>
+                  ))}
+                </select>
+              ) : (
+                <p id="assignedAgentId" className="sales-field flex h-10 w-full items-center px-3 text-sm text-gray-700">
+                  {currentUser ? `${currentUser.name} (sales you capture are credited to you)` : 'Credited to you'}
+                </p>
+              )}
             </Field>
             {fields.map(field => (
               <Field key={field.key} id={field.key} label={field.label}>
