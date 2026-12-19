@@ -451,7 +451,11 @@ router.get("/", async (req: AuthRequest, res: Response) => {
     const includeFormer = req.query.includeFormer === "1" || req.query.includeFormer === "true";
 
     // Sales held in the app's own table (captured, or promoted from the register).
-    const where: any = { AND: [] as any[] };
+    const where: any = {};
+    // Extra conditions are collected here and folded into a single where.AND
+    // object below: the Prisma test-record middleware wraps where.AND as
+    // [where.AND, filter], so where.AND must never be an array.
+    const andConds: any[] = [];
     if (status) {
       const mappedStatuses = foxProGroupToNativeSalesStatus[status] ?? [status.toUpperCase()];
       where.status = { in: mappedStatuses };
@@ -461,7 +465,7 @@ router.get("/", async (req: AuthRequest, res: Response) => {
       const entry = (await registerAgentGroups()).get(normaliseAgentName(agentName).toLowerCase());
       const variants = entry?.variants ?? [];
       const named = variants.filter((v): v is string => v !== null);
-      where.AND.push({
+      andConds.push({
         OR: [
           { capturedBy: { in: named.length ? named : ["__no_register_match__"] } },
           ...(variants.includes(null) ? [{ capturedBy: null }] : []),
@@ -471,7 +475,7 @@ router.get("/", async (req: AuthRequest, res: Response) => {
       where.agentId = agentId;
       if (agentSource === "native") {
         // An app agent's own sales, not register imports parked on a placeholder user.
-        where.AND.push({ OR: [{ source: null }, { NOT: { source: { startsWith: "HISTORICAL_REGISTER:" } } }] });
+        andConds.push({ OR: [{ source: null }, { NOT: { source: { startsWith: "HISTORICAL_REGISTER:" } } }] });
       }
     }
     if (agentId && agentSource === "sync") where.id = { in: [] };
@@ -483,7 +487,7 @@ router.get("/", async (req: AuthRequest, res: Response) => {
       if (formerVariants.length) {
         // Keep everything except register sales whose agent is a former agent.
         // (Written as an OR so rows with a NULL source or capturedBy are kept.)
-        where.AND.push({
+        andConds.push({
           OR: [
             { source: null },
             { NOT: { source: { startsWith: "HISTORICAL_REGISTER:" } } },
@@ -493,6 +497,7 @@ router.get("/", async (req: AuthRequest, res: Response) => {
         });
       }
     }
+    if (andConds.length) where.AND = andConds.length === 1 ? andConds[0] : { AND: andConds };
     if (productId && !isNaN(productId)) where.productId = productId;
 
     const loadNative = async (nSkip: number, nTake: number) => {
