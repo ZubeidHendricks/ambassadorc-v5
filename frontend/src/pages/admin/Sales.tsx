@@ -52,7 +52,8 @@ export default function Sales() {
  const freshForm = useCallback((): CaptureForm => ({
    ...initialForm,
    validationAgentName: user ? `${user.firstName} ${user.lastName}` : '',
-   assignedAgentId: user ? String(user.id) : '',
+   // Admins / QA officers must pick the agent; agents are always credited themselves.
+   assignedAgentId: '',
  }), [user])
  const [form, setForm] = useState<CaptureForm>(freshForm)
  const [saleAgents, setSaleAgents] = useState<SaleAgentOption[]>([])
@@ -65,12 +66,11 @@ export default function Sales() {
  const [message, setMessage] = useState('Capture the sale details, then submit for validation.')
  const [capturing, setCapturing] = useState(false)
  const validation = validate(form)
- // The logged-in user loads asynchronously; default the capture to them.
+ // The logged-in user loads asynchronously; prefill the validation agent name.
  useEffect(() => {
    if (!user) return
    setForm((previous) => ({
      ...previous,
-     assignedAgentId: previous.assignedAgentId || String(user.id),
      validationAgentName: previous.validationAgentName || `${user.firstName} ${user.lastName}`,
    }))
  }, [user])
@@ -112,7 +112,9 @@ export default function Sales() {
    if (stage === 'qa-bay') { setStage('validation'); setStatus('A') }
  }
  const submitSale = () => {
-   const issue = !form.productId
+   const issue = canAssign && !form.assignedAgentId
+     ? 'Choose the agent this sale belongs to in "Assign to agent".'
+     : !form.productId
      ? 'Select a Product before submitting.'
      : !form.clientFirstName.trim()
        ? 'Capture the Client First Name before submitting.'

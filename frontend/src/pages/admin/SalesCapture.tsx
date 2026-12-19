@@ -65,8 +65,10 @@ export function SalesCapture({
   agents, canAssign, currentUser, onChange, onSubmitSale, onEdit, onSubmitValidation, onClear,
 }: SalesCaptureProps) {
   const validCount = Object.values(validation).filter(Boolean).length
-  const assignedAgentName = agents.find(agent => String(agent.id) === form.assignedAgentId)?.name
-    ?? (currentUser && String(currentUser.id) === form.assignedAgentId ? currentUser.name : '—')
+  const assignedAgentName = !canAssign
+    ? currentUser?.name ?? '—'
+    : agents.find(agent => String(agent.id) === form.assignedAgentId)?.name
+      ?? (currentUser && String(currentUser.id) === form.assignedAgentId ? currentUser.name : 'Not chosen yet')
   const reviewRows = [
     { label: 'Assigned agent', value: assignedAgentName },
     { label: 'Product', value: products.find(product => String(product.id) === form.productId)?.name || '—' },
@@ -124,7 +126,7 @@ export function SalesCapture({
             <Field id="assignedAgentId" label="Assign to agent">
               {canAssign ? (
                 <select id="assignedAgentId" value={form.assignedAgentId} onChange={event => onChange('assignedAgentId', event.target.value)} className="sales-field h-10 w-full px-3">
-                  <option value="">Select agent</option>
+                  <option value="">Select agent…</option>
                   {currentUser && !agents.some(agent => agent.id === currentUser.id) && (
                     <option value={String(currentUser.id)}>{currentUser.name} (me)</option>
                   )}
