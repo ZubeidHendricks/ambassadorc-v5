@@ -45,6 +45,7 @@ export default function Sales() {
  const [loading, setLoading] = useState(true)
  const [error, setError] = useState('')
  const [agentFilter, setAgentFilter] = useState('')
+ const [showFormer, setShowFormer] = useState(false)
  const [view, setView] = useState<'kanban' | 'table'>('kanban')
  const [page, setPage] = useState(1)
  const [pagination, setPagination] = useState<PaginationInfo>({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 1 })
@@ -86,25 +87,25 @@ export default function Sales() {
  const loadSummary = useCallback(async () => {
    setSummaryLoading(true); setSummaryError('')
    try {
-     const result = await getSales(parseSaleAgentKey(agentFilter), 1, 200)
+     const result = await getSales({ ...parseSaleAgentKey(agentFilter), includeFormer: showFormer }, 1, 200)
      setSummary(result.data)
      setSummaryTotal(result.pagination.total)
    } catch (caught: any) {
      setSummaryError(caught?.message || 'The sales summary is unavailable.')
    } finally { setSummaryLoading(false) }
- }, [agentFilter])
+ }, [agentFilter, showFormer])
  const loadPipeline = useCallback(async () => {
    setLoading(true); setError('')
    try {
-     const result = await getSales(parseSaleAgentKey(agentFilter), view === 'table' ? page : 1, view === 'table' ? PAGE_SIZE : 200)
+     const result = await getSales({ ...parseSaleAgentKey(agentFilter), includeFormer: showFormer }, view === 'table' ? page : 1, view === 'table' ? PAGE_SIZE : 200)
      setSales(result.data); setPagination(result.pagination)
    } catch (caught: any) {
      setError(caught?.message || 'The pipeline could not be loaded.')
    } finally { setLoading(false) }
- }, [agentFilter, page, view])
+ }, [agentFilter, showFormer, page, view])
  useEffect(() => { loadSummary() }, [loadSummary])
  useEffect(() => { loadPipeline() }, [loadPipeline])
- useEffect(() => { setPage(1) }, [agentFilter, view])
+ useEffect(() => { setPage(1) }, [agentFilter, showFormer, view])
  const changeTab = (value: string) => setParams(salesTabSearch(params, value as SalesTab))
  const change = (key: keyof CaptureForm, value: string) => {
    setForm((previous) => ({ ...previous, [key]: value }))
@@ -197,7 +198,9 @@ export default function Sales() {
  // historical register, and FoxPro agents seen in the loaded sales.
  const agentGroups = useMemo(() => {
    const app = saleAgents.map((agent) => ({ key: nativeAgentKey(agent.id), name: agent.name }))
-   const register = registerAgents.map((agent) => ({ key: registerAgentKey(agent.name), name: `${agent.name} (${agent.sales.toLocaleString()})` }))
+   const register = registerAgents
+     .filter((agent) => showFormer || !agent.former)
+     .map((agent) => ({ key: registerAgentKey(agent.name), name: `${agent.name}${agent.former ? ' (former)' : ''} (${agent.sales.toLocaleString()})` }))
    const known = new Set([...app, ...register].map((a) => a.key))
    const other = new Map<string, { key: string; name: string }>()
    summary.forEach((sale) => {
@@ -207,7 +210,7 @@ export default function Sales() {
    })
    const byName = (a: { name: string }, b: { name: string }) => (a.name ?? '').localeCompare(b.name ?? '')
    return { app: app.sort(byName), register: register.sort(byName), other: [...other.values()].sort(byName) }
- }, [saleAgents, registerAgents, summary])
+ }, [saleAgents, registerAgents, summary, showFormer])
  return (
    <div className="sales-workspace mx-auto min-w-0 max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
      <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
@@ -225,6 +228,18 @@ export default function Sales() {
            {agentGroups.register.length > 0 && <optgroup label="Historical register">{agentGroups.register.map((agent) => <option key={agent.key} value={agent.key}>{agent.name}</option>)}</optgroup>}
            {agentGroups.other.length > 0 && <optgroup label="Other sources">{agentGroups.other.map((agent) => <option key={agent.key} value={agent.key}>{agent.name}</option>)}</optgroup>}
          </select>
+       </label>
+       <label className="flex items-center gap-2 text-sm text-gray-700">
+         <input
+           type="checkbox"
+           checked={showFormer}
+           onChange={(event) => {
+             const checked = event.target.checked
+             setShowFormer(checked)
+             if (!checked && registerAgents.some((agent) => agent.former && registerAgentKey(agent.name) === agentFilter)) setAgentFilter('')
+           }}
+         />
+         Show former agents
        </label>
        {productError && <p role="alert" className="text-sm text-error">{productError}</p>}
      </div>

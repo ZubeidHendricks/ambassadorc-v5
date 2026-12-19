@@ -1582,6 +1582,8 @@ export async function getSales(filters?: {
   agentSource?: 'native' | 'sync' | 'register'
   /** Register agent name, used with agentSource 'register' */
   agentName?: string
+  /** Include register sales of agents who have left (hidden by default) */
+  includeFormer?: boolean
   productId?: number
   campaignId?: number
 }, page = 1, limit = 20): Promise<PaginatedResult<Sale>> {
@@ -1589,6 +1591,7 @@ export async function getSales(filters?: {
   if (filters?.status) params.set('status', filters.status)
   if (filters?.agentId) params.set('agentId', String(filters.agentId))
   if (filters?.agentId && filters?.agentSource) params.set('agentSource', filters.agentSource)
+  if (filters?.includeFormer) params.set('includeFormer', '1')
   if (filters?.agentSource === 'register' && filters.agentName) {
     params.set('agentSource', 'register')
     params.set('agentName', filters.agentName)
@@ -1662,7 +1665,7 @@ export async function captureSale(payload: CaptureSalePayload): Promise<CaptureS
 
 export interface SaleAgentOption { id: number; name: string; role: string }
 
-export interface RegisterAgentOption { name: string; sales: number }
+export interface RegisterAgentOption { name: string; sales: number; former?: boolean }
 
 export async function getSaleAgents(): Promise<{ canAssign: boolean; agents: SaleAgentOption[]; registerAgents: RegisterAgentOption[] }> {
   const res = await request<{ canAssign: boolean; agents: SaleAgentOption[]; registerAgents?: RegisterAgentOption[] }>('/sales/agents')

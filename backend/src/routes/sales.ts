@@ -26,6 +26,8 @@ import {
   isEncryptedExportContent,
 } from "../lib/bank-crypto";
 
+import { FORMER_REGISTER_AGENTS } from "../config/former-agents";
+
 const router = Router();
 
 async function canViewOperations(userId: number): Promise<boolean> {
@@ -57,6 +59,11 @@ async function registerAgentGroups() {
     map.set(key, entry);
   }
   return map;
+}
+
+function isFormerRegisterAgent(name: string | null | undefined): boolean {
+  const key = normaliseAgentName(name).toLowerCase();
+  return FORMER_REGISTER_AGENTS.some((n) => normaliseAgentName(n).toLowerCase() === key);
 }
 
 // Roles a sale can be credited to.
@@ -162,7 +169,7 @@ router.get("/agents", async (req: AuthRequest, res: Response) => {
     // Sales imported from the historical register are stored against a
     // placeholder user; the real agent is the name in capturedBy.
     const registerAgents = [...(await registerAgentGroups()).values()]
-      .map(({ name, sales }) => ({ name, sales }))
+      .map(({ name, sales }) => ({ name, sales, former: isFormerRegisterAgent(name) }))
       .sort((a, b) => a.name.localeCompare(b.name));
 
     res.json({
@@ -440,9 +447,11 @@ router.get("/", async (req: AuthRequest, res: Response) => {
     // Register agents are identified by name (capturedBy), not by user id.
     const agentName = typeof req.query.agentName === "string" ? req.query.agentName.trim() : "";
     const registerFilter = agentSource === "register" && agentName.length > 0;
+    // Former agents' register sales are hidden unless asked for (or filtered to directly).
+    const includeFormer = req.query.includeFormer === "1" || req.query.includeFormer === "true";
 
     // Sales held in the app's own table (captured, or promoted from the register).
-    const where: any = {};
+    const where: any = { AND: [] as any[] };
     if (status) {
       const mappedStatuses = foxProGroupToNativeSalesStatus[status] ?? [status.toUpperCase()];
       where.status = { in: mappedStatuses };
@@ -452,18 +461,38 @@ router.get("/", async (req: AuthRequest, res: Response) => {
       const entry = (await registerAgentGroups()).get(normaliseAgentName(agentName).toLowerCase());
       const variants = entry?.variants ?? [];
       const named = variants.filter((v): v is string => v !== null);
-      where.OR = [
-        { capturedBy: { in: named.length ? named : ["__no_register_match__"] } },
-        ...(variants.includes(null) ? [{ capturedBy: null }] : []),
-      ];
+      where.AND.push({
+        OR: [
+          { capturedBy: { in: named.length ? named : ["__no_register_match__"] } },
+          ...(variants.includes(null) ? [{ capturedBy: null }] : []),
+        ],
+      });
     } else if (agentId && !isNaN(agentId)) {
       where.agentId = agentId;
       if (agentSource === "native") {
         // An app agent's own sales, not register imports parked on a placeholder user.
-        where.OR = [{ source: null }, { NOT: { source: { startsWith: "HISTORICAL_REGISTER:" } } }];
+        where.AND.push({ OR: [{ source: null }, { NOT: { source: { startsWith: "HISTORICAL_REGISTER:" } } }] });
       }
     }
     if (agentId && agentSource === "sync") where.id = { in: [] };
+    if (!includeFormer && !registerFilter && FORMER_REGISTER_AGENTS.length) {
+      const formerVariants = [...(await registerAgentGroups()).values()]
+        .filter((entry) => isFormerRegisterAgent(entry.name))
+        .flatMap((entry) => entry.variants)
+        .filter((v): v is string => v !== null);
+      if (formerVariants.length) {
+        // Keep everything except register sales whose agent is a former agent.
+        // (Written as an OR so rows with a NULL source or capturedBy are kept.)
+        where.AND.push({
+          OR: [
+            { source: null },
+            { NOT: { source: { startsWith: "HISTORICAL_REGISTER:" } } },
+            { capturedBy: null },
+            { capturedBy: { notIn: formerVariants } },
+          ],
+        });
+      }
+    }
     if (productId && !isNaN(productId)) where.productId = productId;
 
     const loadNative = async (nSkip: number, nTake: number) => {
