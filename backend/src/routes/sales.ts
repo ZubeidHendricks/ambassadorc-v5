@@ -4,6 +4,7 @@ import {
   createSaleSchema,
   captureSaleSchema,
   updateSaleStatusSchema,
+  assignSaleAgentSchema,
   createCampaignSchema,
   updateCampaignSchema,
 } from "../lib/validators";
@@ -26,6 +27,43 @@ async function canViewOperations(userId: number): Promise<boolean> {
     select: { role: true },
   });
   return ambassador?.role === "ADMIN" || ambassador?.role === "QA_OFFICER";
+}
+
+// Roles a sale can be credited to.
+const SALE_AGENT_ROLES = ["AGENT", "ADMIN"];
+
+function validationErrorMessage(fieldErrors: Record<string, string[] | undefined>): string {
+  const parts = Object.entries(fieldErrors)
+    .filter(([, msgs]) => msgs && msgs.length)
+    .map(([field, msgs]) => `${field}: ${msgs![0]}`);
+  return parts.length ? `Validation failed (${parts.join("; ")})` : "Validation failed";
+}
+
+type AgentResolution = { ok: boolean; agentId?: number; status?: number; error?: string };
+
+/**
+ * Decide which agent a sale is credited to. With no agent requested (or the
+ * caller's own id) it is the logged-in user. Crediting anyone else needs an
+ * ADMIN or QA_OFFICER, and the target must be an active AGENT/ADMIN.
+ */
+async function resolveSaleAgent(req: AuthRequest, requested?: number | null): Promise<AgentResolution> {
+  const selfId = req.ambassador!.id;
+  if (!requested || requested === selfId) return { ok: true, agentId: selfId };
+
+  if (!(await canViewOperations(selfId))) {
+    return { ok: false, status: 403, error: "Only an admin or QA officer can assign a sale to another agent." };
+  }
+
+  const agent = await prisma.ambassador.findUnique({
+    where: { id: requested },
+    select: { id: true, role: true, isActive: true },
+  });
+  if (!agent) return { ok: false, status: 404, error: "Agent not found." };
+  if (!agent.isActive) return { ok: false, status: 400, error: "That agent is inactive." };
+  if (!SALE_AGENT_ROLES.includes(agent.role)) {
+    return { ok: false, status: 400, error: "Sales can only be assigned to users with the Agent or Admin role." };
+  }
+  return { ok: true, agentId: agent.id };
 }
 
 const nativeSalesStatusToFoxProGroup: Record<string, string> = {
@@ -76,6 +114,29 @@ function productPremiumSql(alias = "s") {
 // All routes require authentication
 router.use(authenticate);
 
+// ─── GET /api/sales/agents — agents a sale can be credited to ──────────────
+
+router.get("/agents", async (req: AuthRequest, res: Response) => {
+  try {
+    const agents = await prisma.ambassador.findMany({
+      where: { role: { in: SALE_AGENT_ROLES as any }, isActive: true },
+      select: { id: true, firstName: true, lastName: true, role: true },
+      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
+    });
+    const canAssign = await canViewOperations(req.ambassador!.id);
+    res.json({
+      success: true,
+      data: {
+        canAssign,
+        agents: agents.map((a) => ({ id: a.id, name: `${a.firstName} ${a.lastName}`.trim(), role: a.role })),
+      },
+    });
+  } catch (error) {
+    console.error("List sale agents error:", error);
+    res.status(500).json({ success: false, error: "An unexpected error occurred." });
+  }
+});
+
 // ─── POST /api/sales ───────────────────────────────────────────────────────
 
 router.post("/", async (req: AuthRequest, res: Response) => {
@@ -85,14 +146,19 @@ router.post("/", async (req: AuthRequest, res: Response) => {
     if (!validation.success) {
       res.status(400).json({
         success: false,
-        error: "Validation failed",
+        error: validationErrorMessage(validation.error.flatten().fieldErrors),
         details: validation.error.flatten().fieldErrors,
       });
       return;
     }
 
     const { clientId, productId, source } = validation.data;
-    const agentId = req.ambassador!.id;
+    const resolved = await resolveSaleAgent(req, validation.data.agentId);
+    if (!resolved.ok) {
+      res.status(resolved.status!).json({ success: false, error: resolved.error });
+      return;
+    }
+    const agentId = resolved.agentId!;
 
     // Verify client and product exist
     const [client, product] = await Promise.all([
@@ -126,11 +192,11 @@ router.post("/", async (req: AuthRequest, res: Response) => {
 
     await prisma.auditLog.create({
       data: {
-        userId: String(agentId),
+        userId: String(req.ambassador!.id),
         action: "CREATE",
         entity: "Sale",
         entityId: String(sale.id),
-        details: { clientId, productId, source: source ?? null },
+        details: { clientId, productId, agentId, source: source ?? null },
         ipAddress: req.ip ?? null,
       },
     });
@@ -155,10 +221,19 @@ router.post("/capture", async (req: AuthRequest, res: Response) => {
   try {
     const parsed = captureSaleSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ success: false, error: "Validation failed", details: parsed.error.flatten().fieldErrors });
+      const fieldErrors = parsed.error.flatten().fieldErrors;
+      res.status(400).json({ success: false, error: validationErrorMessage(fieldErrors), details: fieldErrors });
       return;
     }
     const d = parsed.data;
+
+    // 0. Which agent gets the sale (defaults to the logged-in user)
+    const resolvedAgent = await resolveSaleAgent(req, d.agentId);
+    if (!resolvedAgent.ok) {
+      res.status(resolvedAgent.status!).json({ success: false, error: resolvedAgent.error });
+      return;
+    }
+    const agentId = resolvedAgent.agentId!;
 
     // 1. SA ID validation (Luhn + DOB)
     const idInfo = validateSaId(d.idNumber);
@@ -206,7 +281,7 @@ router.post("/capture", async (req: AuthRequest, res: Response) => {
       data: {
         clientId: client.id,
         productId: product.id,
-        agentId: req.ambassador!.id,
+        agentId,
         status: "QA_PENDING",
         foxStatus: "T",
         tierName: d.tierName ?? null,
@@ -229,6 +304,7 @@ router.post("/capture", async (req: AuthRequest, res: Response) => {
       include: {
         client: { select: { id: true, firstName: true, lastName: true } },
         product: { select: { id: true, name: true } },
+        agent: { select: { id: true, firstName: true, lastName: true } },
         dependants: true,
       },
     });
@@ -246,6 +322,8 @@ router.post("/capture", async (req: AuthRequest, res: Response) => {
         details: {
           clientId: client.id,
           productId: product.id,
+          agentId,
+          capturedById: req.ambassador!.id,
           collectionMethod: d.collectionMethod,
           tierName: d.tierName ?? null,
           premium,
@@ -264,8 +342,10 @@ router.post("/capture", async (req: AuthRequest, res: Response) => {
         product: product.name,
         premium,
         foxStatus: "T",
+        agentId,
+        agentName: `${sale.agent.firstName} ${sale.agent.lastName}`.trim(),
         idInfo,
-        message: `Sale captured for ${d.firstName} ${d.lastName} — status T, now in the QA Bay for the second check.`,
+        message: `Sale captured for ${d.firstName} ${d.lastName} and assigned to ${sale.agent.firstName} ${sale.agent.lastName}. Status T, now in the QA Bay for the second check.`,
       },
     });
   } catch (error) {
@@ -285,33 +365,37 @@ router.get("/", async (req: AuthRequest, res: Response) => {
     const status = req.query.status as string | undefined;
     const agentId = req.query.agentId ? parseInt(req.query.agentId as string) : undefined;
     const productId = req.query.productId ? parseInt(req.query.productId as string) : undefined;
+    // Native agent ids (ambassadors) and FoxPro SalesAgentIds are different
+    // numbering schemes; agentSource says which one an agentId filter means.
+    const agentSource = req.query.agentSource === "native" || req.query.agentSource === "sync"
+      ? (req.query.agentSource as "native" | "sync")
+      : undefined;
 
-    // ── Native Prisma path (production — no sync tables) ──────────────────
-    if (!(await hasSyncTables())) {
-      const where: any = {};
-      if (status) {
-        const mappedStatuses = foxProGroupToNativeSalesStatus[status] ?? [status.toUpperCase()];
-        where.status = { in: mappedStatuses };
-      }
-      if (agentId && !isNaN(agentId)) where.agentId = agentId;
-      if (productId && !isNaN(productId)) where.productId = productId;
+    // Natively captured sales (Sales Agent capture / POST /api/sales).
+    const nativeWhere: any = {};
+    if (status) {
+      const mappedStatuses = foxProGroupToNativeSalesStatus[status] ?? [status.toUpperCase()];
+      nativeWhere.status = { in: mappedStatuses };
+    }
+    if (agentId && !isNaN(agentId)) nativeWhere.agentId = agentId;
+    if (agentId && agentSource === "sync") nativeWhere.id = { in: [] };
+    if (productId && !isNaN(productId)) nativeWhere.productId = productId;
 
-      const [sales, total] = await Promise.all([
-        prisma.sale.findMany({
-          where,
-          skip,
-          take: limit,
-          orderBy: { createdAt: "desc" },
-          include: {
-            client: { select: { id: true, firstName: true, lastName: true } },
-            product: { select: { id: true, name: true, premiumAmount: true } },
-            agent: { select: { id: true, firstName: true, lastName: true } },
-          },
-        }),
-        prisma.sale.count({ where }),
-      ]);
-
-      const mapped = sales.map((s: any) => ({
+    const loadNative = async (nSkip: number, nTake: number) => {
+      const sales = nTake > 0
+        ? await prisma.sale.findMany({
+            where: nativeWhere,
+            skip: nSkip,
+            take: nTake,
+            orderBy: { createdAt: "desc" },
+            include: {
+              client: { select: { id: true, firstName: true, lastName: true } },
+              product: { select: { id: true, name: true, premiumAmount: true } },
+              agent: { select: { id: true, firstName: true, lastName: true } },
+            },
+          })
+        : [];
+      return sales.map((s: any) => ({
         id: s.id,
         clientId: s.clientId,
         clientName: `${s.client.firstName} ${s.client.lastName}`,
@@ -319,12 +403,21 @@ router.get("/", async (req: AuthRequest, res: Response) => {
         productName: s.product.name,
         agentId: s.agentId,
         agentName: `${s.agent.firstName} ${s.agent.lastName}`,
-        premiumAmount: Number(s.product.premiumAmount ?? 129),
+        premiumAmount: Number(s.premiumAmount ?? s.product.premiumAmount ?? 129),
         status: nativeSalesStatusToFoxProGroup[s.status] ?? 'new',
         campaignId: null,
         campaignName: null,
+        source: "native",
         createdAt: s.createdAt,
       }));
+    };
+
+    // ── Native Prisma path (production — no sync tables) ──────────────────
+    if (!(await hasSyncTables())) {
+      const [mapped, total] = await Promise.all([
+        loadNative(skip, limit),
+        prisma.sale.count({ where: nativeWhere }),
+      ]);
 
       res.json({
         success: true,
@@ -361,7 +454,9 @@ router.get("/", async (req: AuthRequest, res: Response) => {
       }
     }
 
-    if (agentId && !isNaN(agentId)) {
+    if (agentId && agentSource === "native") {
+      whereClauses.push("FALSE");
+    } else if (agentId && !isNaN(agentId)) {
       whereClauses.push(`"SalesAgentId" = $${p}`);
       params.push(agentId);
       p++;
@@ -373,6 +468,14 @@ router.get("/", async (req: AuthRequest, res: Response) => {
     }
 
     const whereSQL = whereClauses.length ? `WHERE ${whereClauses.join(" AND ")}` : "";
+
+    // Newly captured native sales are listed first, then the FoxPro sync rows,
+    // so a sale captured in the app is visible even where sync tables exist.
+    const nativeTotal = await prisma.sale.count({ where: nativeWhere });
+    const nativeTake = Math.max(0, Math.min(limit, nativeTotal - skip));
+    const nativeRows = await loadNative(Math.min(skip, nativeTotal), nativeTake);
+    const syncLimit = limit - nativeRows.length;
+    const syncSkip = Math.max(0, skip - nativeTotal);
 
     const [salesRows, countRow] = await Promise.all([
       prisma.$queryRawUnsafe<any[]>(
@@ -395,12 +498,13 @@ router.get("/", async (req: AuthRequest, res: Response) => {
                 COALESCE("CampaignID", 0)::bigint as "campaignId",
                 COALESCE("ClientGroupName", "DataSource", '') as "campaignName",
                 COALESCE("Status", 'Unknown') as "rawStatus",
+                'sync' as source,
                 _synced_at as "createdAt"
          FROM sync_sales_data
          ${whereSQL}
          ORDER BY _synced_at DESC
          LIMIT $${p} OFFSET $${p + 1}`,
-        ...params, limit, skip
+        ...params, syncLimit, syncSkip
       ),
       prisma.$queryRawUnsafe<[{ n: bigint }]>(
         `SELECT COUNT(*) as n FROM sync_sales_data ${whereSQL}`,
@@ -408,12 +512,12 @@ router.get("/", async (req: AuthRequest, res: Response) => {
       ),
     ]);
 
-    const total = Number(countRow[0].n);
+    const total = Number(countRow[0].n) + nativeTotal;
 
     res.json({
       success: true,
       data: {
-        sales: salesRows,
+        sales: [...nativeRows, ...(syncLimit > 0 ? salesRows : [])],
         pagination: {
           page,
           limit,
@@ -742,6 +846,94 @@ router.put("/:id/status", async (req: AuthRequest, res: Response) => {
       success: false,
       error: "An unexpected error occurred.",
     });
+  }
+});
+
+// ─── PUT /api/sales/:id/agent — reassign a sale to another agent ───────────
+// Admin / QA officer only. Pending commissions on the sale move with it;
+// paid or cancelled commissions stay with the original agent.
+
+router.put("/:id/agent", async (req: AuthRequest, res: Response) => {
+  try {
+    const id = parseInt(String(req.params.id));
+    if (isNaN(id)) {
+      res.status(400).json({ success: false, error: "Invalid sale ID." });
+      return;
+    }
+
+    if (!(await canViewOperations(req.ambassador!.id))) {
+      res.status(403).json({ success: false, error: "Only an admin or QA officer can reassign sales." });
+      return;
+    }
+
+    const parsed = assignSaleAgentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ success: false, error: validationErrorMessage(parsed.error.flatten().fieldErrors) });
+      return;
+    }
+
+    const existing = await prisma.sale.findUnique({ where: { id }, select: { id: true, agentId: true } });
+    if (!existing) {
+      res.status(404).json({ success: false, error: "Sale not found." });
+      return;
+    }
+
+    const resolved = await resolveSaleAgent(req, parsed.data.agentId);
+    if (!resolved.ok) {
+      res.status(resolved.status!).json({ success: false, error: resolved.error });
+      return;
+    }
+    const newAgentId = resolved.agentId!;
+
+    if (existing.agentId === newAgentId) {
+      res.status(400).json({ success: false, error: "The sale is already assigned to that agent." });
+      return;
+    }
+
+    const [sale, movedCommissions] = await prisma.$transaction([
+      prisma.sale.update({
+        where: { id },
+        data: { agentId: newAgentId },
+        include: {
+          client: { select: { id: true, firstName: true, lastName: true } },
+          product: { select: { id: true, name: true } },
+          agent: { select: { id: true, firstName: true, lastName: true } },
+        },
+      }),
+      prisma.commission.updateMany({
+        where: { saleId: id, status: "PENDING", ambassadorId: existing.agentId },
+        data: { ambassadorId: newAgentId },
+      }),
+    ]);
+
+    await prisma.auditLog.create({
+      data: {
+        userId: String(req.ambassador!.id),
+        action: "REASSIGN_AGENT",
+        entity: "Sale",
+        entityId: String(id),
+        details: {
+          fromAgentId: existing.agentId,
+          toAgentId: newAgentId,
+          reason: parsed.data.reason ?? null,
+          pendingCommissionsMoved: movedCommissions.count,
+        },
+        ipAddress: req.ip ?? null,
+      },
+    });
+
+    res.json({
+      success: true,
+      data: {
+        id: sale.id,
+        agentId: sale.agentId,
+        agentName: `${sale.agent.firstName} ${sale.agent.lastName}`.trim(),
+        pendingCommissionsMoved: movedCommissions.count,
+      },
+    });
+  } catch (error) {
+    console.error("Reassign sale agent error:", error);
+    res.status(500).json({ success: false, error: "An unexpected error occurred." });
   }
 });
 

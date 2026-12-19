@@ -3,7 +3,7 @@ import { ClipboardCheck, Edit3, LayoutGrid, List, Send, ShieldCheck, UserCheck }
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { DataTable, type Column } from '@/components/ui/data-table'
-import { getSales, updateSaleStatus, getProducts, captureSale, type Sale, type Product, type PaginationInfo, type CaptureSalePayload } from '@/lib/api'
+import { getSales, updateSaleStatus, getProducts, captureSale, getSaleAgents, reassignSaleAgent, type Sale, type Product, type PaginationInfo, type CaptureSalePayload, type SaleAgentOption } from '@/lib/api'
 import { useAuth } from '@/context/AuthContext'
 import { cn } from '@/lib/utils'
 
@@ -30,10 +30,23 @@ const saleStatusUpdateMap: Record<string, string> = {
   cancelled: 'CANCELLED',
 }
 
-const tableColumns: Column<Sale>[] = [
+// Native agent ids and FoxPro SalesAgentIds are separate numbering schemes,
+// so agents are keyed by source + id (e.g. "native:12", "sync:340").
+function agentKey(source: string | undefined, agentId: number | undefined) {
+  return `${source ?? 'native'}:${agentId ?? 0}`
+}
+
+function parseAgentKey(key: string): { agentId?: number; agentSource?: 'native' | 'sync' } {
+  if (!key) return {}
+  const [source, id] = key.split(':')
+  const agentId = Number(id)
+  if (!agentId) return {}
+  return { agentId, agentSource: source === 'sync' ? 'sync' : 'native' }
+}
+
+const baseTableColumns: Column<Sale>[] = [
   { key: 'clientName', header: 'Client', render: (r) => <span className="font-medium text-gray-900">{r.clientName}</span> },
   { key: 'productName', header: 'Product' },
-  { key: 'agentName', header: 'Agent' },
   { key: 'premiumAmount', header: 'Premium', render: (r) => `R${r.premiumAmount}` },
   { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
   { key: 'rawStatus', header: 'FoxPro Status', render: (r) => r.rawStatus || '-' },
@@ -54,6 +67,7 @@ type SalesAgentForm = {
   validationAgentName: string
   productId: string
   collectionMethod: 'PERSAL' | 'DEBIT_ORDER'
+  assignedAgentId: string
 }
 
 type SalesAgentValidation = {
@@ -75,6 +89,7 @@ const initialSalesAgentForm: SalesAgentForm = {
   validationAgentName: '',
   productId: '',
   collectionMethod: 'PERSAL',
+  assignedAgentId: '',
 }
 
 const salesAgentFields: Array<{
@@ -123,6 +138,7 @@ type SalesDashboardRow = {
   productName?: string
   premiumAmount?: number
   agentId?: number
+  agentKey?: string
   agentName?: string
   sales: number
   value: number
@@ -157,7 +173,22 @@ export default function Sales() {
   const [salesAgentForm, setSalesAgentForm] = useState<SalesAgentForm>({
     ...initialSalesAgentForm,
     validationAgentName: user ? `${user.firstName} ${user.lastName}` : '',
+    assignedAgentId: user ? String(user.id) : '',
   })
+  const [saleAgents, setSaleAgents] = useState<SaleAgentOption[]>([])
+  const [canAssign, setCanAssign] = useState(false)
+  const [reassigning, setReassigning] = useState<number | null>(null)
+  const [reassignMessage, setReassignMessage] = useState('')
+
+  // The logged-in user loads asynchronously; default the capture to them.
+  useEffect(() => {
+    if (!user) return
+    setSalesAgentForm((prev) => ({
+      ...prev,
+      assignedAgentId: prev.assignedAgentId || String(user.id),
+      validationAgentName: prev.validationAgentName || `${user.firstName} ${user.lastName}`,
+    }))
+  }, [user])
   const [salesAgentStage, setSalesAgentStage] = useState<'capture' | 'validation' | 'qa-bay'>('capture')
   const [salesAgentStatus, setSalesAgentStatus] = useState<'Draft' | 'A' | 'T'>('Draft')
   const [salesAgentValidation, setSalesAgentValidation] = useState<SalesAgentValidation>(validateSalesAgentForm(initialSalesAgentForm))
@@ -167,12 +198,21 @@ export default function Sales() {
 
   useEffect(() => {
     getProducts(1, 100).then((r) => setProducts(r.data)).catch(() => setProducts([]))
+    getSaleAgents()
+      .then((r) => {
+        setSaleAgents(r.agents)
+        setCanAssign(r.canAssign)
+      })
+      .catch(() => {
+        setSaleAgents([])
+        setCanAssign(false)
+      })
   }, [])
 
   const loadSales = useCallback(async () => {
     try {
       const result = await getSales(
-        { agentId: agentFilter ? Number(agentFilter) : undefined },
+        parseAgentKey(agentFilter),
         view === 'table' ? page : 1,
         view === 'table' ? PAGE_SIZE : 200
       )
@@ -242,6 +282,22 @@ export default function Sales() {
       setSalesAgentMessage('Select a Product before submitting.')
       return
     }
+    if (!salesAgentForm.clientSurname.trim()) {
+      setSalesAgentMessage('Capture the Client Surname before submitting.')
+      return
+    }
+    if (!/^0\d{9}$/.test(salesAgentForm.clientMobile.replace(/\D/g, ''))) {
+      setSalesAgentMessage('Client Mobile Number must be 10 digits starting with 0.')
+      return
+    }
+    if (salesAgentForm.collectionMethod === 'PERSAL' && (!salesAgentForm.clientPersal.trim() || !salesAgentForm.clientDepartment.trim())) {
+      setSalesAgentMessage('Persal sales need the Client Persal number and Client Department. Capture them, or switch Collection Method to Debit Order.')
+      return
+    }
+    if (canAssign && !salesAgentForm.assignedAgentId) {
+      setSalesAgentMessage('Select the Agent this sale is assigned to.')
+      return
+    }
 
     const payload: CaptureSalePayload = {
       productId: Number(salesAgentForm.productId),
@@ -255,6 +311,7 @@ export default function Sales() {
       department: salesAgentForm.collectionMethod === 'PERSAL' ? salesAgentForm.clientDepartment.trim() || undefined : undefined,
       persalNumber: salesAgentForm.collectionMethod === 'PERSAL' ? salesAgentForm.clientPersal.trim() || undefined : undefined,
       validationAgent: salesAgentForm.validationAgentName.trim(),
+      agentId: canAssign && salesAgentForm.assignedAgentId ? Number(salesAgentForm.assignedAgentId) : undefined,
       dependants: salesAgentForm.dependants.trim()
         ? salesAgentForm.dependants.split('\n').map((line) => line.trim()).filter(Boolean).map((line) => ({ name: line }))
         : undefined,
@@ -269,6 +326,7 @@ export default function Sales() {
       setSalesAgentForm({
         ...initialSalesAgentForm,
         validationAgentName: user ? `${user.firstName} ${user.lastName}` : '',
+        assignedAgentId: user ? String(user.id) : '',
       })
       setSalesAgentValidation(validateSalesAgentForm(initialSalesAgentForm))
       loadSales()
@@ -279,10 +337,62 @@ export default function Sales() {
     }
   }
 
-  const agents = [...new Map(sales.map((s) => [s.agentId, { id: s.agentId, name: s.agentName }])).values()]
+  const handleReassign = async (sale: Sale, newAgentId: string) => {
+    if (!newAgentId || Number(newAgentId) === sale.agentId) return
+    setReassigning(sale.id)
+    setReassignMessage('')
+    try {
+      const result = await reassignSaleAgent(sale.id, Number(newAgentId))
+      setSales((prev) => prev.map((s) => (s.id === sale.id && s.source !== 'sync'
+        ? { ...s, agentId: result.agentId, agentName: result.agentName }
+        : s)))
+      setReassignMessage(`Sale for ${sale.clientName} is now assigned to ${result.agentName}.`)
+    } catch (e: any) {
+      setReassignMessage(e?.message || 'Could not reassign the sale.')
+    } finally {
+      setReassigning(null)
+    }
+  }
+
+  // Filter options: every active app agent, plus FoxPro agents seen in the loaded sales.
+  const agents = useMemo(() => {
+    const map = new Map<string, { key: string; name: string }>()
+    saleAgents.forEach((a) => map.set(agentKey('native', a.id), { key: agentKey('native', a.id), name: a.name }))
+    sales.forEach((s) => {
+      const key = agentKey(s.source, s.agentId)
+      if (!map.has(key) && s.agentId) map.set(key, { key, name: s.source === 'sync' ? `${s.agentName || 'Agent'} (FoxPro)` : s.agentName })
+    })
+    return Array.from(map.values()).sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''))
+  }, [saleAgents, sales])
   const filtered = agentFilter
-    ? sales.filter((s) => String(s.agentId) === agentFilter)
+    ? sales.filter((s) => agentKey(s.source, s.agentId) === agentFilter)
     : sales
+
+  const renderAgentCell = (sale: Sale) => {
+    if (!canAssign || sale.source === 'sync') return <span>{sale.agentName || 'Unassigned Agent'}</span>
+    return (
+      <select
+        value={String(sale.agentId)}
+        disabled={reassigning === sale.id}
+        onChange={(e) => handleReassign(sale, e.target.value)}
+        aria-label={`Agent for ${sale.clientName}`}
+        className="w-full rounded-md border border-gray-200 bg-white px-2 py-1 text-xs focus:border-primary focus:outline-none"
+      >
+        {!saleAgents.some((a) => a.id === sale.agentId) && (
+          <option value={String(sale.agentId)}>{sale.agentName || 'Unassigned Agent'}</option>
+        )}
+        {saleAgents.map((a) => (
+          <option key={a.id} value={String(a.id)}>{a.name}</option>
+        ))}
+      </select>
+    )
+  }
+
+  const tableColumns: Column<Sale>[] = [
+    ...baseTableColumns.slice(0, 2),
+    { key: 'agentName', header: 'Agent', render: (r) => renderAgentCell(r) },
+    ...baseTableColumns.slice(2),
+  ]
   const productSpreadRows = useMemo<SalesDashboardRow[]>(() => {
     if (sales.length === 0) return worksheetProductRows
     const rows = new Map<string, SalesDashboardRow>()
@@ -299,12 +409,13 @@ export default function Sales() {
   }, [sales])
   const activeAgentRows = useMemo<SalesDashboardRow[]>(() => {
     if (sales.length === 0) return worksheetAgentRows
-    const rows = new Map<number, SalesDashboardRow>()
+    const rows = new Map<string, SalesDashboardRow>()
     sales.forEach((sale) => {
-      const row = rows.get(sale.agentId) ?? { agentId: sale.agentId, agentName: sale.agentName || 'Unassigned Agent', sales: 0, value: 0 }
+      const key = agentKey(sale.source, sale.agentId)
+      const row = rows.get(key) ?? { agentId: sale.agentId, agentKey: key, agentName: sale.agentName || 'Unassigned Agent', sales: 0, value: 0 }
       row.sales += 1
       row.value += Number(sale.premiumAmount || 0)
-      rows.set(sale.agentId, row)
+      rows.set(key, row)
     })
     return Array.from(rows.values()).sort((a, b) => b.sales - a.sales || (a.agentName ?? '').localeCompare(b.agentName ?? ''))
   }, [sales])
@@ -333,7 +444,7 @@ export default function Sales() {
           >
             <option value="">All Agents</option>
             {agents.map((a) => (
-              <option key={a.id} value={String(a.id)}>{a.name}</option>
+              <option key={a.key} value={a.key}>{a.name}</option>
             ))}
           </select>
           <div className="flex rounded-lg border border-gray-200 p-0.5">
@@ -413,12 +524,12 @@ export default function Sales() {
                 </thead>
                 <tbody>
                   {activeAgentRows.map((row) => (
-                    <tr key={`${row.agentId}-${row.agentName}`} className="border-b border-gray-100 hover:bg-gray-50">
+                    <tr key={`${row.agentKey ?? row.agentId}-${row.agentName}`} className="border-b border-gray-100 hover:bg-gray-50">
                       <td className="px-4 py-3">
                         <button
                           type="button"
                           onClick={() => {
-                            if (row.agentId && agents.some((agent) => agent.id === row.agentId)) setAgentFilter(String(row.agentId))
+                            if (row.agentKey && agents.some((agent) => agent.key === row.agentKey)) setAgentFilter(row.agentKey)
                           }}
                           className="text-left font-medium text-primary hover:underline"
                         >
@@ -483,6 +594,28 @@ export default function Sales() {
                   <option value="DEBIT_ORDER">Debit Order (Netcash)</option>
                 </select>
               </label>
+              <label className="grid gap-0 border-b border-gray-200 sm:grid-cols-[230px_1fr]">
+                <span className="bg-gray-50 px-4 py-3 text-sm font-semibold text-gray-800">Assign to Agent</span>
+                {canAssign ? (
+                  <select
+                    value={salesAgentForm.assignedAgentId}
+                    onChange={(e) => updateSalesAgentField('assignedAgentId', e.target.value)}
+                    className="h-12 w-full border-0 px-4 text-sm text-gray-900 outline-none focus:bg-blue-50"
+                  >
+                    <option value="">Select agent…</option>
+                    {user && !saleAgents.some((a) => a.id === user.id) && (
+                      <option value={String(user.id)}>{`${user.firstName} ${user.lastName}`} (me)</option>
+                    )}
+                    {saleAgents.map((a) => (
+                      <option key={a.id} value={String(a.id)}>{a.name}{user && a.id === user.id ? ' (me)' : ''}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="flex h-12 items-center px-4 text-sm text-gray-900">
+                    {user ? `${user.firstName} ${user.lastName}` : 'Me'} (sales you capture are credited to you)
+                  </span>
+                )}
+              </label>
               {salesAgentFields.map((field) => (
                 <label key={field.key} className="grid gap-0 border-b border-gray-200 sm:grid-cols-[230px_1fr]">
                   <span className="bg-gray-50 px-4 py-3 text-sm font-semibold text-gray-800">{field.label}</span>
@@ -538,6 +671,13 @@ export default function Sales() {
             </div>
 
             <div className="divide-y divide-gray-200">
+              <div className="grid grid-cols-[150px_1fr] gap-3 px-5 py-3 text-sm">
+                <span className="font-semibold text-gray-600">Assigned Agent</span>
+                <span className="text-gray-900">
+                  {saleAgents.find((a) => String(a.id) === salesAgentForm.assignedAgentId)?.name
+                    ?? (user && String(user.id) === salesAgentForm.assignedAgentId ? `${user.firstName} ${user.lastName}` : '-')}
+                </span>
+              </div>
               {salesAgentFields.map((field) => (
                 <div key={field.key} className="grid grid-cols-[150px_1fr] gap-3 px-5 py-3 text-sm">
                   <span className="font-semibold text-gray-600">{field.label}</span>
@@ -577,6 +717,12 @@ export default function Sales() {
         </div>
       </section>
 
+      {reassignMessage && (
+        <div className="rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm font-medium text-gray-800" role="status">
+          {reassignMessage}
+        </div>
+      )}
+
       {view === 'kanban' ? (
         <div className="flex gap-4 overflow-x-auto pb-4">
           {pipelineStatuses.map((status) => {
@@ -594,7 +740,7 @@ export default function Sales() {
                 <div className="space-y-3">
                   {items.map((sale) => (
                     <div
-                      key={sale.id}
+                      key={`${sale.source ?? 'native'}-${sale.id}`}
                       className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md"
                     >
                       <p className="font-medium text-gray-900">{sale.clientName}</p>
@@ -603,8 +749,13 @@ export default function Sales() {
                         <span className="text-sm font-semibold text-primary">
                           R{sale.premiumAmount}/mo
                         </span>
-                        <span className="text-xs text-gray-400">{sale.agentName}</span>
+                        {!(canAssign && sale.source !== 'sync') && (
+                          <span className="text-xs text-gray-400">{sale.agentName}</span>
+                        )}
                       </div>
+                      {canAssign && sale.source !== 'sync' && (
+                        <div className="mt-2">{renderAgentCell(sale)}</div>
+                      )}
                       {sale.campaignName && (
                         <p className="mt-1.5 text-xs text-gray-400">{sale.campaignName}</p>
                       )}

@@ -512,6 +512,8 @@ export interface Sale {
   campaignId?: number
   campaignName?: string
   rawStatus?: string
+  /** 'native' = captured in this app (agentId is an ambassador id); 'sync' = FoxPro import */
+  source?: 'native' | 'sync'
   createdAt: string
 }
 
@@ -973,12 +975,14 @@ export async function updatePolicyStatus(id: number, status: string) {
 export async function getSales(filters?: {
   status?: string
   agentId?: number
+  agentSource?: 'native' | 'sync'
   productId?: number
   campaignId?: number
 }, page = 1, limit = 20): Promise<PaginatedResult<Sale>> {
   const params = new URLSearchParams()
   if (filters?.status) params.set('status', filters.status)
   if (filters?.agentId) params.set('agentId', String(filters.agentId))
+  if (filters?.agentId && filters?.agentSource) params.set('agentSource', filters.agentSource)
   if (filters?.productId) params.set('productId', String(filters.productId))
   if (filters?.campaignId) params.set('campaignId', String(filters.campaignId))
   params.set('page', String(page))
@@ -1019,6 +1023,8 @@ export interface CaptureSalePayload {
   department?: string
   persalNumber?: string
   validationAgent?: string
+  /** Agent the sale is credited to. Omit for the logged-in user. Admin / QA officer only. */
+  agentId?: number
   dependants?: CaptureDependant[]
 }
 
@@ -1028,6 +1034,8 @@ export interface CaptureSaleResult {
   product: string
   premium: number
   foxStatus: string
+  agentId: number
+  agentName: string
   idInfo: { valid: boolean; reason?: string; dateOfBirth?: string; age?: number; gender?: string; citizenship?: string }
   message: string
 }
@@ -1037,6 +1045,21 @@ export async function captureSale(payload: CaptureSalePayload): Promise<CaptureS
     method: 'POST',
     body: JSON.stringify(payload),
   })
+  return res.data!
+}
+
+export interface SaleAgentOption { id: number; name: string; role: string }
+
+export async function getSaleAgents(): Promise<{ canAssign: boolean; agents: SaleAgentOption[] }> {
+  const res = await request<{ canAssign: boolean; agents: SaleAgentOption[] }>('/sales/agents')
+  return res.data!
+}
+
+export async function reassignSaleAgent(saleId: number, agentId: number, reason?: string) {
+  const res = await request<{ id: number; agentId: number; agentName: string; pendingCommissionsMoved: number }>(
+    `/sales/${saleId}/agent`,
+    { method: 'PUT', body: JSON.stringify({ agentId, reason }) }
+  )
   return res.data!
 }
 

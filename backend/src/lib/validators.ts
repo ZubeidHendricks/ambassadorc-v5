@@ -224,6 +224,8 @@ export const createSaleSchema = z.object({
   clientId: z.number().int().positive("Client ID is required"),
   productId: z.number().int().positive("Product ID is required"),
   source: z.string().max(100).optional().nullable(),
+  // Optional: credit the sale to another agent (admin / QA officer only)
+  agentId: z.number().int().positive().optional().nullable(),
 });
 
 // FoxPro Product Capture (Sales Agent capture → QA Bay)
@@ -257,6 +259,10 @@ export const captureSaleSchema = z
     persalNumber: z.string().max(40).optional().nullable(),
     validationAgent: z.string().max(200).optional().nullable(),
 
+    // Optional: credit the sale to another agent (admin / QA officer only).
+    // When omitted the sale is credited to the logged-in user.
+    agentId: z.number().int().positive().optional().nullable(),
+
     dependants: z.array(captureDependant).max(20).optional(),
   })
   .superRefine((data, ctx) => {
@@ -265,6 +271,11 @@ export const captureSaleSchema = z
       if (!data.persalNumber) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["persalNumber"], message: "Persal / employee number is required" });
     }
   });
+
+export const assignSaleAgentSchema = z.object({
+  agentId: z.number().int().positive("Agent is required"),
+  reason: z.string().max(500).optional().nullable(),
+});
 
 export const updateSaleStatusSchema = z.object({
   status: z.enum([
